@@ -373,7 +373,7 @@ final class ProjectSearchController
         // A multiline query's matches span lines, so the per-kept-line rewrite
         // can't apply — replace over each matched file's whole text instead
         // (no per-occurrence exclude for multiline queries).
-        null === $this->projectSearch->lineOf($this->lastSearchQuery, $this->searchOptions) ? $this->replaceAllMultiline($replacement) : $this->replaceKeptLines($replacement, $excluded);
+        \str_contains($this->lastSearchQuery, "\n") ? $this->replaceAllMultiline($replacement) : $this->replaceKeptLines($replacement, $excluded);
     }
 
     /**

@@ -18,10 +18,11 @@ namespace Porta\Search;
  * opener (`(`, `(?x:`, `(*atomic:`), an option setting (`(?x)`), or one
  * character. Each comes with what is in effect there:
  *
- * - the layout: whether `(?x)` is on, and `(?xx)`, which reaches brackets.
- *   Scoped as PCRE scopes it — `(?x)` to the end of its group, `(?x:…)`
- *   inside one, `(?x)` after `(?xx)` back to plain x, `(?-x)` and `(?^)`
- *   turning both off (probed);
+ * - the layout: whether `(?x)` (or `(?xx)`) is on. Scoped as PCRE scopes
+ *   it — `(?x)` to the end of its group, `(?x:…)` inside one, `(?-x)` and
+ *   `(?^)` turning it off (probed). `(?xx)` reaches brackets only for space
+ *   and tab — a line break there is a member (probed, PCRE2 10.49) — so
+ *   for a line break the two are one;
  * - whether it is in a lookbehind: `(?<=`, `(?<!`, `(?<*` or one of their alpha
  *   names (`(*plb:`, `(*negative_lookbehind:`…);
  * - whether it is in a lookahead: `(?=`, `(?!`, `(?*` or one of theirs
@@ -34,9 +35,6 @@ final class PcreReading
 
     /** `(?x)`: whitespace is layout, `#` starts a comment. */
     public const int LAYOUT = 1;
-
-    /** `(?xx)`: whitespace is layout in brackets too. */
-    public const int BRACKETS_TOO = 2;
 
     /**
      * Under each newline verb: what ends an `(?x)` comment, as a regex — in a
@@ -180,7 +178,6 @@ final class PcreReading
         [$on, $off] = \explode('-', \trim($piece, characters: '(?:)'), limit: 2) + [1 => ''];
 
         return match (true) {
-            \str_contains($on, 'xx') => self::BRACKETS_TOO,
             \str_contains($on, 'x') => self::LAYOUT,
             \str_starts_with($on, '^') || \str_contains($off, 'x') => self::TEXT,
             default => $was,

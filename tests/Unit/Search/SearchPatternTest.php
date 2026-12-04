@@ -153,10 +153,10 @@ final class SearchPatternTest extends TestCase
             ["(?x)a\\\nb",                    "a\r\nb",     true],
             ["(?x:\\c()\nb",                  "h\r\nb",     true],
             ["^[[:]a\nb[:]c]$",               "[a\r\nb:c]", true],
-            ["(?xx)[a\n]b",                   "\rb",        false],
+            ["(?xx)[a\n]b",                   "\rb",        true], // (?xx) lays out space and tab in brackets, never a break
             ["(?xx)[a\n]b",                   'ab',         true],
             ["(?xx)(?x)[a\n]b",               "\rb",        true],
-            ["(?xx)(?i)[a\n]b",               "\rb",        false],
+            ["(?xx)(?i)[a\n]b",               "\rb",        true],
             ["(?xx)(?-x)[a\n]b",              "\rb",        true],
             ["(?x:(?#()a)\nb",                "a\r\nb",     true],
             ["(?x:a # )\nb)",                 'ab',         true],

@@ -28,7 +28,8 @@ namespace Porta\Search;
  * that can take a CR — `.`, a bracket expression, `\s`, `\W`, `\r`… — is
  * handed as `(?:(?!\r\z)…)`, one character still, any CR but that last
  * one, so `foo(?!.)` and `foo(?!\s)` find `foo\r`, at no cost measured
- * (an assertion runs at its offset anyway). An atomic group or a
+ * with JIT (an assertion runs at its offset anyway; without JIT, about
+ * 2.5× on a lookahead scanning a long line). An atomic group or a
  * possessive quantifier that takes the CR, and an escape with an argument
  * (`\p{…}`, `\N{U+…}`, read in pieces), still see it.
  */
@@ -43,16 +44,23 @@ final class GrepPcre
     public static function of(string $regex): string
     {
         $handed = '(*UCP)';
-        foreach (PcreReading::pieces($regex) as [$piece, , , $ahead]) {
+        $pieces = \iterator_to_array(PcreReading::pieces($regex), preserve_keys: false);
+        foreach ($pieces as $at => [$piece, , , $ahead]) {
             $atom = match (true) {
                 '$' === $piece, '\z' === $piece, '\Z' === $piece => '(?=\r?\z)',
                 \str_starts_with($piece, '[') => self::inBrackets($piece),
                 default => self::digits($piece),
             };
-            $handed .= $ahead && (\str_starts_with($piece, '[') || \in_array($piece, self::TAKE_A_CR, strict: true)) ? '(?:(?!\r\z)'.$atom.')' : $atom;
+            $handed .= $ahead && self::takesACr($piece, $pieces[$at + 1][0] ?? '') ? '(?:(?!\r\z)'.$atom.')' : $atom;
         }
 
         return $handed;
+    }
+
+    /** Whether $piece, followed by $next, is one character that can be a CR: `\N{U+…}` is read in pieces. */
+    private static function takesACr(string $piece, string $next): bool
+    {
+        return \str_starts_with($piece, '[') || \in_array($piece, self::TAKE_A_CR, strict: true) || ('\N' === $piece && '{' !== $next);
     }
 
     /** A bracket expression's `\d` and `\D` rewritten, its quotes read whole (a POSIX class holds no `\`). */
