@@ -16,24 +16,23 @@ namespace Porta\Search;
  * text, and `\c\` is one atom.
  *
  * A CRLF line's CR is its ending, which the panel leaves out of the line it
- * matches: grep is handed `(*ANYCRLF)`, under which `\Z`, `.` and `(?m)$`
- * stop at that CR — but grep's `$` and `\z` do not (it reads `$` as
- * end-only), so both are handed as `\Z`: zero-width, so a lookbehind keeps
- * its one length. A lookahead on `\s` still sees the CR (measured, GNU grep
- * 3.11, PCRE2 10.42, 2026-12-04).
+ * matches: grep reads `$` as end-only, so `$`, `\z` and `\Z` are handed as
+ * `(?=\r?\z)` — whatever newline verb the query names, zero-width (a
+ * lookbehind keeps its one length on PCRE2 10.42), and with `.` left alone:
+ * `(*ANYCRLF)` would stop it at a CR mid-line. A lookahead on `\s` still
+ * sees the CR (measured, GNU grep 3.11, PCRE2 10.42, 2026-12-04).
  */
 final class GrepPcre
 {
     /** What grep is asked whether it takes -P with: one that refuses the verb takes no -P. */
-    public const string ASKED = '(*UCP)(*ANYCRLF)x';
+    public const string ASKED = '(*UCP)x';
 
     public static function of(string $regex): string
     {
-        // Read as handed: under `(*ANYCRLF)` a CR ends an `(?x)` comment too.
         $handed = '(*UCP)';
-        foreach (PcreReading::pieces('(*ANYCRLF)'.$regex) as [$piece]) {
+        foreach (PcreReading::pieces($regex) as [$piece]) {
             $handed .= match (true) {
-                '$' === $piece, '\z' === $piece => '\Z',
+                '$' === $piece, '\z' === $piece, '\Z' === $piece => '(?=\r?\z)',
                 \str_starts_with($piece, '[') => self::inBrackets($piece),
                 default => self::digits($piece),
             };

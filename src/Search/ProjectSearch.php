@@ -286,7 +286,7 @@ final class ProjectSearch
         // (AsyncProcess below), so a `subdir/file:line` match stays root-relative.
         // A CRLF line's CR is its ending, not its text: grep reads it as
         // text — BSD and GNU grep both missed `foo$` on `foo\r\n` (measured)
-        // — so -P is told so ({@see GrepPcre}) and -E's `$` takes a raw CR.
+        // — so -P's `$` is a lookahead taking it ({@see GrepPcre}), -E's a raw CR then `?`.
         $args = static fn (string $regex): array => [
             ...$flags,
             $options->regex ? $regex : '-F',
@@ -835,7 +835,7 @@ final class ProjectSearch
     public function applyReplacement(string $content, string $query, string $replacement, SearchOptions $options, ?string $eol = null): string
     {
         $replacement = DiskText::inEnding($replacement, $eol ?? DiskText::ending($content));
-        $text = DiskText::lineText($content);
+        $text = \str_contains($content, "\n") ? $content : DiskText::lineText($content); // only one line's CR is its ending
 
         return $this->rewrite($text, $query, $replacement, $options, starts: null).\substr($content, \strlen($text));
     }

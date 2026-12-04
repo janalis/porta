@@ -1257,7 +1257,7 @@ final class ProjectSearchTest extends TestCase
         $this->awaitSearch($search, query: '\d+', options: $regex);
         $this->awaitSearch($search, query: '\d+', options: $regex);
         $this->assertSame(
-            ['probe (*UCP)(*ANYCRLF)x', '-P -- (*UCP)(*ANYCRLF)\p{Nd}+ .', '-P -- (*UCP)(*ANYCRLF)\p{Nd}+ .'],
+            ['probe (*UCP)x', '-P -- (*UCP)\p{Nd}+ .', '-P -- (*UCP)\p{Nd}+ .'],
             [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))],
             'PCRE, and grep asked once',
         );
@@ -1268,16 +1268,16 @@ final class ProjectSearchTest extends TestCase
 
         $grep(2);
         $this->awaitSearch(new ProjectSearch($project->dir), query: '\d+', options: $regex);
-        $this->assertSame(['probe (*UCP)(*ANYCRLF)x'], $asked(), 'no -P, and a regex only PCRE reads: the built-in engine, not ERE');
+        $this->assertSame(['probe (*UCP)x'], $asked(), 'no -P, and a regex only PCRE reads: the built-in engine, not ERE');
         $grep(2);
         $this->awaitSearch(new ProjectSearch($project->dir), query: '[0-9]+', options: $regex);
-        $this->assertSame(['probe (*UCP)(*ANYCRLF)x', '-E -- [0-9]+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'no -P, and one ERE reads the same: ERE');
+        $this->assertSame(['probe (*UCP)x', '-E -- [0-9]+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'no -P, and one ERE reads the same: ERE');
 
         $grep(1);
         $cache = new TempProject([]);
         $this->awaitSearch(new ProjectSearch($cache->dir, new FakeRemoteTransport($project->dir)->filesystem($cache->dir)), query: '\d+', options: $regex);
         $searched = \array_values(\array_filter($asked(), static fn (string $line): bool => !\str_starts_with($line, 'probe ')));
-        $this->assertSame(['-P -- (*UCP)(*ANYCRLF)\p{Nd}+ .'], \array_map($tail, $searched), "the server's grep was asked about -P itself, said it takes it, and reads it as PCRE");
+        $this->assertSame(['-P -- (*UCP)\p{Nd}+ .'], \array_map($tail, $searched), "the server's grep was asked about -P itself, said it takes it, and reads it as PCRE");
 
         // A remote project whose server is not reached yet is searched here,
         // by this machine's grep: -P is asked for, and taken.
@@ -1299,7 +1299,7 @@ final class ProjectSearchTest extends TestCase
             new EventDispatcher(),
         );
         $this->awaitSearch(new ProjectSearch($unreached->dir, $remote), query: '\d+', options: $regex);
-        $this->assertSame(['probe (*UCP)(*ANYCRLF)x', '-P -- (*UCP)(*ANYCRLF)\p{Nd}+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'searched here: as PCRE');
+        $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)\p{Nd}+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'searched here: as PCRE');
     }
 
     /**

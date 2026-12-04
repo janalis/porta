@@ -15,29 +15,30 @@ final class GrepPcreTest extends TestCase
     public static function handed(): iterable
     {
         foreach ([
-            '\d+' => '(*UCP)(*ANYCRLF)\p{Nd}+',
-            '\D' => '(*UCP)(*ANYCRLF)\P{Nd}',
-            '[\d.]' => '(*UCP)(*ANYCRLF)[\p{Nd}.]',
-            '[^\D]' => '(*UCP)(*ANYCRLF)[^\P{Nd}]',
-            '\\\\d' => '(*UCP)(*ANYCRLF)\\\\d', // an escaped backslash, then a `d`
-            '\Q\d\E\d' => '(*UCP)(*ANYCRLF)\Q\d\E\p{Nd}', // quoted text is text
-            '\w\b\s' => '(*UCP)(*ANYCRLF)\w\b\s',
-            'a$|b\z' => '(*UCP)(*ANYCRLF)a\Z|b\Z', // a CRLF line's CR is its ending: \Z stops at it, grep's $ does not
-            'x(?<=;$)' => '(*UCP)(*ANYCRLF)x(?<=;\Z)', // zero-width: the lookbehind keeps one length
-            "(?x)a#b\r\\d" => "(*UCP)(*ANYCRLF)(?x)a#b\r\\p{Nd}", // under (*ANYCRLF) the CR ends the comment
-            '[$]\$' => '(*UCP)(*ANYCRLF)[$]\$',
-            '\c\d' => '(*UCP)(*ANYCRLF)\c\d', // a control-backslash, then a `d`
-            'x(?#\Q)\d' => '(*UCP)(*ANYCRLF)x(?#\Q)\p{Nd}', // a comment's `\Q` is no quote
-            '[(?#]\d(x)' => '(*UCP)(*ANYCRLF)[(?#]\p{Nd}(x)', // an `(?#` in brackets is no comment
-            '(*MARK:\Q)\d' => '(*UCP)(*ANYCRLF)(*MARK:\Q)\p{Nd}', // a verb's `\Q` is its name
-            "(?x)a # \\Q\n\\d" => "(*UCP)(*ANYCRLF)(?x)a # \\Q\n\\p{Nd}", // nor is an (?x) comment's
-            '[[:digit:]\d]' => '(*UCP)(*ANYCRLF)[[:digit:]\p{Nd}]',
-            '[\Q\d\E\d]' => '(*UCP)(*ANYCRLF)[\Q\d\E\p{Nd}]',
-            '[\c\d]' => '(*UCP)(*ANYCRLF)[\c\d]',
-            "(*ANYCRLF)(?x)a#b\r\\d" => "(*UCP)(*ANYCRLF)(*ANYCRLF)(?x)a#b\r\\p{Nd}", // the comment ends at the verb's line break
-            '(?C"\Q")\d' => '(*UCP)(*ANYCRLF)(?C"\Q")\p{Nd}', // a callout's string is text
-            '(?C"x")#\d' => '(*UCP)(*ANYCRLF)(?C"x")#\p{Nd}', // and turns on no (?x)
-            '(?C{a}}b})\d' => '(*UCP)(*ANYCRLF)(?C{a}}b})\p{Nd}', // a doubled `}` is in it
+            '\d+' => '(*UCP)\p{Nd}+',
+            '\D' => '(*UCP)\P{Nd}',
+            '[\d.]' => '(*UCP)[\p{Nd}.]',
+            '[^\D]' => '(*UCP)[^\P{Nd}]',
+            '\\\\d' => '(*UCP)\\\\d', // an escaped backslash, then a `d`
+            '\Q\d\E\d' => '(*UCP)\Q\d\E\p{Nd}', // quoted text is text
+            '\w\b\s' => '(*UCP)\w\b\s',
+            'a$|b\z|c\Z' => '(*UCP)a(?=\r?\z)|b(?=\r?\z)|c(?=\r?\z)', // a CRLF line's CR is its ending
+            '(*LF)a$' => '(*UCP)(*LF)a(?=\r?\z)', // whatever the newline verb
+            'x(?<=;$)' => '(*UCP)x(?<=;(?=\r?\z))', // zero-width: the lookbehind keeps one length
+            "(?x)a#b\r\\d" => "(*UCP)(?x)a#b\r\\d", // a CR ends no comment under LF, in grep as in the panel
+            '[$]\$' => '(*UCP)[$]\$',
+            '\c\d' => '(*UCP)\c\d', // a control-backslash, then a `d`
+            'x(?#\Q)\d' => '(*UCP)x(?#\Q)\p{Nd}', // a comment's `\Q` is no quote
+            '[(?#]\d(x)' => '(*UCP)[(?#]\p{Nd}(x)', // an `(?#` in brackets is no comment
+            '(*MARK:\Q)\d' => '(*UCP)(*MARK:\Q)\p{Nd}', // a verb's `\Q` is its name
+            "(?x)a # \\Q\n\\d" => "(*UCP)(?x)a # \\Q\n\\p{Nd}", // nor is an (?x) comment's
+            '[[:digit:]\d]' => '(*UCP)[[:digit:]\p{Nd}]',
+            '[\Q\d\E\d]' => '(*UCP)[\Q\d\E\p{Nd}]',
+            '[\c\d]' => '(*UCP)[\c\d]',
+            "(*ANYCRLF)(?x)a#b\r\\d" => "(*UCP)(*ANYCRLF)(?x)a#b\r\\p{Nd}", // the comment ends at the verb's line break
+            '(?C"\Q")\d' => '(*UCP)(?C"\Q")\p{Nd}', // a callout's string is text
+            '(?C"x")#\d' => '(*UCP)(?C"x")#\p{Nd}', // and turns on no (?x)
+            '(?C{a}}b})\d' => '(*UCP)(?C{a}}b})\p{Nd}', // a doubled `}` is in it
         ] as $regex => $handed) {
             yield $regex => [$regex, $handed];
         }

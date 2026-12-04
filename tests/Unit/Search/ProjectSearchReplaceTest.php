@@ -19,6 +19,7 @@ final class ProjectSearchReplaceTest extends TestCase
         $this->assertSame([['start' => 2, 'length' => 3]], $search->matchSpans("b foo\r", 'foo$', $regex));
         $this->assertSame("b X\r", $search->replaceSpans("b foo\r", [['start' => 2, 'length' => 3]], 'foo$', 'X', $regex, "\r\n"));
         $this->assertSame("b X\r", $search->applyReplacement("b foo\r", 'foo$', 'X', $regex), 'a replace is handed one line, its CR split off with it');
+        $this->assertSame("x\nX", $search->applyReplacement("x\nfoo\r", "foo\r", 'X', $regex), "a whole text's last CR is text: a typed-break query is handed the file");
     }
 
     /** A multi-line replacement goes into a CRLF file with CRLF breaks, not mixed endings. */
