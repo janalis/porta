@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Porta\Tests\Unit\Search;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Porta\Search\GrepPcre;
+
+/** A regex as grep -P is handed it: `\d` and `\D` spelled as /u reads them, behind `(*UCP)`. */
+final class GrepPcreTest extends TestCase
+{
+    /** @return iterable<string, array{string, string}> a regex, and what grep -P is handed */
+    public static function handed(): iterable
+    {
+        foreach ([
+            '\d+' => '(*UCP)\p{Nd}+',
+            '\D' => '(*UCP)\P{Nd}',
+            '[\d.]' => '(*UCP)[\p{Nd}.]',
+            '[^\D]' => '(*UCP)[^\P{Nd}]',
+            '\\\\d' => '(*UCP)\\\\d', // an escaped backslash, then a `d`
+            '\Q\d\E\d' => '(*UCP)\Q\d\E\p{Nd}', // quoted text is text
+            '\w\b\s' => '(*UCP)\w\b\s',
+        ] as $regex => $handed) {
+            yield $regex => [$regex, $handed];
+        }
+    }
+
+    #[DataProvider('handed')]
+    public function testADigitIsUnicodesWhateverPcreGrepLinked(string $regex, string $handed): void
+    {
+        $this->assertSame($handed, GrepPcre::of($regex));
+    }
+}

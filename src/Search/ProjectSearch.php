@@ -47,15 +47,6 @@ final class ProjectSearch
         return \str_starts_with($relPath, self::HISTORY.'/');
     }
 
-    /**
-     * Before a regex grep reads as PCRE: `\d` and `\w` are then Unicode's,
-     * as under the find bar's /u. GNU grep 3.11's -P, in C.UTF-8, found no
-     * `\d` in `٣` and no `\w` in `é` or `²` without it, and each with it
-     * (measured 2026-12-04). grep is asked about -P with it: one that refuses
-     * the verb takes no -P.
-     */
-    private const string UCP = '(*UCP)';
-
     /** Asks a grep whether it takes --null: 1, no `x` in nothing; 2, a usage error. */
     private const array ASK_NULL = ['--null', '-q', 'x', '/dev/null'];
 
@@ -220,7 +211,7 @@ final class ProjectSearch
     {
         $this->answers->ask('--null'.$where, static fn (): ?array => $serverAsk ?? [$grep, ...self::ASK_NULL]);
         if ($regex) {
-            $this->answers->ask('-P'.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', self::UCP.'x', '/dev/null']));
+            $this->answers->ask('-P'.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::ASKED, '/dev/null']));
         }
         // Parked till the answers it needs land; a cancel drops it.
         $this->answers->whenAnswered($this, $regex ? ['--null'.$where, '-P'.$where] : ['--null'.$where], $search);
@@ -293,7 +284,7 @@ final class ProjectSearch
         $partial = '';
         // The scope paths are arguments, not the cwd: grep still runs in $rootDir
         // (AsyncProcess below), so a `subdir/file:line` match stays root-relative.
-        $args = static fn (string $regex): array => [...$flags, $options->regex ? $regex : '-F', '--', '-P' === $regex ? self::UCP.$query : $query, ...$grepPaths];
+        $args = static fn (string $regex): array => [...$flags, $options->regex ? $regex : '-F', '--', '-P' === $regex ? GrepPcre::of($query) : $query, ...$grepPaths];
         // A remote project's cache holds only what was opened: its grep runs
         // on the server, where every file is — named `grep` there, since the
         // path found here is this machine's. Each grep is handed what it said

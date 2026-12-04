@@ -10,55 +10,65 @@ namespace Porta\Search;
  * The pattern is read, not replaced blindly — what a break means depends on
  * where it was typed:
  *
- * - as an atom, it is `(?:\r?\n)`: a group, so `+` after it repeats the
- *   whole break;
+ * - as an atom, or escaped (`\` then a break), it is `(?:\r?\n)`: a group,
+ *   so `+` after it repeats the whole break;
  * - in `\Q…\E`, the quote is closed around that group, or it would be text;
- * - in brackets, a `\r` joins the class at its end, not before the break,
- *   where it would end a range (`[\t-` break `]` is not `\t` to `\r`);
- * - where `(?x)` is in effect it is layout, and ends a `#` comment: left as
- *   typed. The mode is tracked as PCRE scopes it — `(?x)` to the end of its
- *   group, `(?x:…)` inside one, `(?-x)` and `(?^)` turning it off — past
- *   escape pairs, brackets and quotes, where a `(?x` is text.
+ * - in brackets, the class is wrapped to take a `\r` too — `(?:[…]|\r)`, or
+ *   `(?:(?!\r)[^…])` for one that leaves the break out — never edited
+ *   inside, where a `\r` would end or start a range (`[\t-` break `]`,
+ *   `[` break `-]`);
+ * - where `(?x)` is in effect it is layout, and ends a `#` comment; under
+ *   `(?xx)`, in brackets too: left as typed. The mode is tracked as PCRE
+ *   scopes it — `(?x)` to the end of its group, `(?x:…)` inside one, `(?x)`
+ *   after `(?xx)` back to plain x, `(?-x)` and `(?^)` turning both off — past
+ *   escapes (`\cX` is one), brackets and quotes, where a `(?x` is text.
  *
  * A regex's own `\n` is its own.
  */
 final class TypedLineBreaks
 {
+    /** No `(?x)`: whitespace is text. */
+    private const int TEXT = 0;
+
+    /** `(?xx)`: whitespace is layout in brackets too. */
+    private const int BRACKETS_TOO = 2;
+
     /** The pattern searching files: $pattern with each typed break read where it stands. */
     public static function made(string $pattern): string
     {
         $made = '';
-        $extended = false;
-        $scopes = []; // whether `(?x)` was in effect where each open group opened
+        $layout = self::TEXT;
+        $scopes = []; // the layout in effect where each open group opened
         $length = \strlen($pattern);
         $at = 0;
         while ($at < $length) {
-            $piece = $extended && '#' === $pattern[$at] ? self::comment($pattern, $at) : self::piece($pattern, $at);
+            $piece = self::TEXT !== $layout && '#' === $pattern[$at] ? self::comment($pattern, $at) : self::piece($pattern, $at);
             $at += \strlen($piece);
             if ('(' === $piece || self::opensWithOptions($piece)) {
-                $scopes[] = $extended;
+                $scopes[] = $layout;
             }
-            $extended = match (true) {
-                ')' === $piece => \array_pop($scopes) ?? $extended,
-                self::opensWithOptions($piece) || self::setsOptions($piece) => self::flagged($piece, $extended),
-                default => $extended,
+            $layout = match (true) {
+                ')' === $piece => \array_pop($scopes) ?? $layout,
+                self::opensWithOptions($piece) || self::setsOptions($piece) => self::layoutAfter($piece, $layout),
+                default => $layout,
             };
-            $made .= "\n" === $piece && !$extended ? '(?:\r?\n)' : self::spelled($piece);
+            $made .= self::spelled($piece, $layout);
         }
 
         return $made;
     }
 
     /**
-     * The piece at $at: a quote, an escape pair, a bracket expression, an
-     * `(?#…)` comment, an option setting (`(?x)`, `(?-x:`), or one character.
+     * The piece at $at: a quote, an escape (`\cX` is three characters), a
+     * bracket expression, an `(?#…)` comment, an option setting (`(?x)`,
+     * `(?-x:`), or one character.
      */
     private static function piece(string $pattern, int $at): string
     {
         $m = [];
         $read = match ($pattern[$at]) {
-            '\\' => \preg_match('/\G\\\\Q.*?(?:\\\\E|\z)|\G\\\\./s', $pattern, $m, offset: $at),
-            '[' => \preg_match('/\G\[\^?\]?(?:\[([:.=]).*?\1\]|\\\\.|[^\]])*\]/s', $pattern, $m, offset: $at),
+            '\\' => \preg_match('/\G\\\\Q.*?(?:\\\\E|\z)|\G\\\\c.|\G\\\\./s', $pattern, $m, offset: $at),
+            '[' => \preg_match('/\G\[\^?\]?(?:\[([:.=])[^\]]*?\1\]|\\\\.|[^\]])*\]/s', $pattern, $m, offset: $at),
             '(' => \preg_match('/\G\(\?#[^)]*\)|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/', $pattern, $m, offset: $at),
             default => 0,
         };
@@ -72,13 +82,15 @@ final class TypedLineBreaks
         return \substr($pattern, $at, \strcspn($pattern, characters: "\n", offset: $at));
     }
 
-    /** $piece as it is searched for: a quote or a bracket expression holding a typed break made the file's. */
-    private static function spelled(string $piece): string
+    /** $piece as it is searched for under $layout: a typed break in it made the file's. */
+    private static function spelled(string $piece, int $layout): string
     {
         return match (true) {
+            "\\\n" === $piece, "\n" === $piece && self::TEXT === $layout => '(?:\r?\n)',
             \str_starts_with($piece, '\\Q') => \str_replace("\n", replace: '\E(?:\r?\n)\Q', subject: $piece),
-            \str_starts_with($piece, '[') && \str_contains($piece, "\n") => \substr($piece, offset: 0, length: -1).'\r]',
-            default => $piece,
+            !\str_starts_with($piece, '[') || !\str_contains($piece, "\n") || self::BRACKETS_TOO === $layout => $piece,
+            \str_starts_with($piece, '[^') => '(?:(?!\r)'.$piece.')',
+            default => '(?:'.$piece.'|\r)',
         };
     }
 
@@ -94,11 +106,16 @@ final class TypedLineBreaks
         return \str_starts_with($piece, '(?') && \str_ends_with($piece, ')') && !\str_starts_with($piece, '(?#');
     }
 
-    /** Whether `(?x)` is in effect after the option setting $piece, where it was $extended. */
-    private static function flagged(string $piece, bool $extended): bool
+    /** The layout in effect after the option setting $piece, where $was was. */
+    private static function layoutAfter(string $piece, int $was): int
     {
         [$on, $off] = \explode('-', \trim($piece, characters: '(?:)'), limit: 2) + [1 => ''];
 
-        return \str_contains($on, 'x') || (!\str_starts_with($on, '^') && $extended && !\str_contains($off, 'x'));
+        return match (true) {
+            \str_contains($on, 'xx') => self::BRACKETS_TOO,
+            \str_contains($on, 'x') => 1,
+            \str_starts_with($on, '^') || \str_contains($off, 'x') => self::TEXT,
+            default => $was,
+        };
     }
 }
