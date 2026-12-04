@@ -39,7 +39,7 @@ final class SearchPattern
      * inside a group: a leading `(*UCP)`, `(*CRLF)`… opens the pattern or is
      * no verb, so it is put before the edge; an `(?x)` comment running to the
      * end would swallow the group's close, so a line break — whitespace in
-     * that mode — ends it. Each is tried only where the plain wrap fails;
+     * that mode, the one its newline verb names — ends it. Each is tried only where the plain wrap fails;
      * one that compiles no way is wrapped plainly, and said to be a bad regex.
      */
     private static function wrapped(string $body, string $flags): string
@@ -48,7 +48,7 @@ final class SearchPattern
         $verbs = 1 === \preg_match('/^(?:\(\*[A-Z_]+(?:=\d+)?\))+/', $body, $m) ? $m[0] : '';
         $tried = [];
         foreach (['', $verbs] as $before) {
-            foreach (['', "\n"] as $end) {
+            foreach (['', PcreReading::lineBreak($body)] as $end) {
                 $tried[] = $before.self::EDGE.'(?:'.\substr($body, \strlen($before)).$end.'\E)'.self::EDGE;
             }
         }

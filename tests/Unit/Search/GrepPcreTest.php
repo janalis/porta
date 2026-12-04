@@ -32,6 +32,8 @@ final class GrepPcreTest extends TestCase
             '[\c\d]' => '(*UCP)[\c\d]',
             "(*ANYCRLF)(?x)a#b\r\\d" => "(*UCP)(*ANYCRLF)(?x)a#b\r\\p{Nd}", // the comment ends at the verb's line break
             '(?C"\Q")\d' => '(*UCP)(?C"\Q")\p{Nd}', // a callout's string is text
+            '(?C"x")#\d' => '(*UCP)(?C"x")#\p{Nd}', // and turns on no (?x)
+            '(?C{a}}b})\d' => '(*UCP)(?C{a}}b})\p{Nd}', // a doubled `}` is in it
         ] as $regex => $handed) {
             yield $regex => [$regex, $handed];
         }

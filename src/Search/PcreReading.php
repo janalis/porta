@@ -46,6 +46,9 @@ final class PcreReading
         'NUL' => '\x00',
     ];
 
+    /** A line break that ends an `(?x)` comment under each newline verb. */
+    private const array BREAKS = ['CR' => "\r", 'LF' => "\n", 'CRLF' => "\r\n", 'ANYCRLF' => "\n", 'ANY' => "\n", 'NUL' => "\0"];
+
     /** The alpha names of a lookbehind. */
     private const array BEHIND = ['plb', 'nlb', 'naplb', 'positive_lookbehind', 'negative_lookbehind', 'non_atomic_positive_lookbehind'];
 
@@ -61,7 +64,7 @@ final class PcreReading
         $behind = false;
         $layouts = []; // the layout where each open group opened
         $behinds = []; // whether each open group opened in a lookbehind
-        $ends = self::commentEnd($pattern);
+        $ends = self::NEWLINES[self::newline($pattern)];
         $length = \strlen($pattern);
         $at = 0;
         while ($at < $length) {
@@ -77,7 +80,7 @@ final class PcreReading
             }
             $layout = match (true) {
                 ')' === $piece => \array_pop($layouts) ?? $layout,
-                \str_starts_with($piece, '(?') && !\str_starts_with($piece, '(?#') => self::layoutAfter($piece, $layout),
+                \str_starts_with($piece, '(?') && !\str_starts_with($piece, '(?#') && !\str_starts_with($piece, '(?C') => self::layoutAfter($piece, $layout),
                 default => $layout,
             };
 
@@ -93,7 +96,7 @@ final class PcreReading
             '\\' => \preg_match('/\G\\\\Q.*?(?:\\\\E|\z)|\G\\\\c.|\G\\\\./s', $pattern, $m, offset: $at),
             '[' => \preg_match('/\G\[\^?\]?(?:\[([:.=])[^\]]*?\1\]|\\\\Q.*?(?:\\\\E|\z)|\\\\.|[^\]])*\]/s', $pattern, $m, offset: $at),
             '(' => \preg_match(
-                '/\G\(\?#[^)]*\)|\G\(\?C(?:\{[^}]*\}|([`\'"^%#$])(?:(?!\1).|\1\1)*\1)\)|\G\(\*[A-Z_]*(?::[^)]*)?\)|\G\(\*[a-z_]+:|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/',
+                '/\G\(\?#[^)]*\)|\G\(\?C(?:\{(?:[^}]|\}\})*\}|([`\'"^%#$])(?:(?!\1).|\1\1)*\1)\)|\G\(\*[A-Z_]*(?::[^)]*)?\)|\G\(\*[a-z_]+:|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/s',
                 $pattern,
                 $m,
                 offset: $at,
@@ -113,18 +116,26 @@ final class PcreReading
         return $m[0] ?? '#';
     }
 
+    /** A line break that ends an `(?x)` comment in $pattern, under its leading verbs. */
+    public static function lineBreak(string $pattern): string
+    {
+        return self::BREAKS[self::newline($pattern)];
+    }
+
     /**
-     * What ends an `(?x)` comment in $pattern: a line break as its leading
-     * verbs say — the last of `(*CR)`, `(*LF)`, `(*CRLF)`, `(*ANYCRLF)`,
-     * `(*ANY)`, `(*NUL)` — or LF, PHP's (probed). A delimiter may come first.
+     * The newline convention $pattern's leading verbs name — the last of
+     * `(*CR)`, `(*LF)`, `(*CRLF)`, `(*ANYCRLF)`, `(*ANY)`, `(*NUL)` — or LF,
+     * PHP's (probed). A delimiter may come first. Read as UTF-8, the /u the
+     * search runs: a Latin-1 line, matched byte for byte, may end an `(*ANY)`
+     * comment at a lone `\x85` this reading does not.
      */
-    private static function commentEnd(string $pattern): string
+    private static function newline(string $pattern): string
     {
         $m = [];
         \preg_match_all('/\G\/?\(\*([A-Z_]+)(?:=\d+)?\)/', $pattern, $m);
         $newline = \array_values(\array_intersect($m[1], \array_keys(self::NEWLINES)));
 
-        return self::NEWLINES[$newline[\count($newline) - 1] ?? 'LF'];
+        return $newline[\count($newline) - 1] ?? 'LF';
     }
 
     /** Whether $piece opens a group: `(`, `(?x:`, `(?:`, `(*atomic:`. */

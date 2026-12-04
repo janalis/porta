@@ -43,7 +43,7 @@ final class SearchPatternTest extends TestCase
      */
     public function testWholeWordKeepsAValidRegexValid(): void
     {
-        foreach (['(*UCP)foo', '(*CRLF)(*UTF)foo', '(*LIMIT_MATCH=1000)foo', '(?x)foo # c', "(?x)fo # c\no"] as $regex) {
+        foreach (['(*UCP)foo', '(*CRLF)(*UTF)foo', '(*LIMIT_MATCH=1000)foo', '(?x)foo # c', '(*CR)(?x)foo # c', '(*CRLF)(?x)foo # c', '(*NUL)(?x)foo # c', "(?x)fo # c\no"] as $regex) {
             $word = SearchPattern::build($regex, MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
             $this->assertTrue(SearchPattern::compiles($word), $regex);
             $this->assertMatchesRegularExpression($word, 'a foo b', $regex);
@@ -120,6 +120,12 @@ final class SearchPatternTest extends TestCase
             ["(?#x)a\nb",                     "a\r\nb",     true],
             ["(?x)((?-x)a#)\nb",              'a#b',        true],
             ['[ab]x',                         "\rx",        false],
+            ["^(?C\"x\")a\nb",                "a\r\nb",     true],
+            ["^(?C{x})a\nb",                  "a\r\nb",     true],
+            ["^(?x)(?C\"-x\")a\nb",           'ab',         true],
+            ["^(?x)(?C\"\n#\")(?-x)a\nb",     "a\r\nb",     true],
+            ["^(?C{a}}b})c\nd",               "c\r\nd",     true],
+            ["^(?x)(?C{}}#})(?-x)a\nb",       "a\r\nb",     true],
             ["(*CRLF)(?x)a#b\n(?-x)\r\n\nc",  'ac',         true],
             ["(*CR)(?x)a#b\r(?-x)\nc",        "a\r\nc",     true],
             ["(*ANYCRLF)(?x)a#b\r(?-x)\nc",   "a\r\nc",     true],
