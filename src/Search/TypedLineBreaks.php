@@ -21,7 +21,10 @@ namespace Porta\Search;
  *   `(?xx)`, in brackets too: left as typed. The mode is tracked as PCRE
  *   scopes it — `(?x)` to the end of its group, `(?x:…)` inside one, `(?x)`
  *   after `(?xx)` back to plain x, `(?-x)` and `(?^)` turning both off — past
- *   escapes (`\cX` is one), brackets and quotes, where a `(?x` is text.
+ *   escapes (`\cX` is one), brackets and quotes, where a `(?x` is text;
+ * - in a lookbehind, or a verb's name (`(*MARK:…)`), it is left as typed:
+ *   PCRE2 before 10.43 (Ubuntu 24.04's PHP links 10.42) takes no lookbehind
+ *   of two lengths, and a group would close the verb.
  *
  * A regex's own `\n` is its own.
  */
@@ -39,6 +42,8 @@ final class TypedLineBreaks
         $made = '';
         $layout = self::TEXT;
         $scopes = []; // the layout in effect where each open group opened
+        $behinds = []; // whether each open group is in a lookbehind
+        $behind = false;
         $length = \strlen($pattern);
         $at = 0;
         while ($at < $length) {
@@ -46,13 +51,18 @@ final class TypedLineBreaks
             $at += \strlen($piece);
             if ('(' === $piece || self::opensWithOptions($piece)) {
                 $scopes[] = $layout;
+                $behinds[] = $behind;
+                $behind = $behind || ('(' === $piece && 1 === \preg_match('/\G\?<[=!]/', $pattern, offset: $at));
+            }
+            if (')' === $piece) {
+                $behind = \array_pop($behinds) ?? $behind;
             }
             $layout = match (true) {
                 ')' === $piece => \array_pop($scopes) ?? $layout,
                 self::opensWithOptions($piece) || self::setsOptions($piece) => self::layoutAfter($piece, $layout),
                 default => $layout,
             };
-            $made .= self::spelled($piece, $layout);
+            $made .= $behind ? $piece : self::spelled($piece, $layout);
         }
 
         return $made;
@@ -60,16 +70,16 @@ final class TypedLineBreaks
 
     /**
      * The piece at $at: a quote, an escape (`\cX` is three characters), a
-     * bracket expression, an `(?#…)` comment, an option setting (`(?x)`,
-     * `(?-x:`), or one character.
+     * bracket expression (a quote in it read as one), an `(?#…)` comment, a
+     * `(*…)` verb, an option setting (`(?x)`, `(?-x:`), or one character.
      */
     private static function piece(string $pattern, int $at): string
     {
         $m = [];
         $read = match ($pattern[$at]) {
             '\\' => \preg_match('/\G\\\\Q.*?(?:\\\\E|\z)|\G\\\\c.|\G\\\\./s', $pattern, $m, offset: $at),
-            '[' => \preg_match('/\G\[\^?\]?(?:\[([:.=])[^\]]*?\1\]|\\\\.|[^\]])*\]/s', $pattern, $m, offset: $at),
-            '(' => \preg_match('/\G\(\?#[^)]*\)|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/', $pattern, $m, offset: $at),
+            '[' => \preg_match('/\G\[\^?\]?(?:\[([:.=])[^\]]*?\1\]|\\\\Q.*?(?:\\\\E|\z)|\\\\.|[^\]])*\]/s', $pattern, $m, offset: $at),
+            '(' => \preg_match('/\G\(\?#[^)]*\)|\G\(\*[^)]*\)|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/', $pattern, $m, offset: $at),
             default => 0,
         };
 

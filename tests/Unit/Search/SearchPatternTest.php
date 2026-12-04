@@ -81,6 +81,11 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression($layout, 'aa');
         $this->assertMatchesRegularExpression($files("(?x)foo # c\nbar", word: WordMode::WholeWord), 'a foobar b', 'a break ends the comment');
         $this->assertMatchesRegularExpression($files("\\(?x\nb"), "x\r\nb", 'an escaped `(?x` is text, no mode');
+        // PCRE2 before 10.43 takes no lookbehind of two lengths: a break there is as typed, and only there.
+        $this->assertSame("/(?<=a\n)b/u", $files("(?<=a\n)b"));
+        $this->assertSame("/(?<!x(?:a\n))b/u", $files("(?<!x(?:a\n))b"));
+        $this->assertSame('/(?<=a)(?:\r?\n)b/u', $files("(?<=a)\nb"));
+        $this->assertSame('/(?<n>a(?:\r?\n))b/u', $files("(?<n>a\n)b"), 'a named group is no lookbehind');
     }
 
     /**
@@ -110,6 +115,9 @@ final class SearchPatternTest extends TestCase
             ["(?#x)a\nb",        "a\r\nb",     true],
             ["(?x)((?-x)a#)\nb", 'a#b',        true],
             ['[ab]x',            "\rx",        false],
+            ["(*MARK:a\nb)x",    'x',          true],
+            ["[\\Q]\\E\n]",      '?',          false],
+            ["[\\Q]\\E\n]",      ']',          true],
             ["[\n-]x",           '-x',         true],
             ["[\n-]x",           "\x0bx",      false],
             ["[\na-]x",          '-x',         true],

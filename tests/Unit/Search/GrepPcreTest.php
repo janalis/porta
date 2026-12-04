@@ -22,6 +22,8 @@ final class GrepPcreTest extends TestCase
             '\\\\d' => '(*UCP)\\\\d', // an escaped backslash, then a `d`
             '\Q\d\E\d' => '(*UCP)\Q\d\E\p{Nd}', // quoted text is text
             '\w\b\s' => '(*UCP)\w\b\s',
+            '\c\d' => '(*UCP)\c\d', // a control-backslash, then a `d`
+            'x(?#\Q)\d' => '(*UCP)x(?#\Q)\p{Nd}', // a comment's `\Q` is no quote
         ] as $regex => $handed) {
             yield $regex => [$regex, $handed];
         }

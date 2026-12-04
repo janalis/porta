@@ -11,7 +11,8 @@ namespace Porta\Search;
  * without `(*UCP)`, and each with it. Linked to PCRE2 10.43+, grep sets
  * ASCII_BSD, which keeps `\d` ASCII under `(*UCP)` too (pcre2test 10.49):
  * `\p{Nd}`, what `\d` is under /u, is read the same by both, as `\P{Nd}`
- * is `\D` — in brackets too. Measured 2026-12-04.
+ * is `\D` — in brackets too. Measured 2026-12-04. Read as PCRE reads it:
+ * a quote's `\d` is text, as an `(?#…)` comment's is, and `\c\` is one atom.
  */
 final class GrepPcre
 {
@@ -22,7 +23,7 @@ final class GrepPcre
     {
         return '(*UCP)'
         .\preg_replace_callback(
-            '/\\\\Q.*?(?:\\\\E|\z)|\\\\./s',
+            '/\\\\Q.*?(?:\\\\E|\z)|\\\\c.|\(\?#[^)]*\)|\\\\./s',
             static fn (array $m): string => match ($m[0]) {
                 '\d' => '\p{Nd}',
                 '\D' => '\P{Nd}',
