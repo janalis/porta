@@ -64,31 +64,7 @@ final class SearchPattern
      */
     public static function forFiles(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
     {
-        return self::lineBreaks(self::build($query, $match, $word, $case));
-    }
-
-    /**
-     * $pattern's typed line breaks made a file's: read in place, not replaced
-     * blindly. Outside quotes and brackets a `\r?` goes before the break —
-     * unless `(?x)` is on, where a typed break is layout (a `\r?` there
-     * would make `a`, break, `{2}` a quantified quantifier); in `\Q…\E` the
-     * quote is closed around the `\r?`, or it would be text; in brackets a
-     * `\r` joins the class, where a `?` would too. A regex's own `\n` is its own.
-     */
-    private static function lineBreaks(string $pattern): string
-    {
-        $layout = 1 === \preg_match('/(?<!\\\\)\(\?\^?[a-zA-Z]*x/', $pattern);
-
-        return (string) \preg_replace_callback(
-            '~\\\\Q.*?(?:\\\\E|\z)|\\\\.|\[\^?\]?(?:\[:\^?[a-z]+:\]|\\\\.|[^\]])*\]|\n~s',
-            static fn (array $m): string => match (true) {
-                "\n" === $m[0] => $layout ? "\n" : '\r?'."\n",
-                \str_starts_with($m[0], '\\Q') => \str_replace("\n", replace: '\E\r?\Q'."\n", subject: $m[0]),
-                \str_starts_with($m[0], '[') => \str_replace("\n", replace: '\r'."\n", subject: $m[0]),
-                default => $m[0],
-            },
-            $pattern,
-        );
+        return TypedLineBreaks::made(self::build($query, $match, $word, $case));
     }
 
     /**

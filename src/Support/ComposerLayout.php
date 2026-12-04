@@ -41,9 +41,11 @@ final readonly class ComposerLayout
      */
     public static function of(string $root): self
     {
-        // A remote project's copy here (its ProjectLocation::MARKER names a
-        // server, as ProjectLocation reads it): its server's global config is
-        // not this machine's. A marker naming none is a local project's.
+        // A remote project's copy here (its ProjectLocation::MARKER has a
+        // url): its server's global config is not this machine's. A marker
+        // with no url is a local project's. One whose url names no server
+        // (only a hand edit writes one) still reads as a copy: telling takes
+        // RemoteSpec::parse(), and Support reaches no Filesystem class.
         $remote = \is_string(JsonFile::read($root.'/.porta/remote.json')['url'] ?? null);
         $global = $remote ? [] : self::config(JsonFile::read(self::home().'/config.json'));
         $project = JsonFile::read($root.'/composer.json');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\Tests\Unit\Search;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Search\CaseMode;
 use Porta\Search\MatchMode;
@@ -80,6 +81,53 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression($layout, 'aa');
         $this->assertMatchesRegularExpression($files("(?x)foo # c\nbar", word: WordMode::WholeWord), 'a foobar b', 'a break ends the comment');
         $this->assertMatchesRegularExpression($files("\\(?x\nb"), "x\r\nb", 'an escaped `(?x` is text, no mode');
+    }
+
+    /**
+     * `(?x)` is in effect where PCRE scopes it — to its group's end, inside
+     * `(?x:…)`, off after `(?-x)` or `(?^)` — and is text in brackets; a
+     * break typed under it is layout, anywhere else the file's. A break is
+     * one atom, so a quantifier repeats it whole; in brackets its `\r` ends
+     * no range.
+     *
+     * @return iterable<string, array{string, string, bool}>
+     */
+    public static function typedBreaks(): iterable
+    {
+        foreach ([
+            ["(?x:a)\nb",        "a\r\nb",     true],
+            ["((?x)a)\nb",       "a\r\nb",     true],
+            ["(?x)(?-x)a\nb",    "a\r\nb",     true],
+            ["(?x)(?^)a\nb",     "a\r\nb",     true],
+            ["(?x)(?^x)a\nb",    'ab',         true],
+            ["(?x-i)a\nb",       'ab',         true],
+            ["(?i)(?x)a\nb",     'AB',         true],
+            ["(?i)a\nb",         "A\r\nB",     true],
+            ["[(?x)]a\nb",       "xa\r\nb",    true],
+            ["\\\\(?x)a\n{2}",   '\aa',        true],
+            ["(?x)a # (\nb",     'ab',         true],
+            ["(?#c)a\nb",        "a\r\nb",     true],
+            ["(?#x)a\nb",        "a\r\nb",     true],
+            ["(?x)((?-x)a#)\nb", 'a#b',        true],
+            ['[ab]x',            "\rx",        false],
+            ["(?x:(?#()a)\nb",   "a\r\nb",     true],
+            ["(?x:a # )\nb)",    'ab',         true],
+            ["a\n+b",            "a\r\n\r\nb", true],
+            ["[\t-\n]x",         "\x0bx",      false],
+            ["[\t-\n]x",         "\rx",        true],
+            ["[\t-\n]x",         "\tx",        true],
+        ] as [$query, $line, $matches]) {
+            yield \json_encode([$query, $line], \JSON_THROW_ON_ERROR) => [$query, $line, $matches];
+        }
+    }
+
+    #[DataProvider('typedBreaks')]
+    public function testATypedLineBreakIsReadWhereItStands(string $query, string $line, bool $matches): void
+    {
+        $pattern = SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+
+        $this->assertTrue(SearchPattern::compiles($pattern), $pattern);
+        $this->assertSame($matches, 1 === \preg_match($pattern, $line), $pattern);
     }
 
     /** A whole word splits no word at either edge: a non-word edge of the query is an edge already. */

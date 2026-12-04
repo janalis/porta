@@ -1280,7 +1280,7 @@ final class ProjectSearchTest extends TestCase
             // --null is asked too, once: it is taken, and not what this test counts.
             $tools->write(
                 'grep',
-                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo probe >> '{$log}'; exit {$probe}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
+                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; exit {$probe}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
             );
             \chmod($tools->path('grep'), permissions: 0o755);
             \file_put_contents($log, data: '');
@@ -1294,7 +1294,7 @@ final class ProjectSearchTest extends TestCase
         $search = new ProjectSearch($project->dir);
         $this->awaitSearch($search, query: '\d+', options: $regex);
         $this->awaitSearch($search, query: '\d+', options: $regex);
-        $this->assertSame(['probe', '-P -- \d+ .', '-P -- \d+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'PCRE, and grep asked once');
+        $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)\d+ .', '-P -- (*UCP)\d+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'PCRE, and grep asked once');
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'needle');
@@ -1302,16 +1302,16 @@ final class ProjectSearchTest extends TestCase
 
         $grep(2);
         $this->awaitSearch(new ProjectSearch($project->dir), query: '\d+', options: $regex);
-        $this->assertSame(['probe'], $asked(), 'no -P, and a regex only PCRE reads: the built-in engine, not ERE');
+        $this->assertSame(['probe (*UCP)x'], $asked(), 'no -P, and a regex only PCRE reads: the built-in engine, not ERE');
         $grep(2);
         $this->awaitSearch(new ProjectSearch($project->dir), query: '[0-9]+', options: $regex);
-        $this->assertSame(['probe', '-E -- [0-9]+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'no -P, and one ERE reads the same: ERE');
+        $this->assertSame(['probe (*UCP)x', '-E -- [0-9]+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'no -P, and one ERE reads the same: ERE');
 
         $grep(1);
         $cache = new TempProject([]);
         $this->awaitSearch(new ProjectSearch($cache->dir, new FakeRemoteTransport($project->dir)->filesystem($cache->dir)), query: '\d+', options: $regex);
-        $searched = \array_values(\array_filter($asked(), static fn (string $line): bool => 'probe' !== $line));
-        $this->assertSame(['-P -- \d+ .'], \array_map($tail, $searched), "the server's grep was asked about -P itself, said it takes it, and reads it as PCRE");
+        $searched = \array_values(\array_filter($asked(), static fn (string $line): bool => !\str_starts_with($line, 'probe ')));
+        $this->assertSame(['-P -- (*UCP)\d+ .'], \array_map($tail, $searched), "the server's grep was asked about -P itself, said it takes it, and reads it as PCRE");
 
         // A remote project whose server is not reached yet is searched here,
         // by this machine's grep: -P is asked for, and taken.
@@ -1333,7 +1333,7 @@ final class ProjectSearchTest extends TestCase
             new EventDispatcher(),
         );
         $this->awaitSearch(new ProjectSearch($unreached->dir, $remote), query: '\d+', options: $regex);
-        $this->assertSame(['probe', '-P -- \d+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'searched here: as PCRE');
+        $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)\d+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'searched here: as PCRE');
     }
 
     /**
