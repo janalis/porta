@@ -22,6 +22,8 @@ final class GrepPcreTest extends TestCase
             '\\\\d' => '(*UCP)\\\\d', // an escaped backslash, then a `d`
             '\Q\d\E\d' => '(*UCP)\Q\d\E\p{Nd}', // quoted text is text
             '\w\b\s' => '(*UCP)\w\b\s',
+            'a$|b' => '(*UCP)a\r?$|b', // a CRLF line's CR is its ending
+            '[$]\$' => '(*UCP)[$]\$',
             '\c\d' => '(*UCP)\c\d', // a control-backslash, then a `d`
             'x(?#\Q)\d' => '(*UCP)x(?#\Q)\p{Nd}', // a comment's `\Q` is no quote
             '[(?#]\d(x)' => '(*UCP)[(?#]\p{Nd}(x)', // an `(?#` in brackets is no comment

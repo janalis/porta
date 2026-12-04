@@ -24,7 +24,11 @@ final class GrepPcre
     {
         $handed = '(*UCP)';
         foreach (PcreReading::pieces($regex) as [$piece]) {
-            $handed .= \str_starts_with($piece, '[') ? self::inBrackets($piece) : self::digits($piece);
+            $handed .= match (true) {
+                '$' === $piece => '\r?$', // a CRLF line's CR is its ending: grep reads it as text
+                \str_starts_with($piece, '[') => self::inBrackets($piece),
+                default => self::digits($piece),
+            };
         }
 
         return $handed;

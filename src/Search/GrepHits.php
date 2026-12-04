@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Porta\Search;
 
+use Porta\Editor\DiskText;
+
 /**
  * grep's output lines read into hits, for one search: `path:line:text`, or
  * `path\0line:text` from a grep that ended the name with a NUL. What it found
@@ -28,7 +30,7 @@ final class GrepHits
      * `vendor/./a.php`, from a scope handed over as `vendor/.`, is
      * `vendor/a.php` — or null for a line that is no hit.
      *
-     * @return array{path: ?string, line: int, text: string, line_text: string} `text` trimmed, `line_text` as the file holds it
+     * @return array{path: ?string, line: int, text: string, line_text: string} `text` trimmed, `line_text` as the file holds it, a CRLF's CR left out
      */
     public function hit(string $line): array
     {
@@ -37,7 +39,7 @@ final class GrepHits
             return ['path' => null, 'line' => 0, 'text' => '', 'line_text' => ''];
         }
 
-        return ['path' => self::clean($path), 'line' => (int) $number - 1, 'text' => \trim($text), 'line_text' => $text];
+        return ['path' => self::clean($path), 'line' => (int) $number - 1, 'text' => \trim($text), 'line_text' => DiskText::lineText($text)];
     }
 
     /**

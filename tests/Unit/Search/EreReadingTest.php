@@ -71,6 +71,15 @@ final class EreReadingTest extends TestCase
         }
     }
 
+    /** grep -E is handed each `$` anchor CR-tolerant, a raw CR then `?`: a `$` escaped or in brackets is text. */
+    public function testEreIsHandedACrTolerantEnd(): void
+    {
+        $this->assertSame("a\r?$|b\r?$", EreReading::crlfEnded('a$|b$'));
+        $this->assertSame('[$]\$', EreReading::crlfEnded('[$]\$'));
+        $this->assertSame("[]$]\r?$", EreReading::crlfEnded('[]$]$'));
+        $this->assertSame("[^]$]\r?$", EreReading::crlfEnded('[^]$]$'));
+    }
+
     /**
      * What grep -E is handed without -P is decided by an allow-list: an
      * escaped metacharacter outside brackets is read the same. Anything else

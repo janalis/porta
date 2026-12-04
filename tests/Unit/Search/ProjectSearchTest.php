@@ -947,16 +947,6 @@ final class ProjectSearchTest extends TestCase
         $this->assertSame('foo() ⏎…', $results[0]['text'], 'no stray CR in the preview');
     }
 
-    /** A multi-line replacement goes into a CRLF file with CRLF breaks, not mixed endings. */
-    public function testAMultilineReplacementTakesTheFilesLineEnding(): void
-    {
-        $search = new ProjectSearch('/p');
-
-        $this->assertSame("a\r\nX\r\nY\r\nc\r\n", $search->applyReplacement("a\r\nb\r\nc\r\n", query: "\nb\n", replacement: "\nX\nY\n", options: new SearchOptions()));
-        $this->assertSame("a\nX\nY\nc\n", $search->applyReplacement("a\nb\nc\n", query: "\nb\n", replacement: "\nX\nY\n", options: new SearchOptions()), 'an LF file stays LF');
-        $this->assertSame("a\rX\rY\rc\r", $search->applyReplacement("a\rb\rc\r", query: "\rb\r", replacement: "\nX\nY\n", options: new SearchOptions()), 'and a CR file, CR');
-    }
-
     public function testMultilineScanDeduplicatesSkipsBinaryAndCaps(): void
     {
         $project = new TempProject([
@@ -1157,44 +1147,16 @@ final class ProjectSearchTest extends TestCase
         $this->assertSame([], $this->awaitSearch(new ProjectSearch($project->dir), query: 'needle(', options: new SearchOptions(regex: true)));
     }
 
-    public function testApplyReplacement(): void
+    /**
+     * A CRLF line's CR is its ending, not its text: `foo$` finds `foo` there,
+     * by either engine — grep is handed a `$` that takes the CR (its span and
+     * replacement: ProjectSearchReplaceTest).
+     */
+    public function testALineEndingIsNoText(): void
     {
-        $search = new ProjectSearch('/tmp');
-
-        // Fixed, literal replacement: $ and \ in the replacement stay literal.
-        $this->assertSame(
-            'take $5.00',
-            $search->applyReplacement('take 5 bucks', query: '5 bucks', replacement: '$5.00', options: new SearchOptions()),
-        );
-        // Case-insensitive fixed: both casings are replaced.
-        $this->assertSame('x x', $search->applyReplacement('ab AB', query: 'ab', replacement: 'x', options: new SearchOptions()));
-        // Whole-word fixed: the standalone X is replaced, "Xy" is not.
-        $this->assertSame('a Y b Xy', $search->applyReplacement('a X b Xy', query: 'X', replacement: 'Y', options: new SearchOptions(caseSensitive: true, wholeWord: true)));
-        // Regex with a backreference.
-        $this->assertSame('b=a', $search->applyReplacement('a=b', query: '(\w)=(\w)', replacement: '$2=$1', options: new SearchOptions(regex: true, caseSensitive: true)));
-        // Bad regex leaves the content untouched.
-        $this->assertSame('a=b', $search->applyReplacement('a=b', query: '(', replacement: 'X', options: new SearchOptions(regex: true)));
-    }
-
-    public function testApplyReplacementPreservesCase(): void
-    {
-        $search = new ProjectSearch('/tmp');
-        $preserve = new SearchOptions(preserveCase: true);
-
-        // Each occurrence's casing is mapped onto the replacement, overriding the
-        // typed casing: lowercase→lower, Title→Title, UPPER→UPPER.
-        $this->assertSame(
-            'newname Newname NEWNAME',
-            $search->applyReplacement('oldname Oldname OLDNAME', query: 'oldname', replacement: 'newName', options: $preserve),
-        );
-        // A mixed-case match keeps the replacement verbatim.
-        $this->assertSame('newName', $search->applyReplacement('oLdNaMe', query: 'oldname', replacement: 'newName', options: $preserve));
-        // An empty replacement deletes the match (nothing to recase).
-        $this->assertSame('', $search->applyReplacement('oldname', query: 'oldname', replacement: '', options: $preserve));
-        // Multibyte title-case (case-sensitive match; PCRE `i` is not UTF-8-aware here).
-        $this->assertSame('Éclair', $search->applyReplacement('Ötür', query: 'Ötür', replacement: 'éclair', options: new SearchOptions(preserveCase: true, caseSensitive: true)));
-        // Preserve-case is inert in regex mode (falls back to the plain replacement).
-        $this->assertSame('newName', $search->applyReplacement('OLDNAME', query: 'oldname', replacement: 'newName', options: new SearchOptions(regex: true, preserveCase: true)));
+        foreach ([SearchBackend::Grep, SearchBackend::PhpFallback] as $backend) {
+            $this->assertSame([['start' => 0, 'length' => 3]], $this->rangesOf($backend, content: "foo\r", query: 'foo$', options: new SearchOptions(regex: true)), $backend->name);
+        }
     }
 
     public function testResultCapWithGrep(): void

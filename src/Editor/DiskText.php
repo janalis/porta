@@ -65,6 +65,16 @@ final class DiskText
         return $mark ? Document::BOM.$bytes : $bytes;
     }
 
+    /**
+     * One line split off on `\n`, as its text: a CRLF line's CR is its
+     * ending, so `foo$` finds `foo` there — as the editor, which holds `\n`
+     * breaks, finds it.
+     */
+    public static function lineText(string $line): string
+    {
+        return \str_ends_with($line, "\r") ? \substr($line, offset: 0, length: -1) : $line;
+    }
+
     /** $text, held with `\n` breaks, as a file ending its lines with $eol writes it. */
     public static function inEnding(string $text, string $eol): string
     {

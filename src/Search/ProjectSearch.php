@@ -284,7 +284,20 @@ final class ProjectSearch
         $partial = '';
         // The scope paths are arguments, not the cwd: grep still runs in $rootDir
         // (AsyncProcess below), so a `subdir/file:line` match stays root-relative.
-        $args = static fn (string $regex): array => [...$flags, $options->regex ? $regex : '-F', '--', '-P' === $regex ? GrepPcre::of($query) : $query, ...$grepPaths];
+        // A CRLF line's CR is its ending, not its text: grep reads it as
+        // text, so `$` is handed as `\r?$` (a raw CR in ERE) — BSD and GNU
+        // grep both missed `foo$` on `foo\r\n` (measured).
+        $args = static fn (string $regex): array => [
+            ...$flags,
+            $options->regex ? $regex : '-F',
+            '--',
+            match (true) {
+                !$options->regex => $query,
+                '-P' === $regex => GrepPcre::of($query),
+                default => EreReading::crlfEnded($query),
+            },
+            ...$grepPaths,
+        ];
         // A remote project's cache holds only what was opened: its grep runs
         // on the server, where every file is — named `grep` there, since the
         // path found here is this machine's. Each grep is handed what it said
@@ -597,7 +610,7 @@ final class ProjectSearch
         $results = [];
         foreach ($this->texts($paths, $mask) as $rel => $content) {
             // Not explode('') for a file passed over: its one empty line is a match for `^`.
-            foreach (null === $content ? [] : \explode("\n", $content) as $lineIndex => $line) {
+            foreach (null === $content ? [] : \array_map(DiskText::lineText(...), \explode("\n", $content)) as $lineIndex => $line) {
                 // No grep stands behind the line here: one that could not finish is no hit.
                 if (true !== $this->matchOf($pattern, $line)) {
                     continue;
@@ -818,12 +831,23 @@ final class ProjectSearch
      * given `\n` came back with its endings mixed. Left out, it is $content's:
      * right for a whole file, wrong for one line of it, whose CRLF has been
      * split off down to a trailing CR.
+     *
+     * A one-line query is matched a line at a time, as the search listed its
+     * hits: run over the whole text, `^use` rewrote the first of the lines
+     * listed and `foo$` the last. A CRLF line's CR is its ending, kept as it
+     * stands. A query with a typed break spans lines, and reads the whole.
      */
     public function applyReplacement(string $content, string $query, string $replacement, SearchOptions $options, ?string $eol = null): string
     {
         $replacement = DiskText::inEnding($replacement, $eol ?? DiskText::ending($content));
+        if (\str_contains($query, "\n")) {
+            return $this->rewrite($content, $query, $replacement, $options, starts: null);
+        }
 
-        return $this->rewrite($content, $query, $replacement, $options, starts: null);
+        return \implode("\n", \array_map(
+            fn (string $line): string => $this->rewrite(DiskText::lineText($line), $query, $replacement, $options, starts: null).\substr($line, \strlen(DiskText::lineText($line))),
+            \explode("\n", $content),
+        ));
     }
 
     /**
@@ -839,7 +863,9 @@ final class ProjectSearch
      */
     public function replaceSpans(string $line, array $spans, string $query, string $replacement, SearchOptions $options, string $eol): string
     {
-        return $this->rewrite($line, $query, DiskText::inEnding($replacement, $eol), $options, \array_column($spans, column_key: 'start'));
+        $text = DiskText::lineText($line);
+
+        return $this->rewrite($text, $query, DiskText::inEnding($replacement, $eol), $options, \array_column($spans, column_key: 'start')).\substr($line, \strlen($text));
     }
 
     /**
@@ -939,7 +965,7 @@ final class ProjectSearch
     {
         return \array_map(
             static fn (array $hit): array => ['start' => $hit[1], 'length' => \strlen($hit[0])],
-            '' === $line ? [] : $this->hits($line, $this->pattern($query, $options)),
+            '' === $line ? [] : $this->hits(DiskText::lineText($line), $this->pattern($query, $options)),
         );
     }
 

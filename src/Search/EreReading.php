@@ -28,6 +28,21 @@ final class EreReading
     /** What may follow a backslash outside brackets and be read the same. */
     private const string SAME_ESCAPES = '.[]{}()*+?|^$\\/';
 
+    /**
+     * $regex as grep -E is handed it: each `$` anchor CR-tolerant, a raw CR
+     * then `?` (ERE has no `\r`), since grep reads a CRLF line's CR as text
+     * and the panel reads it as the line's ending. Read as {@see differs()}
+     * allows it: escape pairs and brackets, where a `$` is text.
+     */
+    public static function crlfEnded(string $regex): string
+    {
+        return (string) \preg_replace_callback(
+            '/\\\\.|\[\^?\]?[^\]]*\]|\$/s',
+            static fn (array $m): string => '$' === $m[0] ? "\r?$" : $m[0],
+            $regex,
+        );
+    }
+
     /** Whether grep -E might read $regex otherwise than PCRE does. */
     public static function differs(string $regex): bool
     {
