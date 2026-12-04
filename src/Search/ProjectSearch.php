@@ -835,7 +835,7 @@ final class ProjectSearch
     public function applyReplacement(string $content, string $query, string $replacement, SearchOptions $options, ?string $eol = null): string
     {
         $replacement = DiskText::inEnding($replacement, $eol ?? DiskText::ending($content));
-        $text = \str_contains($content, "\n") ? $content : DiskText::lineText($content); // only one line's CR is its ending
+        $text = null === $eol ? $content : DiskText::lineText($content); // given $eol, $content is one line, whose CR is its ending
 
         return $this->rewrite($text, $query, $replacement, $options, starts: null).\substr($content, \strlen($text));
     }

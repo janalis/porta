@@ -18,8 +18,9 @@ final class ProjectSearchReplaceTest extends TestCase
         $regex = new SearchOptions(regex: true, caseSensitive: true);
         $this->assertSame([['start' => 2, 'length' => 3]], $search->matchSpans("b foo\r", 'foo$', $regex));
         $this->assertSame("b X\r", $search->replaceSpans("b foo\r", [['start' => 2, 'length' => 3]], 'foo$', 'X', $regex, "\r\n"));
-        $this->assertSame("b X\r", $search->applyReplacement("b foo\r", 'foo$', 'X', $regex), 'a replace is handed one line, its CR split off with it');
-        $this->assertSame("x\nX", $search->applyReplacement("x\nfoo\r", "foo\r", 'X', $regex), "a whole text's last CR is text: a typed-break query is handed the file");
+        $this->assertSame("b X\r", $search->applyReplacement("b foo\r", 'foo$', 'X', $regex, "\r\n"), 'a line is handed with its file\'s ending, its CR split off');
+        $this->assertSame('X', $search->applyReplacement("x\nfoo\r", "x\nfoo\\r", 'X', $regex), 'a typed-break query is handed the whole file, whose last CR is text: even with no LF after it');
+        $this->assertSame('X', $search->applyReplacement("a\rb\r", 'a\\rb\\r', 'X', $regex), 'a CR-only file, handed whole, keeps its last CR as text');
     }
 
     /** A multi-line replacement goes into a CRLF file with CRLF breaks, not mixed endings. */
