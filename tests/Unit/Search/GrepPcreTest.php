@@ -24,6 +24,12 @@ final class GrepPcreTest extends TestCase
             '\w\b\s' => '(*UCP)\w\b\s',
             '\c\d' => '(*UCP)\c\d', // a control-backslash, then a `d`
             'x(?#\Q)\d' => '(*UCP)x(?#\Q)\p{Nd}', // a comment's `\Q` is no quote
+            '[(?#]\d(x)' => '(*UCP)[(?#]\p{Nd}(x)', // an `(?#` in brackets is no comment
+            '(*MARK:\Q)\d' => '(*UCP)(*MARK:\Q)\p{Nd}', // a verb's `\Q` is its name
+            "(?x)a # \\Q\n\\d" => "(*UCP)(?x)a # \\Q\n\\p{Nd}", // nor is an (?x) comment's
+            '[[:digit:]\d]' => '(*UCP)[[:digit:]\p{Nd}]',
+            '[\Q\d\E\d]' => '(*UCP)[\Q\d\E\p{Nd}]',
+            '[\c\d]' => '(*UCP)[\c\d]',
         ] as $regex => $handed) {
             yield $regex => [$regex, $handed];
         }
