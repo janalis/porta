@@ -913,6 +913,26 @@ final class ProjectSearchControllerTest extends TestCase
         $this->assertStringContainsString('Alt+A again to DELETE', $this->statusRow($this->statusBar));
     }
 
+    /**
+     * A regex laid out over lines under `(?x)` is matched against the whole
+     * file: written that way, it usually means to span lines — here `\s*`
+     * reaches the brace on the next one. Matched a line at a time, it found
+     * nothing, and Replace All rewrote nothing.
+     */
+    public function testARegexLaidOutOverLinesMatchesAcrossThem(): void
+    {
+        $project = new TempProject(['src/A.php' => "<?php\nfunction foo()\n{\n}\n"]);
+        $controller = $this->controller($project->dir);
+        $controller->open();
+        $controller->toggleOption(SearchOption::Regex);
+        $controller->search("(?x)function \\s+ foo \\(\\) \\s*\n\\{");
+        $this->awaitModalShows('function foo()');
+
+        $controller->replaceAll('function bar() {');
+
+        $this->assertSame("<?php\nfunction bar() {\n}\n", (string) \file_get_contents($project->path('src/A.php')));
+    }
+
     public function testReplaceAllMultilineRewritesTheWholeFile(): void
     {
         $project = new TempProject(['src/A.php' => "<?php\nfunction foo()\n{\n    return 1;\n}\n"]);

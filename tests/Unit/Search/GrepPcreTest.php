@@ -34,6 +34,9 @@ final class GrepPcreTest extends TestCase
             '(*pla:.)(*napla:.)(*negative_lookahead:.)(*non_atomic_positive_lookahead:.)' => '(*UCP)(*pla:(?:(?!\r\z).))(*napla:(?:(?!\r\z).))(*negative_lookahead:(?:(?!\r\z).))(*non_atomic_positive_lookahead:(?:(?!\r\z).))',
             '(x?=.)' => '(*UCP)(x?=.)', // a `?=` after no `(` opens nothing
             'foo(?!\N)' => '(*UCP)foo(?!(?:(?!\r\z)\N))',
+            'foo(?!\N{1})' => '(*UCP)foo(?!(?:(?!\r\z)\N){1})', // a quantifier: wrapped
+            "foo(?!\r)" => "(*UCP)foo(?!(?:(?!\\r\\z)\r))", // a CR typed as text
+            "(?x)foo(?!a\r)" => "(*UCP)(?x)foo(?!a\r)", // under (?x), layout
             '(?=\N{U+41})' => '(*UCP)(?=\N{U+41})', // read in pieces: wrapped, its argument would be text
             'a(?*\W)' => '(*UCP)a(?*(?:(?!\r\z)\W))',
             '(?!a)(?=.)|.' => '(*UCP)(?!a)(?=(?:(?!\r\z).))|.', // the lookahead closed, outside it as typed

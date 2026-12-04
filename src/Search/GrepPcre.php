@@ -31,7 +31,8 @@ namespace Porta\Search;
  * with JIT (an assertion runs at its offset anyway; without JIT, about
  * 2.5× on a lookahead scanning a long line). An atomic group or a
  * possessive quantifier that takes the CR, and an escape with an argument
- * (`\p{…}`, `\N{U+…}`, read in pieces), still see it.
+ * (`\p{…}`, `\N{U+…}`, `\x0d`, `\015`, `\o{15}`: read in pieces), still
+ * see it.
  */
 final class GrepPcre
 {
@@ -45,22 +46,27 @@ final class GrepPcre
     {
         $handed = '(*UCP)';
         $pieces = \iterator_to_array(PcreReading::pieces($regex), preserve_keys: false);
-        foreach ($pieces as $at => [$piece, , , $ahead]) {
+        foreach ($pieces as $at => [$piece, $layout, , $ahead]) {
             $atom = match (true) {
                 '$' === $piece, '\z' === $piece, '\Z' === $piece => '(?=\r?\z)',
                 \str_starts_with($piece, '[') => self::inBrackets($piece),
                 default => self::digits($piece),
             };
-            $handed .= $ahead && self::takesACr($piece, $pieces[$at + 1][0] ?? '') ? '(?:(?!\r\z)'.$atom.')' : $atom;
+            $next = ($pieces[$at + 1][0] ?? '').($pieces[$at + 2][0] ?? '');
+            $handed .= $ahead && self::takesACr($piece, $layout, $next) ? '(?:(?!\r\z)'.$atom.')' : $atom;
         }
 
         return $handed;
     }
 
-    /** Whether $piece, followed by $next, is one character that can be a CR: `\N{U+…}` is read in pieces. */
-    private static function takesACr(string $piece, string $next): bool
+    /**
+     * Whether $piece under $layout, followed by $next, is one character that
+     * can be a CR: `\N{U+…}` is read in pieces (`\N{2}` is `\N` twice); a
+     * CR typed outside `(?x)` is one, inside it is layout.
+     */
+    private static function takesACr(string $piece, int $layout, string $next): bool
     {
-        return \str_starts_with($piece, '[') || \in_array($piece, self::TAKE_A_CR, strict: true) || ('\N' === $piece && '{' !== $next);
+        return \str_starts_with($piece, '[') || \in_array($piece, self::TAKE_A_CR, strict: true) || ('\N' === $piece && '{U' !== $next) || ("\r" === $piece && PcreReading::TEXT === $layout);
     }
 
     /** A bracket expression's `\d` and `\D` rewritten, its quotes read whole (a POSIX class holds no `\`). */

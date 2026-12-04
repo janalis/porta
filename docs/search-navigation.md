@@ -108,7 +108,10 @@ folder you pick as the scope is always searched, even one of those, and only
 what is skipped below it stays out. Replace All never touches
 `.porta/history`: its snapshots stay as saved, and the replace says so. It runs as async `grep` streamed
 through the event loop; the UI never blocks. A multi-line query, or a machine
-without `grep`, uses the built-in engine instead.
+without `grep`, uses the built-in engine instead. A query with a line break in
+it is matched against each whole file — a regex too, even one laid out over
+lines under `(?x)` — so there `^` and `$` are the file's start and end; begin
+it with `(?m)` to make them each line's.
 
 ## Structure panel (`Alt+7`)
 
