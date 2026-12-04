@@ -24,22 +24,32 @@ namespace Porta\Search;
  * one, so grep misses `foo\r` for `foo(?!.)` or `foo(?!\s)`, where the
  * panel would list `foo`. Not handed as `(?:(?!\r\z).)`: wrapped, a leading
  * `.*` is no longer anchored, and a failing `.*\d` on a 20,000-character
- * line went from 0.2 ms to 1.2 s (measured).
+ * line went from 0.2 ms to 1.2 s (measured). In a lookahead it is: an atom
+ * that can take a CR — `.`, a bracket expression, `\s`, `\W`, `\r`… — is
+ * handed as `(?:(?!\r\z)…)`, one character still, any CR but that last
+ * one, so `foo(?!.)` and `foo(?!\s)` find `foo\r`, at no cost measured
+ * (an assertion runs at its offset anyway). An atomic group or a
+ * possessive quantifier that takes the CR, and an escape with an argument
+ * (`\p{…}`, `\N{U+…}`, read in pieces), still see it.
  */
 final class GrepPcre
 {
     /** What grep is asked whether it takes -P with: one that refuses the verb takes no -P. */
     public const string ASKED = '(*UCP)x';
 
+    /** The atoms without an argument that can take a CR. */
+    private const array TAKE_A_CR = ['.', '\s', '\W', '\v', '\R', '\H', '\X', '\C', '\D', '\r', '\cM', '\cm'];
+
     public static function of(string $regex): string
     {
         $handed = '(*UCP)';
-        foreach (PcreReading::pieces($regex) as [$piece]) {
-            $handed .= match (true) {
+        foreach (PcreReading::pieces($regex) as [$piece, , , $ahead]) {
+            $atom = match (true) {
                 '$' === $piece, '\z' === $piece, '\Z' === $piece => '(?=\r?\z)',
                 \str_starts_with($piece, '[') => self::inBrackets($piece),
                 default => self::digits($piece),
             };
+            $handed .= $ahead && (\str_starts_with($piece, '[') || \in_array($piece, self::TAKE_A_CR, strict: true)) ? '(?:(?!\r\z)'.$atom.')' : $atom;
         }
 
         return $handed;

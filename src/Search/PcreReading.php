@@ -23,7 +23,9 @@ namespace Porta\Search;
  *   inside one, `(?x)` after `(?xx)` back to plain x, `(?-x)` and `(?^)`
  *   turning both off (probed);
  * - whether it is in a lookbehind: `(?<=`, `(?<!`, `(?<*` or one of their alpha
- *   names (`(*plb:`, `(*negative_lookbehind:`…).
+ *   names (`(*plb:`, `(*negative_lookbehind:`…);
+ * - whether it is in a lookahead: `(?=`, `(?!`, `(?*` or one of theirs
+ *   (`(*pla:`, `(*negative_lookahead:`…).
  */
 final class PcreReading
 {
@@ -56,11 +58,14 @@ final class PcreReading
     /** The alpha names of a lookbehind. */
     private const array BEHIND = ['plb', 'nlb', 'naplb', 'positive_lookbehind', 'negative_lookbehind', 'non_atomic_positive_lookbehind'];
 
+    /** The alpha names of a lookahead. */
+    private const array AHEAD = ['pla', 'nla', 'napla', 'positive_lookahead', 'negative_lookahead', 'non_atomic_positive_lookahead'];
+
     /**
-     * $pattern's pieces, each with the layout in effect there and whether it
-     * is in a lookbehind.
+     * $pattern's pieces, each with the layout in effect there, whether it is
+     * in a lookbehind, and whether in a lookahead.
      *
-     * @return \Generator<int, array{string, int, bool}>
+     * @return \Generator<int, array{string, int, bool, bool}>
      */
     public static function pieces(string $pattern): \Generator
     {
@@ -68,6 +73,8 @@ final class PcreReading
         $behind = false;
         $layouts = []; // the layout where each open group opened
         $behinds = []; // whether each open group opened in a lookbehind
+        $ahead = false;
+        $aheads = []; // whether each open group opened in a lookahead
         $newline = self::newline($pattern);
         $ends = 'ANY' === $newline && !\mb_check_encoding($pattern, encoding: 'UTF-8') ? self::ANY_BYTES : self::NEWLINES[$newline][0];
         $length = \strlen($pattern);
@@ -78,10 +85,14 @@ final class PcreReading
             if (self::opens($piece)) {
                 $layouts[] = $layout;
                 $behinds[] = $behind;
-                $behind = $behind || self::looksBehind($piece, \substr($pattern, $at, length: 3));
+                $aheads[] = $ahead;
+                $next = \substr($pattern, $at, length: 3);
+                $behind = $behind || self::looks($piece, $next, opener: '/^\?<[=!*]/', names: self::BEHIND);
+                $ahead = $ahead || self::looks($piece, $next, opener: '/^\?[=!*]/', names: self::AHEAD);
             }
             if (')' === $piece) {
                 $behind = \array_pop($behinds) ?? $behind;
+                $ahead = \array_pop($aheads) ?? $ahead;
             }
             $layout = match (true) {
                 ')' === $piece => \array_pop($layouts) ?? $layout,
@@ -89,7 +100,7 @@ final class PcreReading
                 default => $layout,
             };
 
-            yield [$piece, $layout, $behind];
+            yield [$piece, $layout, $behind, $ahead];
         }
     }
 
@@ -150,12 +161,17 @@ final class PcreReading
         return '(' === $piece || (\str_ends_with($piece, ':') && (\str_starts_with($piece, '(?') || \str_starts_with($piece, '(*')));
     }
 
-    /** Whether the group $piece opens, followed by $next, is a lookbehind. */
-    private static function looksBehind(string $piece, string $next): bool
+    /**
+     * Whether the group $piece opens, followed by $next, is an assertion
+     * that way: `(` then what $opener matches, or one of the alpha $names.
+     *
+     * @param list<string> $names
+     */
+    private static function looks(string $piece, string $next, string $opener, array $names): bool
     {
         return '(' === $piece
-            ? 1 === \preg_match('/^\?<[=!*]/', $next)
-            : \in_array(\substr($piece, offset: 2, length: -1), self::BEHIND, strict: true);
+            ? 1 === \preg_match($opener, $next)
+            : \in_array(\substr($piece, offset: 2, length: -1), $names, strict: true);
     }
 
     /** The layout in effect after the option setting $piece, where $was was. */

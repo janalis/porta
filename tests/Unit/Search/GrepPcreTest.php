@@ -25,6 +25,18 @@ final class GrepPcreTest extends TestCase
             'a$|b\z|c\Z' => '(*UCP)a(?=\r?\z)|b(?=\r?\z)|c(?=\r?\z)', // a CRLF line's CR is its ending
             '(*LF)a$' => '(*UCP)(*LF)a(?=\r?\z)', // whatever the newline verb
             '.*\d' => '(*UCP).*\p{Nd}', // `.` unwrapped: kept off the last CR, `.*` was quadratic on a long line
+            'foo(?!.)' => '(*UCP)foo(?!(?:(?!\r\z).))', // in a lookahead an atom is kept off the last CR: grep finds foo\r as the panel finds foo
+            '(?=.\s\W\v\R\H\X\C\D\r\cM\cm)' => '(*UCP)(?=(?:(?!\r\z).)(?:(?!\r\z)\s)(?:(?!\r\z)\W)(?:(?!\r\z)\v)(?:(?!\r\z)\R)(?:(?!\r\z)\H)(?:(?!\r\z)\X)(?:(?!\r\z)\C)(?:(?!\r\z)\P{Nd})(?:(?!\r\z)\r)(?:(?!\r\z)\cM)(?:(?!\r\z)\cm))',
+            'a(?=[^x])b' => '(*UCP)a(?=(?:(?!\r\z)[^x]))b',
+            '(*nla:\r)x' => '(*UCP)(*nla:(?:(?!\r\z)\r))x',
+            '(*positive_lookahead:.)' => '(*UCP)(*positive_lookahead:(?:(?!\r\z).))',
+            '(?=(.))' => '(*UCP)(?=((?:(?!\r\z).)))', // a group in a lookahead is in it
+            '(*pla:.)(*napla:.)(*negative_lookahead:.)(*non_atomic_positive_lookahead:.)' => '(*UCP)(*pla:(?:(?!\r\z).))(*napla:(?:(?!\r\z).))(*negative_lookahead:(?:(?!\r\z).))(*non_atomic_positive_lookahead:(?:(?!\r\z).))',
+            '(x?=.)' => '(*UCP)(x?=.)', // a `?=` after no `(` opens nothing
+            'a(?*\W)' => '(*UCP)a(?*(?:(?!\r\z)\W))',
+            '(?!a)(?=.)|.' => '(*UCP)(?!a)(?=(?:(?!\r\z).))|.', // the lookahead closed, outside it as typed
+            '(?:.)(?<=.)(*atomic:.)' => '(*UCP)(?:.)(?<=.)(*atomic:.)', // no lookahead
+            '(?=\w)' => '(*UCP)(?=\w)', // an atom that takes no CR
             'x(?<=;$)' => '(*UCP)x(?<=;(?=\r?\z))', // zero-width: the lookbehind keeps one length
             "(?x)a#b\r\\d" => "(*UCP)(?x)a#b\r\\d", // a CR ends no comment under LF, in grep as in the panel
             '[$]\$' => '(*UCP)[$]\$',
