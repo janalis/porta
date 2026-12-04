@@ -80,6 +80,9 @@ final class GrepPcreTest extends TestCase
     public function testGrepReadsACrlfLineAsThePanelReadsItsText(): void
     {
         $queries = [
+            "foo(?=\\Qa\r\\E)",
+            "foo(?!\\Q\r\\E)",
+            "foo(?=\r)",
             'foo$',
             'foo(?!.)',
             'foo(?!\s)',
@@ -94,7 +97,7 @@ final class GrepPcreTest extends TestCase
             'foo(?![^x])',
         ];
         foreach ($queries as $query) {
-            foreach (['foo', 'fooab', 'foo b', 'foox', 'foo;'] as $line) {
+            foreach (['foo', 'fooab', 'foo b', 'foox', 'foo;', "fooa\rX", "foo\rX"] as $line) { // a CR mid-line is still text
                 $this->assertSame(
                     \preg_match('/'.$query.'/u', $line),
                     \preg_match('/'.GrepPcre::of($query).'/u', $line."\r"),

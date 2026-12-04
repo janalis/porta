@@ -33,7 +33,7 @@ namespace Porta\Search;
  * possessive quantifier that takes the CR, and an escape with an argument
  * (`\p{…}`, `\N{U+…}`, `\x0d`, `\015`, `\o{15}`: read in pieces), still
  * see it — as does a group defined outside the lookahead and called in it
- * (`(?&name)`, `(?1)`), or a backreference to a CR captured (`\1`).
+ * (`(?&name)`, `(?1)`), or a backreference, in any spelling, to a CR captured (`\1`, `\k<n>`).
  */
 final class GrepPcre
 {
