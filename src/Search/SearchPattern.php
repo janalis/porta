@@ -21,14 +21,74 @@ final class SearchPattern
         // `->save` in `$this->save()`, `foo(` in `foo(1)` — where `\b…\b`
         // wanted a word character beyond a `$` or a `(`.
         // A regex is wrapped only if it compiles alone — `foo)|(bar` would
-        // close into one that does — and its group ends with `\E`, so an
-        // unclosed `\Q` does not quote the edge (a lone `\E` is nothing).
+        // close into one that does.
         if (WordMode::WholeWord === $word && (MatchMode::Literal === $match || self::compiles('/'.$body.'/'.$unicode))) {
-            $edge = '(?:(?<!\w)|(?!\w))';
-            $body = $edge.'(?:'.$body.(MatchMode::Regex === $match ? '\E' : '').')'.$edge;
+            $body = MatchMode::Literal === $match ? self::EDGE.'(?:'.$body.')'.self::EDGE : self::wrapped($body, $unicode);
         }
 
         return '/'.$body.'/'.(CaseMode::Sensitive === $case ? '' : 'i').$unicode;
+    }
+
+    /** No word character on both sides: a whole word's edge. */
+    private const string EDGE = '(?:(?<!\w)|(?!\w))';
+
+    /**
+     * A regex $body that compiles alone, wrapped in edges so that it still
+     * does where it can. Its group ends with `\E`, so an unclosed `\Q` does
+     * not quote the edge (a lone `\E` is nothing). Two valid regexes break
+     * inside a group: a leading `(*UCP)`, `(*CRLF)`… opens the pattern or is
+     * no verb, so it is put before the edge; an `(?x)` comment running to the
+     * end would swallow the group's close, so a line break — whitespace in
+     * that mode — ends it. Each is tried only where the plain wrap fails;
+     * one that compiles no way is wrapped plainly, and said to be a bad regex.
+     */
+    private static function wrapped(string $body, string $flags): string
+    {
+        $m = [];
+        $verbs = 1 === \preg_match('/^(?:\(\*[A-Z_]+(?:=\d+)?\))+/', $body, $m) ? $m[0] : '';
+        $tried = [];
+        foreach (['', $verbs] as $before) {
+            foreach (['', "\n"] as $end) {
+                $tried[] = $before.self::EDGE.'(?:'.\substr($body, \strlen($before)).$end.'\E)'.self::EDGE;
+            }
+        }
+
+        return \array_find($tried, static fn (string $wrapped): bool => self::compiles('/'.$wrapped.'/'.$flags)) ?? $tried[0];
+    }
+
+    /**
+     * The pattern a search through files runs: {@see build()}'s, with each
+     * line break typed into the query made the file's, whichever it is — the
+     * scan reads the disk's bytes, where a CRLF file's `\n` never stands
+     * alone. Find in Files checks this very pattern before it says "bad regex".
+     */
+    public static function forFiles(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
+    {
+        return self::lineBreaks(self::build($query, $match, $word, $case));
+    }
+
+    /**
+     * $pattern's typed line breaks made a file's: read in place, not replaced
+     * blindly. Outside quotes and brackets a `\r?` goes before the break —
+     * unless `(?x)` is on, where a typed break is layout (a `\r?` there
+     * would make `a`, break, `{2}` a quantified quantifier); in `\Q…\E` the
+     * quote is closed around the `\r?`, or it would be text; in brackets a
+     * `\r` joins the class, where a `?` would too. A regex's own `\n` is its own.
+     */
+    private static function lineBreaks(string $pattern): string
+    {
+        $layout = 1 === \preg_match('/(?<!\\\\)\(\?\^?[a-zA-Z]*x/', $pattern);
+
+        return (string) \preg_replace_callback(
+            '~\\\\Q.*?(?:\\\\E|\z)|\\\\.|\[\^?\]?(?:\[:\^?[a-z]+:\]|\\\\.|[^\]])*\]|\n~s',
+            static fn (array $m): string => match (true) {
+                "\n" === $m[0] => $layout ? "\n" : '\r?'."\n",
+                \str_starts_with($m[0], '\\Q') => \str_replace("\n", replace: '\E\r?\Q'."\n", subject: $m[0]),
+                \str_starts_with($m[0], '[') => \str_replace("\n", replace: '\r'."\n", subject: $m[0]),
+                default => $m[0],
+            },
+            $pattern,
+        );
     }
 
     /**

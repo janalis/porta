@@ -35,6 +35,53 @@ final class SearchPatternTest extends TestCase
         $this->assertDoesNotMatchRegularExpression($latin1, "xcaf\xe9", 'a regex not UTF-8 is wrapped too, checked as it is built: byte for byte');
     }
 
+    /**
+     * A regex valid alone stays valid as a whole word: a leading verb goes
+     * before the edge, an `(?x)` comment running to the end is closed by a
+     * line break.
+     */
+    public function testWholeWordKeepsAValidRegexValid(): void
+    {
+        foreach (['(*UCP)foo', '(*CRLF)(*UTF)foo', '(*LIMIT_MATCH=1000)foo', '(?x)foo # c', "(?x)fo # c\no"] as $regex) {
+            $word = SearchPattern::build($regex, MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
+            $this->assertTrue(SearchPattern::compiles($word), $regex);
+            $this->assertMatchesRegularExpression($word, 'a foo b', $regex);
+            $this->assertDoesNotMatchRegularExpression($word, 'a foobar b', $regex);
+        }
+        $this->assertStringNotContainsString("\n", SearchPattern::build('foo # c', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a `#` is text outside (?x): no break added');
+    }
+
+    /**
+     * A line break typed into a query searching files is the file's, CRLF or
+     * not — wherever it was typed: outside a quote, inside one, in brackets.
+     * A regex's own `\n` is its own, and under `(?x)` a typed break is layout.
+     */
+    public function testATypedLineBreakIsTheFilesWhereverItIsTyped(): void
+    {
+        $files = static fn (string $query, MatchMode $match = MatchMode::Regex, WordMode $word = WordMode::Anywhere): string => SearchPattern::forFiles($query, $match, $word, CaseMode::Sensitive);
+
+        $this->assertMatchesRegularExpression($files("a\nb"), "a\r\nb");
+        $this->assertMatchesRegularExpression($files("a\nb"), "a\nb");
+        $this->assertMatchesRegularExpression($files("a.\nb", MatchMode::Literal), "a.\r\nb");
+        $quoted = $files("\\Qa.\nb");
+        $this->assertMatchesRegularExpression($quoted, "a.\r\nb");
+        $this->assertMatchesRegularExpression($quoted, "a.\nb");
+        $this->assertDoesNotMatchRegularExpression($quoted, "a.\\r?\nb", 'in a quote, no text added');
+        $bracket = $files("a[\n]b");
+        $this->assertMatchesRegularExpression($bracket, "a\rb");
+        $this->assertMatchesRegularExpression($bracket, "a\nb");
+        $this->assertDoesNotMatchRegularExpression($bracket, 'a?b', 'in brackets, no `?` joins');
+        $this->assertMatchesRegularExpression($files("[[:alpha:]\n]+"), "a\r\n");
+        $this->assertDoesNotMatchRegularExpression($files("[[:alpha:]\n]"), '?', 'a POSIX class does not close the brackets');
+        $this->assertSame('/a\nb/u', $files('a\nb'), "a regex's own \\n");
+
+        $layout = $files("(?x)a\n{2}");
+        $this->assertTrue(SearchPattern::compiles($layout), 'under (?x) a typed break is layout');
+        $this->assertMatchesRegularExpression($layout, 'aa');
+        $this->assertMatchesRegularExpression($files("(?x)foo # c\nbar", word: WordMode::WholeWord), 'a foobar b', 'a break ends the comment');
+        $this->assertMatchesRegularExpression($files("\\(?x\nb"), "x\r\nb", 'an escaped `(?x` is text, no mode');
+    }
+
     /** A whole word splits no word at either edge: a non-word edge of the query is an edge already. */
     public function testAWholeWordSplitsNoWord(): void
     {

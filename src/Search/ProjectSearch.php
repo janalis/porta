@@ -334,8 +334,8 @@ final class ProjectSearch
                 // parse(): counted, they stopped a search before its real hits.
                 $lines = \explode("\n", $partial.$chunk);
                 $partial = \array_pop($lines);
-                $kept += $this->keptOf($lines, $pattern, $counted);
-                if ($kept > self::MAX_RESULTS) {
+                $kept += $this->keptOf($lines, $pattern, $counted, room: self::MAX_RESULTS - $kept);
+                if ($kept >= self::MAX_RESULTS) {
                     // Enough results; stop early
                     $this->finish($process->output(), $onDone, $pattern);
                 }
@@ -423,15 +423,20 @@ final class ProjectSearch
 
     /**
      * How many of grep's $lines {@see parse()} keeps, not counting again a
-     * hit already in $counted.
+     * hit already in $counted, up to the $room the list has left: a line
+     * past it is never listed, so never matched — a match there that could
+     * not finish would say the search gave up on a hit it never showed.
      *
      * @param list<string>               $lines
      * @param array<string, bool> $counted the hits counted so far, by `path:line`
      */
-    private function keptOf(array $lines, string $pattern, array &$counted): int
+    private function keptOf(array $lines, string $pattern, array &$counted, int $room): int
     {
         $kept = 0;
         foreach ($lines as $line) {
+            if ($kept >= $room) {
+                break;
+            }
             $kept += (int) (null !== $this->listed($this->hits->hit($line), $pattern, $counted));
         }
 
@@ -508,7 +513,7 @@ final class ProjectSearch
             if (null === $path) {
                 continue;
             }
-            $results[] = ['path' => $path, 'line' => $hit['line'], 'text' => $hit['text'], 'ranges' => $this->rangesFor($hit['text'], $pattern)];
+            $results[] = ['path' => $path, 'line' => $hit['line'], 'text' => $hit['text'], 'ranges' => $this->rangesFor($hit['line_text'], $pattern)];
             if (\count($results) >= self::MAX_RESULTS) {
                 break;
             }
@@ -538,18 +543,29 @@ final class ProjectSearch
 
     /**
      * Locate every match of $pattern within a result line, as display-column
-     * spans (so the panel can highlight them). Byte offsets from
-     * `PREG_OFFSET_CAPTURE` are converted to display columns by the vendor's
-     * `visibleWidth()`, the measure the panel slices the line by.
+     * spans of the line trimmed, as the panel shows it. The pattern runs on
+     * the $line the file holds, as it did to list it: `^\s+x` matches only
+     * there, and is highlighted where it reaches the trimmed text (`x`).
+     * Byte offsets from `PREG_OFFSET_CAPTURE` are converted to display
+     * columns by the vendor's `visibleWidth()`, the measure the panel slices
+     * the line by.
      *
      * @return list<array{start: int, length: int}>
      */
-    private function rangesFor(string $text, string $pattern): array
+    private function rangesFor(string $line, string $pattern): array
     {
-        return \array_map(
-            static fn (array $hit): array => ['start' => AnsiUtils::visibleWidth(\substr($text, offset: 0, length: $hit[1])), 'length' => AnsiUtils::visibleWidth($hit[0])],
-            $this->hits($text, $pattern),
-        );
+        $text = \trim($line);
+        $left = \strlen($line) - \strlen(\ltrim($line));
+        $ranges = [];
+        foreach ($this->hits($line, $pattern) as [$match, $offset]) {
+            $start = \max($offset, $left);
+            $end = \min($offset + \strlen($match), $left + \strlen($text));
+            if ($end > $start) {
+                $ranges[] = ['start' => AnsiUtils::visibleWidth(\substr($text, offset: 0, length: $start - $left)), 'length' => AnsiUtils::visibleWidth(\substr($line, $start, $end - $start))];
+            }
+        }
+
+        return $ranges;
     }
 
     /**
@@ -587,8 +603,7 @@ final class ProjectSearch
                     continue;
                 }
 
-                $text = \trim($line);
-                $results[] = ['path' => $rel, 'line' => $lineIndex, 'text' => $text, 'ranges' => $this->rangesFor($text, $pattern)];
+                $results[] = ['path' => $rel, 'line' => $lineIndex, 'text' => \trim($line), 'ranges' => $this->rangesFor($line, $pattern)];
                 if (\count($results) >= self::MAX_RESULTS) {
                     return $results;
                 }
@@ -931,17 +946,12 @@ final class ProjectSearch
     /** Build a PCRE pattern mirroring the grep flags, for the PHP fallback. */
     private function pattern(string $query, SearchOptions $options): string
     {
-        $pattern = SearchPattern::build(
+        return SearchPattern::forFiles(
             $query,
             $options->regex ? MatchMode::Regex : MatchMode::Literal,
             $options->wholeWord ? WordMode::WholeWord : WordMode::Anywhere,
             $options->caseSensitive ? CaseMode::Sensitive : CaseMode::Insensitive,
         );
-
-        // A line break typed into a multi-line query is the file's, whichever
-        // it is: the scan reads the disk's bytes, where a CRLF file's `\n`
-        // never stands alone. (Only a typed break — a regex's `\n` is its own.)
-        return \str_replace("\n", replace: '\r?\n', subject: $pattern);
     }
 
     /** A file's contents as a string, or '' when it is not a readable file. */

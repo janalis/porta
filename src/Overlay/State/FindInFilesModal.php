@@ -838,14 +838,14 @@ final class FindInFilesModal
 
     /**
      * Whether the query, in regex mode, is a pattern that cannot compile —
-     * built with the Whole Word the search runs, whose wrapping an `(?x)`
-     * comment can break: the search then finds nothing, and says why.
+     * the very one the search runs: with its Whole Word, and its typed line
+     * breaks made a file's. The search then finds nothing, and says why.
      */
     private function patternInvalid(): bool
     {
         $word = true === $this->options['word'] ? WordMode::WholeWord : WordMode::Anywhere;
 
-        return $this->options['regex'] && !SearchPattern::compiles(SearchPattern::build($this->query->value(), MatchMode::Regex, $word, CaseMode::Sensitive));
+        return $this->options['regex'] && !SearchPattern::compiles(SearchPattern::forFiles($this->query->value(), MatchMode::Regex, $word, CaseMode::Sensitive));
     }
 
     /**

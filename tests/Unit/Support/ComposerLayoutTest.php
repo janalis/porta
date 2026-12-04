@@ -132,4 +132,19 @@ final class ComposerLayoutTest extends TestCase
             \putenv(false === $was ? 'COMPOSER_HOME' : 'COMPOSER_HOME='.$was);
         }
     }
+
+    /** A marker that names no server is no remote copy, as ProjectLocation reads it: the global config is read. */
+    public function testAMarkerNamingNoServerKeepsTheGlobalConfig(): void
+    {
+        $home = new TempProject(['config.json' => '{"config":{"bin-dir":"tools"}}']);
+        $project = new TempProject([ProjectLocation::MARKER => '{"name": "x"}']);
+        $was = \getenv('COMPOSER_HOME');
+        \putenv('COMPOSER_HOME='.$home->dir);
+        try {
+            $this->assertNull(ProjectLocation::forRoot($project->dir)->remote, 'a local project to ProjectLocation');
+            $this->assertSame($project->path('tools'), ComposerLayout::of($project->dir)->binDir);
+        } finally {
+            \putenv(false === $was ? 'COMPOSER_HOME' : 'COMPOSER_HOME='.$was);
+        }
+    }
 }

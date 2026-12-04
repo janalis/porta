@@ -1394,12 +1394,15 @@ final class ProjectSearchTest extends TestCase
         $tools->write('grep', "#!/bin/sh\nprintf '%s %s\\n' \"\$LC_ALL\" \"\$*\" >> '{$log}'\nexit 1\n");
         \chmod($tools->path('grep'), permissions: 0o755);
         \putenv('PATH='.$tools->dir.':/bin');
-        $this->awaitSearch(new ProjectSearch($project->dir), query: 'foo_1', options: new SearchOptions(caseSensitive: true, wholeWord: true));
+        foreach ([true, false] as $wholeWord) {
+            $this->awaitSearch(new ProjectSearch($project->dir), query: 'foo_1', options: new SearchOptions(caseSensitive: true, wholeWord: $wholeWord));
+        }
         $searched = \array_values(\array_filter(\explode("\n", (string) \file_get_contents($log)), static fn (string $line): bool => \str_contains($line, ' -- ')));
 
-        $this->assertNotSame([], $searched, 'grep ran');
+        $this->assertCount(2, $searched, 'grep ran, once a search');
         $this->assertStringStartsWith('C.UTF-8 ', $searched[0]);
-        $this->assertStringNotContainsString(' -w ', $searched[0]);
+        // Whole Word hands grep nothing — no -w, alone, in a cluster or spelled out.
+        $this->assertSame($searched[1], $searched[0]);
     }
 
     /** Nor is a server's grep, which runs in a locale nobody measured. */
@@ -1408,12 +1411,13 @@ final class ProjectSearchTest extends TestCase
         $logs = new TempProject([], 'porta-serverlog-');
         $serverLog = $logs->path('server.log');
         [$onServer, $keep] = $this->serverSearchWith("printf '%s\\n' \"\$*\" >> '{$serverLog}'");
-        $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($onServer, query: 'needle', options: new SearchOptions(caseSensitive: true, wholeWord: true)), 'path'));
+        foreach ([true, false] as $wholeWord) {
+            $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($onServer, query: 'needle', options: new SearchOptions(caseSensitive: true, wholeWord: $wholeWord)), 'path'));
+        }
         $onTheServer = \array_values(\array_filter(\explode("\n", (string) \file_get_contents($serverLog)), static fn (string $line): bool => \str_contains($line, ' -- needle')));
-        $this->assertNotSame([], $onTheServer, "the server's grep ran");
-        $flags = \array_filter(\explode(' ', (string) \strstr($onTheServer[0], needle: ' -- ', before_needle: true)), static fn (string $arg): bool => 1 === \preg_match('/^-[a-zA-Z]+$/', $arg));
-        $this->assertNotSame([], $flags);
-        $this->assertSame([], \array_values(\array_filter($flags, static fn (string $flag): bool => \str_contains($flag, 'w'))), 'no -w, alone or in a cluster');
+        $this->assertCount(2, $onTheServer, "the server's grep ran, once a search");
+        // Whole Word hands grep nothing — no -w, alone, in a cluster or spelled out.
+        $this->assertSame($onTheServer[1], $onTheServer[0]);
         unset($keep);
     }
 
@@ -1462,6 +1466,34 @@ final class ProjectSearchTest extends TestCase
         $builtIn = new ProjectSearch($project->dir);
         $this->assertSame([], $this->underATinyBacktrackLimit(fn (): array => $this->awaitSearch($builtIn, query: '(a+)+$', options: $regex)));
         $this->assertTrue($builtIn->gaveUp());
+    }
+
+    /** A full list stops grep there: the 500th hit ends the search, not grep's own end. */
+    public function testAFullListStopsGrep(): void
+    {
+        $tools = new TempProject([], 'porta-endlessgrep-');
+        $max = ProjectSearch::MAX_RESULTS;
+        $tools->write(
+            'grep',
+            content: "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$2\" = -q ] && exit 1\n[ \"\$1\" = -qP ] && exit 2\ni=1; while [ \$i -le {$max} ]; do echo \"./src/a.php:\$i:tok\"; i=\$((i+1)); done\nexec sleep 30\n",
+        );
+        \chmod($tools->path('grep'), permissions: 0o755);
+        \putenv('PATH='.$tools->dir.':/bin');
+
+        $project = $this->fixtures();
+        $this->assertCount($max, $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'));
+    }
+
+    /** A line past the cap is never listed, so never matched: one that could not finish there gives up nothing shown. */
+    public function testALinePastTheCapGivesNothingUp(): void
+    {
+        $project = new TempProject(['src/A.php' => \str_repeat("a\n", ProjectSearch::MAX_RESULTS).\str_repeat('a', 16)."! a\n"]);
+        $search = new ProjectSearch($project->dir);
+
+        $results = $this->underATinyBacktrackLimit(fn (): array => $this->awaitSearch($search, query: '(a+)+$', options: new SearchOptions(regex: true)));
+
+        $this->assertCount(ProjectSearch::MAX_RESULTS, $results);
+        $this->assertFalse($search->gaveUp());
     }
 
     /** A pattern that does not compile without /u, on a line that is not UTF-8, is no hit — and no warning. */
@@ -1522,15 +1554,31 @@ final class ProjectSearchTest extends TestCase
 
         $this->assertSame(
             [
-                ['path' => 'src/C.php', 'line' => 1, 'text' => 'match', 'ranges' => []],
+                ['path' => 'src/C.php', 'line' => 1, 'text' => 'match', 'ranges' => [['start' => 0, 'length' => 5]]],
             ],
             $results,
-            'matched on the line as the file holds it, before trimming',
+            'matched on the line as the file holds it, before trimming, and highlighted in the text',
         );
         $this->assertSame(
             ['src/A.php'],
             \array_column(Probe::invoke($search, 'parse', "src/A.php:3:a match here\n./src/B.php:7:no hit\n", '/match/'), 'path'),
         );
+    }
+
+    /**
+     * The panel shows a line trimmed, but the pattern listed it on the line
+     * the file holds: a match tied to the indent is highlighted where it
+     * reaches the text, and one only in the indent highlights nothing.
+     */
+    public function testAMatchReachingIntoTheIndentIsHighlightedInTheText(): void
+    {
+        foreach ([SearchBackend::Grep, SearchBackend::PhpFallback] as $backend) {
+            $regex = new SearchOptions(regex: true);
+            $this->assertSame([['start' => 0, 'length' => 1]], $this->rangesOf($backend, content: '    xy', query: '^ +x', options: $regex), $backend->name);
+            $this->assertSame([['start' => 1, 'length' => 3]], $this->rangesOf($backend, content: "\ta  xy", query: ' +x', options: $regex), $backend->name.': inside the text, whole');
+            $this->assertSame([['start' => 0, 'length' => 1]], $this->rangesOf($backend, content: "  é \t", query: 'é +', options: $regex), $backend->name.': not past the text');
+            $this->assertSame([], $this->rangesOf($backend, content: '   a', query: '^ +', options: $regex), $backend->name.': only in the indent');
+        }
     }
 
     public function testMatchRangesHandleEmptyLinesAndZeroWidthMatches(): void
