@@ -36,8 +36,11 @@ final class GrepPcreTest extends TestCase
             'foo(?!\N)' => '(*UCP)foo(?!(?:(?!\r\z)\N))',
             'foo(?!\N{1})' => '(*UCP)foo(?!(?:(?!\r\z)\N){1})', // a quantifier: wrapped
             "foo(?!\r)" => "(*UCP)foo(?!(?:(?!\\r\\z)\r))", // a CR typed as text
+            "(?x)foo(?!\\\r)" => "(*UCP)(?x)foo(?!(?:(?!\\r\\z)\\\r))", // escaped, a CR is text under (?x) too
+            "foo(?!\\Qa\r\\E)" => "(*UCP)foo(?!\\Qa\\E(?:(?!\\r\\z)\r)\\Q\\E)", // in a quote, closed out of it
+            "foo\\Q\r\\E" => "(*UCP)foo\\Q\r\\E", // outside a lookahead, as typed
             "(?x)foo(?!a\r)" => "(*UCP)(?x)foo(?!a\r)", // under (?x), layout
-            '(?=\N{U+41})' => '(*UCP)(?=\N{U+41})', // read in pieces: wrapped, its argument would be text
+            '(?=\N{U+41})' => '(*UCP)(?=\N{U+41})', // not wrapped: read in pieces, wrapped its argument would be text
             'a(?*\W)' => '(*UCP)a(?*(?:(?!\r\z)\W))',
             '(?!a)(?=.)|.' => '(*UCP)(?!a)(?=(?:(?!\r\z).))|.', // the lookahead closed, outside it as typed
             '(?:.)(?<=.)(*atomic:.)' => '(*UCP)(?:.)(?<=.)(*atomic:.)', // no lookahead

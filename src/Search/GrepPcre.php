@@ -32,7 +32,8 @@ namespace Porta\Search;
  * 2.5× on a lookahead scanning a long line). An atomic group or a
  * possessive quantifier that takes the CR, and an escape with an argument
  * (`\p{…}`, `\N{U+…}`, `\x0d`, `\015`, `\o{15}`: read in pieces), still
- * see it.
+ * see it — as does a group defined outside the lookahead and called in it
+ * (`(?&name)`, `(?1)`).
  */
 final class GrepPcre
 {
@@ -53,7 +54,12 @@ final class GrepPcre
                 default => self::digits($piece),
             };
             $next = ($pieces[$at + 1][0] ?? '').($pieces[$at + 2][0] ?? '');
-            $handed .= $ahead && self::takesACr($piece, $layout, $next) ? '(?:(?!\r\z)'.$atom.')' : $atom;
+            $handed .= match (true) {
+                !$ahead => $atom,
+                \str_starts_with($piece, '\Q') => \str_replace("\r", replace: '\E(?:(?!\r\z)'."\r".')\Q', subject: $atom),
+                self::takesACr($piece, $layout, $next) => '(?:(?!\r\z)'.$atom.')',
+                default => $atom,
+            };
         }
 
         return $handed;
@@ -62,11 +68,18 @@ final class GrepPcre
     /**
      * Whether $piece under $layout, followed by $next, is one character that
      * can be a CR: `\N{U+…}` is read in pieces (`\N{2}` is `\N` twice); a
-     * CR typed outside `(?x)` is one, inside it is layout.
+     * CR typed outside `(?x)` is one, inside it is layout; escaped, it is
+     * one under either. (In a quote, each CR is closed out of it.)
      */
     private static function takesACr(string $piece, int $layout, string $next): bool
     {
-        return \str_starts_with($piece, '[') || \in_array($piece, self::TAKE_A_CR, strict: true) || ('\N' === $piece && '{U' !== $next) || ("\r" === $piece && PcreReading::TEXT === $layout);
+        return (
+            \str_starts_with($piece, '[')
+            || \in_array($piece, self::TAKE_A_CR, strict: true)
+            || ('\N' === $piece && '{U' !== $next)
+            || ("\r" === $piece && PcreReading::TEXT === $layout)
+            || "\\\r" === $piece
+        );
     }
 
     /** A bracket expression's `\d` and `\D` rewritten, its quotes read whole (a POSIX class holds no `\`). */

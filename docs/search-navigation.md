@@ -110,8 +110,9 @@ what is skipped below it stays out. Replace All never touches
 through the event loop; the UI never blocks. A multi-line query, or a machine
 without `grep`, uses the built-in engine instead. A query with a line break in
 it is matched against each whole file — a regex too, even one laid out over
-lines under `(?x)` — so there `^` and `$` are the file's start and end; begin
-it with `(?m)` to make them each line's.
+lines under `(?x)` — so there a regex's `^` is the file's start; begin it with
+`(?m)` to make `^` each line's start and `$` each line's end (in a CRLF file,
+`$` then falls after the line's CR: write `\r?$`).
 
 ## Structure panel (`Alt+7`)
 
