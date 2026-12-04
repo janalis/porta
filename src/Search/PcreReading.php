@@ -130,7 +130,10 @@ final class PcreReading
     /**
      * The newline convention $pattern's leading verbs name — the last of
      * `(*CR)`, `(*LF)`, `(*CRLF)`, `(*ANYCRLF)`, `(*ANY)`, `(*NUL)` — or LF,
-     * PHP's (probed). A delimiter may come first.
+     * PHP's (probed). A delimiter may come first. Under `(*ANY)` a lone
+     * `\x85` ends a comment only in a pattern that is not UTF-8: a UTF-8
+     * pattern matched byte for byte (fit() drops /u for a Latin-1 line) may
+     * end one at an `Å`'s `\x85` this reading does not.
      */
     private static function newline(string $pattern): string
     {

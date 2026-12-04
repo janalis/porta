@@ -18,7 +18,7 @@ final class ProjectSearchReplaceTest extends TestCase
         $regex = new SearchOptions(regex: true, caseSensitive: true);
         $this->assertSame([['start' => 2, 'length' => 3]], $search->matchSpans("b foo\r", 'foo$', $regex));
         $this->assertSame("b X\r", $search->replaceSpans("b foo\r", [['start' => 2, 'length' => 3]], 'foo$', 'X', $regex, "\r\n"));
-        $this->assertSame("a X\r\nb X\r\n", $search->applyReplacement("a foo\r\nb foo\r\n", 'foo$', 'X', $regex));
+        $this->assertSame("b X\r", $search->applyReplacement("b foo\r", 'foo$', 'X', $regex), 'a replace is handed one line, its CR split off with it');
     }
 
     /** A multi-line replacement goes into a CRLF file with CRLF breaks, not mixed endings. */
@@ -29,22 +29,6 @@ final class ProjectSearchReplaceTest extends TestCase
         $this->assertSame("a\r\nX\r\nY\r\nc\r\n", $search->applyReplacement("a\r\nb\r\nc\r\n", query: "\nb\n", replacement: "\nX\nY\n", options: new SearchOptions()));
         $this->assertSame("a\nX\nY\nc\n", $search->applyReplacement("a\nb\nc\n", query: "\nb\n", replacement: "\nX\nY\n", options: new SearchOptions()), 'an LF file stays LF');
         $this->assertSame("a\rX\rY\rc\r", $search->applyReplacement("a\rb\rc\r", query: "\rb\r", replacement: "\nX\nY\n", options: new SearchOptions()), 'and a CR file, CR');
-    }
-
-    /**
-     * Replace All rewrites every hit the search listed: a one-line query is
-     * matched a line at a time, as grep listed it — over the whole text `^`
-     * was the first line's start and `$` the last's end. A query with a typed
-     * break still spans lines.
-     */
-    public function testAOneLineQueryIsReplacedALineAtATime(): void
-    {
-        $search = new ProjectSearch('/tmp');
-        $regex = new SearchOptions(regex: true, caseSensitive: true);
-
-        $this->assertSame("USE A;\nUSE B;\nx use\n", $search->applyReplacement("use A;\nuse B;\nx use\n", '^use', 'USE', $regex));
-        $this->assertSame("a X\nb X\n", $search->applyReplacement("a foo\nb foo\n", 'foo$', 'X', $regex));
-        $this->assertSame("a-b\nc\n", $search->applyReplacement("a\nb\nc\n", "a\nb", 'a-b', new SearchOptions(caseSensitive: true)));
     }
 
     public function testApplyReplacement(): void

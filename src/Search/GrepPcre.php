@@ -14,18 +14,26 @@ namespace Porta\Search;
  * is `\D` — in brackets too. Measured 2026-12-04. Read as PCRE reads it
  * ({@see PcreReading}): a `\d` in a quote, a comment or a verb's name is
  * text, and `\c\` is one atom.
+ *
+ * A CRLF line's CR is its ending, which the panel leaves out of the line it
+ * matches: grep is handed `(*ANYCRLF)`, under which `\Z`, `.` and `(?m)$`
+ * stop at that CR — but grep's `$` and `\z` do not (it reads `$` as
+ * end-only), so both are handed as `\Z`: zero-width, so a lookbehind keeps
+ * its one length. A lookahead on `\s` still sees the CR (measured, GNU grep
+ * 3.11, PCRE2 10.42, 2026-12-04).
  */
 final class GrepPcre
 {
     /** What grep is asked whether it takes -P with: one that refuses the verb takes no -P. */
-    public const string ASKED = '(*UCP)x';
+    public const string ASKED = '(*UCP)(*ANYCRLF)x';
 
     public static function of(string $regex): string
     {
+        // Read as handed: under `(*ANYCRLF)` a CR ends an `(?x)` comment too.
         $handed = '(*UCP)';
-        foreach (PcreReading::pieces($regex) as [$piece]) {
+        foreach (PcreReading::pieces('(*ANYCRLF)'.$regex) as [$piece]) {
             $handed .= match (true) {
-                '$' === $piece => '\r?$', // a CRLF line's CR is its ending: grep reads it as text
+                '$' === $piece, '\z' === $piece => '\Z',
                 \str_starts_with($piece, '[') => self::inBrackets($piece),
                 default => self::digits($piece),
             };

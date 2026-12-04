@@ -285,8 +285,8 @@ final class ProjectSearch
         // The scope paths are arguments, not the cwd: grep still runs in $rootDir
         // (AsyncProcess below), so a `subdir/file:line` match stays root-relative.
         // A CRLF line's CR is its ending, not its text: grep reads it as
-        // text, so `$` is handed as `\r?$` (a raw CR in ERE) — BSD and GNU
-        // grep both missed `foo$` on `foo\r\n` (measured).
+        // text — BSD and GNU grep both missed `foo$` on `foo\r\n` (measured)
+        // — so -P is told so ({@see GrepPcre}) and -E's `$` takes a raw CR.
         $args = static fn (string $regex): array => [
             ...$flags,
             $options->regex ? $regex : '-F',
@@ -830,24 +830,14 @@ final class ProjectSearch
      * Line breaks in $replacement go in as $eol, the file's own — a CRLF file
      * given `\n` came back with its endings mixed. Left out, it is $content's:
      * right for a whole file, wrong for one line of it, whose CRLF has been
-     * split off down to a trailing CR.
-     *
-     * A one-line query is matched a line at a time, as the search listed its
-     * hits: run over the whole text, `^use` rewrote the first of the lines
-     * listed and `foo$` the last. A CRLF line's CR is its ending, kept as it
-     * stands. A query with a typed break spans lines, and reads the whole.
+     * split off down to a trailing CR — its ending, kept as it stands.
      */
     public function applyReplacement(string $content, string $query, string $replacement, SearchOptions $options, ?string $eol = null): string
     {
         $replacement = DiskText::inEnding($replacement, $eol ?? DiskText::ending($content));
-        if (\str_contains($query, "\n")) {
-            return $this->rewrite($content, $query, $replacement, $options, starts: null);
-        }
+        $text = DiskText::lineText($content);
 
-        return \implode("\n", \array_map(
-            fn (string $line): string => $this->rewrite(DiskText::lineText($line), $query, $replacement, $options, starts: null).\substr($line, \strlen(DiskText::lineText($line))),
-            \explode("\n", $content),
-        ));
+        return $this->rewrite($text, $query, $replacement, $options, starts: null).\substr($content, \strlen($text));
     }
 
     /**

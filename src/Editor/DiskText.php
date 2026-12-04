@@ -68,7 +68,7 @@ final class DiskText
     /**
      * One line split off on `\n`, as its text: a CRLF line's CR is its
      * ending, so `foo$` finds `foo` there — as the editor, which holds `\n`
-     * breaks, finds it.
+     * breaks, finds it; and, as there, `\r` finds no CR.
      */
     public static function lineText(string $line): string
     {
