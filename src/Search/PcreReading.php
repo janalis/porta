@@ -12,8 +12,9 @@ namespace Porta\Search;
  *
  * A piece is a quote (`\Q…\E`), an escape (`\cX` is three characters), a
  * bracket expression (a POSIX class or a quote in it read whole, the scan
- * stopping at the first `]`), an `(?#…)` comment, an `(?x)` comment to its
- * line break, a verb with a name (`(*MARK:…)`, `(*:…)`), a group
+ * stopping at the first `]`), an `(?#…)` comment, a callout's string
+ * (`(?C"…")`, `(?C{…})`), an `(?x)` comment to the line break its newline
+ * verb names, a verb with a name (`(*MARK:…)`, `(*:…)`), a group
  * opener (`(`, `(?x:`, `(*atomic:`), an option setting (`(?x)`), or one
  * character. Each comes with what is in effect there:
  *
@@ -21,7 +22,7 @@ namespace Porta\Search;
  *   Scoped as PCRE scopes it — `(?x)` to the end of its group, `(?x:…)`
  *   inside one, `(?x)` after `(?xx)` back to plain x, `(?-x)` and `(?^)`
  *   turning both off (probed);
- * - whether it is in a lookbehind: `(?<=`, `(?<!` or one of their alpha
+ * - whether it is in a lookbehind: `(?<=`, `(?<!`, `(?<*` or one of their alpha
  *   names (`(*plb:`, `(*negative_lookbehind:`…).
  */
 final class PcreReading
@@ -34,6 +35,16 @@ final class PcreReading
 
     /** `(?xx)`: whitespace is layout in brackets too. */
     public const int BRACKETS_TOO = 2;
+
+    /** What ends an `(?x)` comment under each newline verb, as a regex. */
+    private const array NEWLINES = [
+        'CR' => '\r',
+        'LF' => '\n',
+        'CRLF' => '\r\n',
+        'ANYCRLF' => '\r|\n',
+        'ANY' => '\r|\n|\x0b|\x0c|\xc2\x85|\xe2\x80[\xa8\xa9]',
+        'NUL' => '\x00',
+    ];
 
     /** The alpha names of a lookbehind. */
     private const array BEHIND = ['plb', 'nlb', 'naplb', 'positive_lookbehind', 'negative_lookbehind', 'non_atomic_positive_lookbehind'];
@@ -50,10 +61,11 @@ final class PcreReading
         $behind = false;
         $layouts = []; // the layout where each open group opened
         $behinds = []; // whether each open group opened in a lookbehind
+        $ends = self::commentEnd($pattern);
         $length = \strlen($pattern);
         $at = 0;
         while ($at < $length) {
-            $piece = self::TEXT !== $layout && '#' === $pattern[$at] ? self::comment($pattern, $at) : self::piece($pattern, $at);
+            $piece = self::TEXT !== $layout && '#' === $pattern[$at] ? self::comment($pattern, $at, $ends) : self::piece($pattern, $at);
             $at += \strlen($piece);
             if (self::opens($piece)) {
                 $layouts[] = $layout;
@@ -80,17 +92,39 @@ final class PcreReading
         $read = match ($pattern[$at]) {
             '\\' => \preg_match('/\G\\\\Q.*?(?:\\\\E|\z)|\G\\\\c.|\G\\\\./s', $pattern, $m, offset: $at),
             '[' => \preg_match('/\G\[\^?\]?(?:\[([:.=])[^\]]*?\1\]|\\\\Q.*?(?:\\\\E|\z)|\\\\.|[^\]])*\]/s', $pattern, $m, offset: $at),
-            '(' => \preg_match('/\G\(\?#[^)]*\)|\G\(\*[A-Z_]*(?::[^)]*)?\)|\G\(\*[a-z_]+:|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/', $pattern, $m, offset: $at),
+            '(' => \preg_match(
+                '/\G\(\?#[^)]*\)|\G\(\?C(?:\{[^}]*\}|([`\'"^%#$])(?:(?!\1).|\1\1)*\1)\)|\G\(\*[A-Z_]*(?::[^)]*)?\)|\G\(\*[a-z_]+:|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/',
+                $pattern,
+                $m,
+                offset: $at,
+            ),
             default => 0,
         };
 
         return 1 === $read ? $m[0] : $pattern[$at];
     }
 
-    /** An `(?x)` comment from its `#` at $at to the line break that ends it. */
-    private static function comment(string $pattern, int $at): string
+    /** An `(?x)` comment from its `#` at $at to the line break that ends it, which $ends matches. */
+    private static function comment(string $pattern, int $at, string $ends): string
     {
-        return \substr($pattern, $at, \strcspn($pattern, characters: "\n", offset: $at));
+        $m = [];
+        \preg_match('/\G#.*?(?=(?:'.$ends.')|\z)/s', $pattern, $m, offset: $at);
+
+        return $m[0] ?? '#';
+    }
+
+    /**
+     * What ends an `(?x)` comment in $pattern: a line break as its leading
+     * verbs say — the last of `(*CR)`, `(*LF)`, `(*CRLF)`, `(*ANYCRLF)`,
+     * `(*ANY)`, `(*NUL)` — or LF, PHP's (probed). A delimiter may come first.
+     */
+    private static function commentEnd(string $pattern): string
+    {
+        $m = [];
+        \preg_match_all('/\G\/?\(\*([A-Z_]+)(?:=\d+)?\)/', $pattern, $m);
+        $newline = \array_values(\array_intersect($m[1], \array_keys(self::NEWLINES)));
+
+        return self::NEWLINES[$newline[\count($newline) - 1] ?? 'LF'];
     }
 
     /** Whether $piece opens a group: `(`, `(?x:`, `(?:`, `(*atomic:`. */
@@ -103,7 +137,7 @@ final class PcreReading
     private static function looksBehind(string $piece, string $next): bool
     {
         return '(' === $piece
-            ? 1 === \preg_match('/^\?<[=!]/', $next)
+            ? 1 === \preg_match('/^\?<[=!*]/', $next)
             : \in_array(\substr($piece, offset: 2, length: -1), self::BEHIND, strict: true);
     }
 
