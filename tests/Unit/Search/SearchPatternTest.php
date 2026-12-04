@@ -89,6 +89,7 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(*plb:(?:a)\n)b/u", $files("(*plb:(?:a)\n)b"), 'nor is one spelled out');
         $this->assertSame("/(*negative_lookbehind:a\n)b/u", $files("(*negative_lookbehind:a\n)b"));
         $this->assertSame("/(?<*a\n)b/u", $files("(?<*a\n)b"), 'a non-atomic lookbehind is one');
+        $this->assertSame("/(*ANY)(?x)^a#Å(?-x)\nb/u", $files("(*ANY)(?x)^a#Å(?-x)\nb"), "under /u, Å's \\x85 byte ends no (*ANY) comment");
         $this->assertSame("/(*CRLF)(?x)a#b\n(?-x)\r\n\nc/u", $files("(*CRLF)(?x)a#b\n(?-x)\r\n\nc"), 'under (*CRLF) a lone LF ends no comment');
         $this->assertSame('/(*pla:(?:a)(?:\r?\n))b/u', $files("(*pla:(?:a)\n)b"), 'a lookahead is no lookbehind');
     }
@@ -120,6 +121,8 @@ final class SearchPatternTest extends TestCase
             ["(?#x)a\nb",                     "a\r\nb",     true],
             ["(?x)((?-x)a#)\nb",              'a#b',        true],
             ['[ab]x',                         "\rx",        false],
+            ["(*ANY)(?x)^a#c\x85(?-x)\nb",    "a\r\nb",     true], // not UTF-8: NEL is the byte, and ends the comment
+            ["(*ANY)(?x)^a#Å(?-x)\nb",        'ab',         true], // UTF-8: Å's \x85 is no NEL
             ["^(?C\"x\")a\nb",                "a\r\nb",     true],
             ["^(?C{x})a\nb",                  "a\r\nb",     true],
             ["^(?x)(?C\"-x\")a\nb",           'ab',         true],
@@ -162,7 +165,7 @@ final class SearchPatternTest extends TestCase
             ["[\t-\n]x",                      "\rx",        true],
             ["[\t-\n]x",                      "\tx",        true],
         ] as [$query, $line, $matches]) {
-            yield \json_encode([$query, $line], \JSON_THROW_ON_ERROR) => [$query, $line, $matches];
+            yield \json_encode([$query, $line], \JSON_THROW_ON_ERROR | \JSON_INVALID_UTF8_SUBSTITUTE) => [$query, $line, $matches];
         }
     }
 

@@ -36,18 +36,22 @@ final class PcreReading
     /** `(?xx)`: whitespace is layout in brackets too. */
     public const int BRACKETS_TOO = 2;
 
-    /** What ends an `(?x)` comment under each newline verb, as a regex. */
+    /**
+     * Under each newline verb: what ends an `(?x)` comment, as a regex — in a
+     * pattern that is UTF-8, and so runs under /u; and one line break that
+     * does. One table, so a verb cannot be read by one and not the other.
+     */
     private const array NEWLINES = [
-        'CR' => '\r',
-        'LF' => '\n',
-        'CRLF' => '\r\n',
-        'ANYCRLF' => '\r|\n',
-        'ANY' => '\r|\n|\x0b|\x0c|\xc2\x85|\xe2\x80[\xa8\xa9]',
-        'NUL' => '\x00',
+        'CR' => ['\r', "\r"],
+        'LF' => ['\n', "\n"],
+        'CRLF' => ['\r\n', "\r\n"],
+        'ANYCRLF' => ['\r|\n', "\n"],
+        'ANY' => ['\r|\n|\x0b|\x0c|\xc2\x85|\xe2\x80[\xa8\xa9]', "\n"],
+        'NUL' => ['\x00', "\0"],
     ];
 
-    /** A line break that ends an `(?x)` comment under each newline verb. */
-    private const array BREAKS = ['CR' => "\r", 'LF' => "\n", 'CRLF' => "\r\n", 'ANYCRLF' => "\n", 'ANY' => "\n", 'NUL' => "\0"];
+    /** What ends an `(?x)` comment under `(*ANY)` in a pattern that is not UTF-8, so runs byte for byte: NEL is one byte. */
+    private const string ANY_BYTES = '\r|\n|\x0b|\x0c|\x85';
 
     /** The alpha names of a lookbehind. */
     private const array BEHIND = ['plb', 'nlb', 'naplb', 'positive_lookbehind', 'negative_lookbehind', 'non_atomic_positive_lookbehind'];
@@ -64,7 +68,8 @@ final class PcreReading
         $behind = false;
         $layouts = []; // the layout where each open group opened
         $behinds = []; // whether each open group opened in a lookbehind
-        $ends = self::NEWLINES[self::newline($pattern)];
+        $newline = self::newline($pattern);
+        $ends = 'ANY' === $newline && !\mb_check_encoding($pattern, encoding: 'UTF-8') ? self::ANY_BYTES : self::NEWLINES[$newline][0];
         $length = \strlen($pattern);
         $at = 0;
         while ($at < $length) {
@@ -119,15 +124,13 @@ final class PcreReading
     /** A line break that ends an `(?x)` comment in $pattern, under its leading verbs. */
     public static function lineBreak(string $pattern): string
     {
-        return self::BREAKS[self::newline($pattern)];
+        return self::NEWLINES[self::newline($pattern)][1];
     }
 
     /**
      * The newline convention $pattern's leading verbs name — the last of
      * `(*CR)`, `(*LF)`, `(*CRLF)`, `(*ANYCRLF)`, `(*ANY)`, `(*NUL)` — or LF,
-     * PHP's (probed). A delimiter may come first. Read as UTF-8, the /u the
-     * search runs: a Latin-1 line, matched byte for byte, may end an `(*ANY)`
-     * comment at a lone `\x85` this reading does not.
+     * PHP's (probed). A delimiter may come first.
      */
     private static function newline(string $pattern): string
     {
