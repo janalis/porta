@@ -33,7 +33,7 @@ namespace Porta\Search;
  * possessive quantifier that takes the CR, and an escape with an argument
  * (`\p{…}`, `\N{U+…}`, `\x0d`, `\015`, `\o{15}`: read in pieces), still
  * see it — as does a group defined outside the lookahead and called in it
- * (`(?&name)`, `(?1)`).
+ * (`(?&name)`, `(?1)`), or a backreference to a CR captured (`\1`).
  */
 final class GrepPcre
 {
@@ -56,7 +56,7 @@ final class GrepPcre
             $next = ($pieces[$at + 1][0] ?? '').($pieces[$at + 2][0] ?? '');
             $handed .= match (true) {
                 !$ahead => $atom,
-                \str_starts_with($piece, '\Q') => \str_replace("\r", replace: '\E(?:(?!\r\z)'."\r".')\Q', subject: $atom),
+                \str_starts_with($piece, '\Q') => \str_replace("\r", replace: '\E(?:(?!\r\z)\r)\Q', subject: $atom),
                 self::takesACr($piece, $layout, $next) => '(?:(?!\r\z)'.$atom.')',
                 default => $atom,
             };

@@ -37,7 +37,8 @@ final class GrepPcreTest extends TestCase
             'foo(?!\N{1})' => '(*UCP)foo(?!(?:(?!\r\z)\N){1})', // a quantifier: wrapped
             "foo(?!\r)" => "(*UCP)foo(?!(?:(?!\\r\\z)\r))", // a CR typed as text
             "(?x)foo(?!\\\r)" => "(*UCP)(?x)foo(?!(?:(?!\\r\\z)\\\r))", // escaped, a CR is text under (?x) too
-            "foo(?!\\Qa\r\\E)" => "(*UCP)foo(?!\\Qa\\E(?:(?!\\r\\z)\r)\\Q\\E)", // in a quote, closed out of it
+            "foo(?!\\Qa\r\\E)" => "(*UCP)foo(?!\\Qa\\E(?:(?!\\r\\z)\\r)\\Q\\E)", // in a quote, closed out of it
+            "(?x)foo(?!\\Qa\r\\E)" => "(*UCP)(?x)foo(?!\\Qa\\E(?:(?!\\r\\z)\\r)\\Q\\E)", // the escape: under (?x) a CR typed is layout
             "foo\\Q\r\\E" => "(*UCP)foo\\Q\r\\E", // outside a lookahead, as typed
             "(?x)foo(?!a\r)" => "(*UCP)(?x)foo(?!a\r)", // under (?x), layout
             '(?=\N{U+41})' => '(*UCP)(?=\N{U+41})', // not wrapped: read in pieces, wrapped its argument would be text
@@ -69,5 +70,37 @@ final class GrepPcreTest extends TestCase
     public function testADigitIsUnicodesWhateverPcreGrepLinked(string $regex, string $handed): void
     {
         $this->assertSame($handed, GrepPcre::of($regex));
+    }
+
+    /**
+     * What grep is handed, run on a CRLF line as grep reads it — its CR
+     * still on — matches as the panel's pattern does on the line without
+     * it: a string compare passed a CR that turned into (?x) layout.
+     */
+    public function testGrepReadsACrlfLineAsThePanelReadsItsText(): void
+    {
+        $queries = [
+            'foo$',
+            'foo(?!.)',
+            'foo(?!\s)',
+            "foo(?!\r)",
+            'foo(?!\N)',
+            'foo(?!\N{1})',
+            "foo(?!\\\r)",
+            "(?x)foo(?!\\\r)",
+            "foo(?!\\Qa\r\\E)",
+            "(?x)foo(?!\\Qa\r\\E)",
+            "(?xx)foo(?!\\Q \r\\E)",
+            'foo(?![^x])',
+        ];
+        foreach ($queries as $query) {
+            foreach (['foo', 'fooab', 'foo b', 'foox', 'foo;'] as $line) {
+                $this->assertSame(
+                    \preg_match('/'.$query.'/u', $line),
+                    \preg_match('/'.GrepPcre::of($query).'/u', $line."\r"),
+                    \json_encode([$query, $line], \JSON_THROW_ON_ERROR),
+                );
+            }
+        }
     }
 }
