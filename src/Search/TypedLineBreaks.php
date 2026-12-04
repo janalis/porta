@@ -39,6 +39,42 @@ final class TypedLineBreaks
         return $made;
     }
 
+    /**
+     * $pattern on one line — its breaks that are `(?x)` layout made spaces,
+     * its `(?x)` comments and `(?#…)` dropped (a space would carry a comment
+     * on) — or null when a break in it is text, and the pattern spans lines.
+     * grep reads a break in its pattern as a second pattern.
+     */
+    public static function oneLine(string $pattern): ?string
+    {
+        if (!\str_contains($pattern, "\n")) {
+            return $pattern;
+        }
+        $line = '';
+        foreach (PcreReading::pieces($pattern) as [$piece, $layout]) {
+            $laid = self::laidOut($piece, $layout);
+            $line = null === $line || null === $laid ? null : $line.$laid;
+        }
+
+        return $line;
+    }
+
+    /** $piece on one line under $layout, or null when a break in it is text. */
+    private static function laidOut(string $piece, int $layout): ?string
+    {
+        return match (true) {
+            PcreReading::TEXT !== $layout && \str_starts_with($piece, '#'), \str_starts_with($piece, '(?#') => '',
+            !\str_contains($piece, "\n") => $piece,
+            "\n" === $piece && PcreReading::TEXT !== $layout => ' ',
+            \str_starts_with($piece, '[') && PcreReading::BRACKETS_TOO === $layout, \str_starts_with($piece, '(*'), \str_starts_with($piece, '(?C') => \str_replace(
+                "\n",
+                replace: ' ',
+                subject: $piece,
+            ),
+            default => null,
+        };
+    }
+
     /** $piece as it is searched for under $layout: a typed break in it made the file's. */
     private static function spelled(string $piece, int $layout): string
     {

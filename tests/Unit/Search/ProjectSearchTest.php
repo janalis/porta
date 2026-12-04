@@ -1263,6 +1263,10 @@ final class ProjectSearchTest extends TestCase
         );
 
         $grep(1);
+        $this->awaitSearch($search, query: "(?x)\\d+ # n\n", options: $regex);
+        $this->assertSame(['-P -- (*UCP)(?x)\p{Nd}+   .'], \array_map($tail, $asked()), 'a regex laid out over lines is handed on one line: grep reads a break as a second pattern');
+
+        $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'needle');
         $this->assertSame(['-F -- needle .'], \array_map($tail, $asked()), 'a literal asks nothing');
 

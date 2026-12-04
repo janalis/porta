@@ -154,12 +154,28 @@ final class ProjectSearch
             return;
         }
         $pattern = $this->pattern($query, $options);
+        $line = $this->lineOf($query, $options);
         match (true) {
             // A malformed regex yields no results rather than a crash.
             $options->regex && !SearchPattern::compiles($pattern) => $onDone([]),
             // A query spanning lines can't go through line-based grep: scan whole files.
-            \str_contains($query, "\n") => $this->builtIn($this->searchMultiline($pattern, $paths, $mask), $onDone),
-            default => $this->viaGrep($query, $pattern, $onDone, $options, $paths, $mask),
+            null === $line => $this->builtIn($this->searchMultiline($pattern, $paths, $mask), $onDone),
+            default => $this->viaGrep($line, $pattern, $onDone, $options, $paths, $mask),
+        };
+    }
+
+    /**
+     * $query on one line, as grep is handed it — or null when it spans
+     * lines: a literal with a break, a regex with a break read as text. A
+     * regex's `(?x)` layout spans none: `^use` written over two lines under
+     * `(?x)` is still each line's start, not only the file's.
+     */
+    public function lineOf(string $query, SearchOptions $options): ?string
+    {
+        return match (true) {
+            !\str_contains($query, "\n") => $query,
+            $options->regex => TypedLineBreaks::oneLine($query),
+            default => null,
         };
     }
 

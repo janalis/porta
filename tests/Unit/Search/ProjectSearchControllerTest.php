@@ -913,6 +913,26 @@ final class ProjectSearchControllerTest extends TestCase
         $this->assertStringContainsString('Alt+A again to DELETE', $this->statusRow($this->statusBar));
     }
 
+    /**
+     * A regex written over lines under `(?x)` spans none: its breaks are
+     * layout. `^use` is each line's start, so both lines are listed — and
+     * both rewritten. Read as spanning lines, it was searched over the whole
+     * file, where `^` is the first line's start only.
+     */
+    public function testARegexLaidOutOverLinesIsSearchedAndReplacedALineAtATime(): void
+    {
+        $project = new TempProject(['src/A.php' => "use A;\nuse B;\n"]);
+        $controller = $this->controller($project->dir);
+        $controller->open();
+        $controller->toggleOption(SearchOption::Regex);
+        $controller->search("(?x)^use # imports\n");
+        $this->awaitModalShows('use B;');
+
+        $controller->replaceAll('USE');
+
+        $this->assertSame("USE A;\nUSE B;\n", (string) \file_get_contents($project->path('src/A.php')));
+    }
+
     public function testReplaceAllMultilineRewritesTheWholeFile(): void
     {
         $project = new TempProject(['src/A.php' => "<?php\nfunction foo()\n{\n    return 1;\n}\n"]);
