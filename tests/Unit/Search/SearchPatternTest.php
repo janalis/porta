@@ -182,10 +182,15 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression($files("(?<=a\n)b\x{263A}"), "a\r\nb☺");
         $this->assertSame("/(?<=a(*COMMIT)x\n)y|c/u", $files("(?<=a(*COMMIT)x\n)y|c"), 'a backtracking verb: as typed, a second way would abort the match');
         $this->assertMatchesRegularExpression($files("(?<=a(*COMMIT)x\n)y|c"), 'aqqqc');
-        foreach (['(*PRUNE)', '(*SKIP)', '(*THEN)', '(*PRUNE:n)'] as $verb) {
+        foreach (['(*PRUNE)', '(*SKIP)', '(*PRUNE:n)'] as $verb) {
             $this->assertSame("/(?<=a{$verb}\n)b/u", $files("(?<=a{$verb}\n)b"));
         }
         $this->assertSame("/(?<=a(*MARK:n)\n|a(*MARK:n){$crlf})b/u", $files("(?<=a(*MARK:n)\n)b"), 'a mark backtracks into nothing');
+        $this->assertSame("/(?<=a(*THEN)\n|a(*THEN){$crlf})b/u", $files("(?<=a(*THEN)\n)b"), '(*THEN) moves on to the next branch: the CRLF one');
+        $this->assertSame("/(?<=\\Q(*SKIP)\\E\n|\\Q(*SKIP)\\E{$crlf})b/u", $files("(?<=\\Q(*SKIP)\\E\n)b"), 'quoted, a verb is text');
+        $this->assertSame("/(?<=[(*SKIP)]\n|[(*SKIP)]{$crlf})b/u", $files("(?<=[(*SKIP)]\n)b"), 'as in a class');
+        $this->assertSame("/(?<=(*MARK:(*SKIP)a\n|(*MARK:(*SKIP)a{$crlf})b/u", $files("(?<=(*MARK:(*SKIP)a\n)b"), 'or a name');
+        $this->assertSame("/(?<=(?<*a)\n|(?<*a){$crlf})b/u", $files("(?<=(?<*a)\n)b"), 'a lookbehind in it captures nothing');
         $this->assertSame($twoLengths ? "/(?J)(?<=(?<é>a){$anywhere})b(c)/u" : "/(?J)(?<=(?<é>a)\n)b(c)/u", $files("(?J)(?<=(?<é>a)\n)b(c)"), 'a name /u takes is a capture too');
         $this->assertSame("/(x)?(?<=(?(1)a|b)\n|(?(1)a|b){$crlf})c/u", $files("(x)?(?<=(?(1)a|b)\n)c"), "a condition's `(?(` captures nothing");
         $this->assertSame("/(?<=(?C1)a\n|(?C1)a{$crlf})c/u", $files("(?<=(?C1)a\n)c"), 'a callout sets no option');
