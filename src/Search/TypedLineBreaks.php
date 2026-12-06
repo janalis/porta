@@ -24,8 +24,9 @@ namespace Porta\Search;
  * - in a lookbehind it is the file's where this PCRE takes a lookbehind of
  *   two lengths (10.43+, up to 255 characters) — and as typed where it does
  *   not (Ubuntu 24.04's PHP links 10.42): a CRLF file's break there is then
- *   not found, rather than the regex refused. A pattern with no typed break
- *   in a lookbehind is the same on every PCRE.
+ *   not found, rather than the regex refused. One lookbehind refused keeps
+ *   every one as typed. A pattern with no typed break in a lookbehind is
+ *   the same on every PCRE.
  *
  * A regex's own `\n` is its own.
  */
@@ -42,7 +43,8 @@ final class TypedLineBreaks
             $behindAsTyped .= $behind ? $piece : $spelled;
         }
 
-        return SearchPattern::compiles($made) ? $made : $behindAsTyped;
+        // Byte for byte too, as fit() matches a Latin-1 line: there an `é` is two of the 255.
+        return SearchPattern::compiles($made) && SearchPattern::compiles(SearchPattern::fit($made, subject: "\xff")) ? $made : $behindAsTyped;
     }
 
     /** $piece as it is searched for under $layout: a typed break in it made the file's. */
