@@ -137,12 +137,12 @@ final class TypedLineBreaks
         $branches = 1;
         $depth = 0;
         foreach ($body as $at => [$piece, $layout]) {
-            $ways = self::ways($piece, $layout);
-            $variants = self::crossed($variants, $ways);
+            $ways = self::ways($piece, $layout, \intdiv(16, $branches));
             $branches *= \count($ways);
             if ($branches > 16 || self::uncopied($body, $at, $depth)) {
                 return null;
             }
+            $variants = self::crossed($variants, $ways);
             $depth += match (true) {
                 \str_starts_with($piece, '(') && !\str_ends_with($piece, ')') => 1,
                 ')' === $piece => -1,
@@ -155,17 +155,26 @@ final class TypedLineBreaks
 
     /**
      * The ways $piece is branched under $layout: a typed break as `\n` and
-     * as `(?:\r\n)` — each in a quote too — anything else spelled.
+     * as `(?:\r\n)`, each in a quote too where $budget branches hold them
+     * all, else every one of its breaks one way or the other — anything else
+     * spelled.
      *
      * @return list<string>
      */
-    private static function ways(string $piece, int $layout): array
+    private static function ways(string $piece, int $layout, int $budget): array
     {
         return match (true) {
-            "\\\n" === $piece, "\n" === $piece && PcreReading::TEXT === $layout => [$piece, '(?:\r\n)'],
-            \str_starts_with($piece, '\\Q') => self::quoted($piece),
-            default => [self::spelled($piece, $layout)],
+            self::typedBreak($piece, $layout) => [$piece, '(?:\r\n)'],
+            !\str_starts_with($piece, '\\Q') => [self::spelled($piece, $layout)],
+            (2 ** \substr_count($piece, needle: "\n")) <= $budget => self::quoted($piece),
+            default => [$piece, \str_replace("\n", replace: '\E(?:\r\n)\Q', subject: $piece)],
         };
+    }
+
+    /** Whether $piece, under $layout, is a typed break: as an atom, or escaped. */
+    private static function typedBreak(string $piece, int $layout): bool
+    {
+        return "\\\n" === $piece || ("\n" === $piece && PcreReading::TEXT === $layout);
     }
 
     /**
@@ -224,7 +233,7 @@ final class TypedLineBreaks
     private static function spelled(string $piece, int $layout): string
     {
         return match (true) {
-            "\\\n" === $piece, "\n" === $piece && PcreReading::TEXT === $layout => '(?:\r?\n)',
+            self::typedBreak($piece, $layout) => '(?:\r?\n)',
             \str_starts_with($piece, '\\Q') => \str_replace("\n", replace: '\E(?:\r?\n)\Q', subject: $piece),
             !\str_starts_with($piece, '[') || !\str_contains($piece, "\n") => $piece,
             \str_starts_with($piece, '[^') => '(?:(?!\r)'.$piece.')',

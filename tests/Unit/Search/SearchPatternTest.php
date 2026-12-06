@@ -81,6 +81,16 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression($layout, 'aa');
         $this->assertMatchesRegularExpression($files("(?x)foo # c\nbar", word: WordMode::WholeWord), 'a foobar b', 'a break ends the comment');
         $this->assertMatchesRegularExpression($files("\\(?x\nb"), "x\r\nb", 'an escaped `(?x` is text, no mode');
+        $this->assertSame("/(*ANY)(?x)^a#Å(?-x)\nb/u", $files("(*ANY)(?x)^a#Å(?-x)\nb"), "under /u, Å's \\x85 byte ends no (*ANY) comment");
+        $this->assertSame("/(*CRLF)(?x)a#b\n(?-x)\r\n\nc/u", $files("(*CRLF)(?x)a#b\n(?-x)\r\n\nc"), 'under (*CRLF) a lone LF ends no comment');
+        $this->assertSame('/(*pla:(?:a)(?:\r?\n))b/u', $files("(*pla:(?:a)\n)b"), 'a lookahead is no lookbehind');
+    }
+
+    /** A typed break in a lookbehind: `\n` in one branch, `(?:\r\n)` in another. */
+    public function testATypedLineBreakInALookbehindIsBranched(): void
+    {
+        $files = static fn (string $query): string => SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+
         // In a lookbehind each break is `\n` in one branch and `(?:\r\n)` in another: branches of
         // fixed lengths, which every PCRE takes (10.42 refuses `(?:\r?\n)` there), past 255
         // characters too, byte for byte too.
@@ -120,6 +130,16 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(?<=\\Qa\n\\E|\\Qa\\E{$crlf}\\Q\\E)b/u", $files("(?<=\\Qa\n\\E)b"), 'a quoted break: the quote closed around it');
         $this->assertSame("/(?<=a\n{2}|a{$crlf}{2})b/u", $files("(?<=a\n{2})b"), 'a quantifier repeats the whole break');
         $this->assertMatchesRegularExpression($files("(?<=a\n{2})b"), "a\r\n\r\nb");
+    }
+
+    /** A lookbehind not branched is read as anywhere, else as typed, where the pattern compiles. */
+    public function testALookbehindKeepsItsBestFormThatCompiles(): void
+    {
+        $files = static fn (string $query): string => SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        $crlf = '(?:\r\n)';
+        $twoLengths = SearchPattern::compiles('/(?<=a(?:\r?\n))b/u');
+        $anywhere = '(?:\r?\n)';
+
         $this->assertDoesNotMatchRegularExpression($files("(?<=a\n{2})b"), "a\r\n\nb");
         $this->assertSame('/(?<=(?:(?!\r)[^'."\n]))".$anywhere.'z/u', $files("(?<=[^\n])\nz"), 'a class wrapped as anywhere');
         $this->assertSame($twoLengths ? "/(?<=x(?i)y{$anywhere})b/u" : "/(?<=x(?i)y\n)b/u", $files("(?<=x(?i)y\n)b"), 'an option for the rest would carry into the next branch');
@@ -145,13 +165,21 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(?<=(a)a{254}\n)b\\x{263A}/u", $files("(?<=(a)a{254}\n)b\\x{263A}"), 'refused under /u where as typed compiles: as typed, though byte for byte neither does');
         $this->assertMatchesRegularExpression($files("(?<=\\Qa\n\n\\E)b"), "a\r\n\nb", 'each break in a quote a branch point');
         $this->assertSame(3, \substr_count($files("(?<=\\Qa\n\n\\E)b"), '|'));
+        $this->assertSame(
+            1,
+            \substr_count($files('(?<=\\Qa'.\str_repeat("\n", times: 70).'\\E)b'), '|'),
+            'a quote of seventy breaks is not split at each (2^70 branches, past an int): all one way or the other',
+        );
+        $lines = \str_repeat(\str_repeat('x', times: 60)."\n", times: 5);
+        $this->assertMatchesRegularExpression($files('(?<=\\Q'.$lines.'\\E)b'), \str_replace("\n", "\r\n", $lines).'b', 'past 255 characters, five breaks branched all one way');
+        $this->assertSame(15, \substr_count($files("(?<=\\Qa\n\n\\E\n\n)b"), '|'), 'its breaks and the others, sixteen');
+        $this->assertSame(15, \substr_count($files("(?<=\\Qa\n\n\n\n\\E)b"), '|'), 'four in a quote, sixteen: each its own');
+        $this->assertSame(7, \substr_count($files("(?<=a\n\n\\Qb\n\n\n\\E)c"), '|'), 'a quote past what is left: all one way or the other, eight');
+        $this->assertSame(0, \substr_count($files("(?<=\\Qa\n\n\\E\n\n\n)b"), '|'));
         $many = '(?<!'.\str_repeat('é', times: 130)."\n)b";
         $this->assertMatchesRegularExpression(SearchPattern::fit($files($many), "caf\xe9\nabc"), "caf\xe9\nabc", 'byte for byte, as a Latin-1 file is matched, it compiles');
         $this->assertDoesNotMatchRegularExpression($files($many), \str_repeat('é', times: 130)."\r\nb");
         $this->assertMatchesRegularExpression($files("(?<=a\n)b\x{263A}"), "a\r\nb☺");
-        $this->assertSame("/(*ANY)(?x)^a#Å(?-x)\nb/u", $files("(*ANY)(?x)^a#Å(?-x)\nb"), "under /u, Å's \\x85 byte ends no (*ANY) comment");
-        $this->assertSame("/(*CRLF)(?x)a#b\n(?-x)\r\n\nc/u", $files("(*CRLF)(?x)a#b\n(?-x)\r\n\nc"), 'under (*CRLF) a lone LF ends no comment');
-        $this->assertSame('/(*pla:(?:a)(?:\r?\n))b/u', $files("(*pla:(?:a)\n)b"), 'a lookahead is no lookbehind');
     }
 
     /**
