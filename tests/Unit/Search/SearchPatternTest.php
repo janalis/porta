@@ -81,14 +81,19 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression($layout, 'aa');
         $this->assertMatchesRegularExpression($files("(?x)foo # c\nbar", word: WordMode::WholeWord), 'a foobar b', 'a break ends the comment');
         $this->assertMatchesRegularExpression($files("\\(?x\nb"), "x\r\nb", 'an escaped `(?x` is text, no mode');
-        // PCRE2 before 10.43 takes no lookbehind of two lengths: a break there is as typed, and only there.
-        $this->assertSame("/(?<=a\n)b/u", $files("(?<=a\n)b"));
-        $this->assertSame("/(?<!x(?:a\n))b/u", $files("(?<!x(?:a\n))b"));
+        // A break in a lookbehind is the file's where this PCRE takes a lookbehind of two lengths
+        // (10.43+), as typed where not. Past 255 characters none does: `a{254}` reads the
+        // lookbehind as it is found, the same on every PCRE.
+        $twoLengths = SearchPattern::compiles('/(?<=a(?:\r?\n))b/u');
+        $this->assertSame($twoLengths ? '/(?<=a(?:\r?\n))b/u' : "/(?<=a\n)b/u", $files("(?<=a\n)b"));
+        $this->assertSame($twoLengths ? 1 : 0, \preg_match($files("(?<=a\n)b"), "a\r\nb"));
+        $this->assertSame("/(?<=a{254}\n)".'(?:\r?\n)b/u', $files("(?<=a{254}\n)\nb"), 'refused, the lookbehind is as typed and only it');
+        $this->assertSame("/(?<!x(?:a{254}\n))b/u", $files("(?<!x(?:a{254}\n))b"));
         $this->assertSame('/(?<=a)(?:\r?\n)b/u', $files("(?<=a)\nb"));
-        $this->assertSame('/(?<n>a(?:\r?\n))b/u', $files("(?<n>a\n)b"), 'a named group is no lookbehind');
-        $this->assertSame("/(*plb:(?:a)\n)b/u", $files("(*plb:(?:a)\n)b"), 'nor is one spelled out');
-        $this->assertSame("/(*negative_lookbehind:a\n)b/u", $files("(*negative_lookbehind:a\n)b"));
-        $this->assertSame("/(?<*a\n)b/u", $files("(?<*a\n)b"), 'a non-atomic lookbehind is one');
+        $this->assertSame('/(?<n>a{254}(?:\r?\n))b/u', $files("(?<n>a{254}\n)b"), 'a named group is no lookbehind');
+        $this->assertSame("/(*plb:(?:a{254})\n)b/u", $files("(*plb:(?:a{254})\n)b"), 'nor is one spelled out');
+        $this->assertSame("/(*negative_lookbehind:a{254}\n)b/u", $files("(*negative_lookbehind:a{254}\n)b"));
+        $this->assertSame("/(?<*a{254}\n)b/u", $files("(?<*a{254}\n)b"), 'a non-atomic lookbehind is one');
         $this->assertSame("/(*ANY)(?x)^a#Å(?-x)\nb/u", $files("(*ANY)(?x)^a#Å(?-x)\nb"), "under /u, Å's \\x85 byte ends no (*ANY) comment");
         $this->assertSame("/(*CRLF)(?x)a#b\n(?-x)\r\n\nc/u", $files("(*CRLF)(?x)a#b\n(?-x)\r\n\nc"), 'under (*CRLF) a lone LF ends no comment');
         $this->assertSame('/(*pla:(?:a)(?:\r?\n))b/u', $files("(*pla:(?:a)\n)b"), 'a lookahead is no lookbehind');

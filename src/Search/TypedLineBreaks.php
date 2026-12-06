@@ -19,10 +19,13 @@ namespace Porta\Search;
  *   `[` break `-]`);
  * - under `(?x)` it is layout, and ends a `#` comment: left as typed — but
  *   not in brackets, where even `(?xx)` keeps it a member;
- * - in a lookbehind, or a verb's name (`(*MARK:…)`), it is left as typed:
- *   PCRE2 before 10.43 (Ubuntu 24.04's PHP links 10.42) takes no lookbehind
- *   of two lengths — a CRLF file's break there is not found, on any PCRE,
- *   rather than a bad regex on some — and a group would close the verb.
+ * - in a verb's name (`(*MARK:…)`) it is left as typed: a group would close
+ *   the verb;
+ * - in a lookbehind it is the file's where this PCRE takes a lookbehind of
+ *   two lengths (10.43+, up to 255 characters) — and as typed where it does
+ *   not (Ubuntu 24.04's PHP links 10.42): a CRLF file's break there is then
+ *   not found, rather than the regex refused. A pattern with no typed break
+ *   in a lookbehind is the same on every PCRE.
  *
  * A regex's own `\n` is its own.
  */
@@ -32,11 +35,14 @@ final class TypedLineBreaks
     public static function made(string $pattern): string
     {
         $made = '';
+        $behindAsTyped = '';
         foreach (PcreReading::pieces($pattern) as [$piece, $layout, $behind]) {
-            $made .= $behind ? $piece : self::spelled($piece, $layout);
+            $spelled = self::spelled($piece, $layout);
+            $made .= $spelled;
+            $behindAsTyped .= $behind ? $piece : $spelled;
         }
 
-        return $made;
+        return SearchPattern::compiles($made) ? $made : $behindAsTyped;
     }
 
     /** $piece as it is searched for under $layout: a typed break in it made the file's. */
