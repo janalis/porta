@@ -21,17 +21,14 @@ namespace Porta\Search;
  *   not in brackets, where even `(?xx)` keeps it a member;
  * - in a verb's name (`(*MARK:…)`) it is left as typed: a group would close
  *   the verb;
- * - in a lookbehind it is the file's where this PCRE takes a lookbehind of
- *   two lengths (10.43+, up to 255 characters) — and as typed where it does
- *   not (Ubuntu 24.04's PHP links 10.42): a CRLF file's break there is then
- *   not found, rather than the regex refused. One lookbehind refused keeps
- *   every one as typed. A pattern with no typed break in a lookbehind is
- *   the same on every PCRE. The 255 are characters, as a UTF-8 file is
- *   matched: byte for byte (fit(), a Latin-1 line) a multibyte literal
- *   counts more, and a lookbehind past 255 bytes is refused there — but
- *   such a literal is UTF-8 bytes, which in a Latin-1 file match only
- *   mojibake. Checking both forms cost UTF-8 files their CRLF match for
- *   it, and for any `\x{263A}` the byte form refuses anyway.
+ * - in a lookbehind, which takes no `(?:\r?\n)` on PCRE2 before 10.43
+ *   (Ubuntu 24.04's PHP links 10.42) nor past 255 characters on any, each
+ *   is `\n` or `\r\n` in a branch of its own: `(?<=a` break `)` is
+ *   `(?<=a` break `|a\r\n)`. Branches of fixed lengths that differ are
+ *   PCRE's of old, with no limit, byte for byte too (probed, PCRE2 10.42 and
+ *   10.49). Left as typed — a CRLF file's break there not found — in one
+ *   holding a capture (a copy would renumber the groups), a quote with a
+ *   break in it, or more than four breaks (sixteen branches).
  *
  * A regex's own `\n` is its own.
  */
@@ -41,14 +38,61 @@ final class TypedLineBreaks
     public static function made(string $pattern): string
     {
         $made = '';
-        $behindAsTyped = '';
-        foreach (PcreReading::pieces($pattern) as [$piece, $layout, $behind]) {
-            $spelled = self::spelled($piece, $layout);
-            $made .= $spelled;
-            $behindAsTyped .= $behind ? $piece : $spelled;
+        $behind = []; // the outermost open lookbehind's pieces and their layouts
+        foreach (PcreReading::pieces($pattern) as [$piece, $layout, $inBehind]) {
+            if ($inBehind) {
+                $behind[] = [$piece, $layout];
+
+                continue;
+            }
+            $made .= self::branched($behind).self::spelled($piece, $layout);
+            $behind = [];
         }
 
-        return SearchPattern::compiles($made) ? $made : $behindAsTyped;
+        return $made.self::branched($behind);
+    }
+
+    /**
+     * A lookbehind — its opener, then its pieces up to its `)` — with each
+     * typed break in a branch as `\n` and in another as `\r\n`; as typed
+     * where it holds none, a capture or more than four. (A break in a quote
+     * is no typed break here: it stays as typed.)
+     *
+     * @param list<array{string, int}> $pieces
+     */
+    private static function branched(array $pieces): string
+    {
+        $opener = '(' === ($pieces[0][0] ?? '') ? 4 : 1; // `(` `?` `<` `=`, or `(*plb:`
+        $head = \implode('', \array_column(\array_slice($pieces, offset: 0, length: $opener), column_key: 0));
+        $body = \array_slice($pieces, $opener);
+        $variants = [''];
+        foreach ($body as $at => [$piece, $layout]) {
+            $breaks = "\\\n" === $piece || ("\n" === $piece && PcreReading::TEXT === $layout);
+            $variants = \array_merge(...\array_map(
+                static fn (string $variant): array => $breaks ? [$variant.$piece, $variant.'\r\n'] : [$variant.$piece],
+                $variants,
+            ));
+            $variants = self::captures($body, $at) || \count($variants) > 16 ? [] : $variants;
+            if ([] === $variants) {
+                return $head.\implode('', \array_column($body, column_key: 0));
+            }
+        }
+
+        return $head.\implode('|', $variants);
+    }
+
+    /**
+     * Whether the piece at $at in $pieces opens a capture: `(` but not `(?`
+     * — save `(?<name>`, `(?'name'`, `(?P<name>`. (A verb or `(*atomic:` is
+     * read whole.)
+     *
+     * @param list<array{string, int}> $pieces
+     */
+    private static function captures(array $pieces, int $at): bool
+    {
+        $next = ($pieces[$at + 1][0] ?? '').($pieces[$at + 2][0] ?? '').($pieces[$at + 3][0] ?? '');
+
+        return '(' === $pieces[$at][0] && 1 !== \preg_match('/^\?(?!<[a-zA-Z_]|\'|P<)/', $next);
     }
 
     /** $piece as it is searched for under $layout: a typed break in it made the file's. */

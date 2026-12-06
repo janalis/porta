@@ -81,23 +81,37 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression($layout, 'aa');
         $this->assertMatchesRegularExpression($files("(?x)foo # c\nbar", word: WordMode::WholeWord), 'a foobar b', 'a break ends the comment');
         $this->assertMatchesRegularExpression($files("\\(?x\nb"), "x\r\nb", 'an escaped `(?x` is text, no mode');
-        // A break in a lookbehind is the file's where this PCRE takes a lookbehind of two lengths
-        // (10.43+), as typed where not. Past 255 characters none does: `a{254}` reads the
-        // lookbehind as it is found, the same on every PCRE.
-        $twoLengths = SearchPattern::compiles('/(?<=a(?:\r?\n))b/u');
-        $this->assertSame($twoLengths ? '/(?<=a(?:\r?\n))b/u' : "/(?<=a\n)b/u", $files("(?<=a\n)b"));
-        $this->assertSame($twoLengths ? 1 : 0, \preg_match($files("(?<=a\n)b"), "a\r\nb"));
-        $this->assertSame("/(?<=a{254}\n)".'(?:\r?\n)b/u', $files("(?<=a{254}\n)\nb"), 'refused, the lookbehind is as typed and only it');
-        $this->assertSame("/(?<!x(?:a{254}\n))b/u", $files("(?<!x(?:a{254}\n))b"));
-        $latin = '(?<='.\str_repeat('é', times: 130)."\n)b";
-        $this->assertSame($twoLengths ? 1 : 0, \preg_match($files($latin), \str_repeat('é', times: 130)."\r\nb"), 'the 255 are characters, as a UTF-8 file is matched');
-        $this->assertSame($twoLengths ? 1 : 0, \preg_match($files("(?<=a\n)b\x{263A}"), "a\r\nb☺"), 'what only /u reads keeps the break the file\'s');
-        $this->assertSame("/(?<=a\n)b(?<=a{254}\n)/u", $files("(?<=a\n)b(?<=a{254}\n)"), 'one refused keeps every one as typed');
+        // In a lookbehind each break is `\n` in one branch and `\r\n` in another: branches of
+        // fixed lengths, which every PCRE takes (10.42 refuses `(?:\r?\n)` there), past 255
+        // characters too, byte for byte too.
+        $crlf = '\r\n';
+        $this->assertSame("/(?<=a\n|a{$crlf})b/u", $files("(?<=a\n)b"));
+        $this->assertMatchesRegularExpression($files("(?<=a\n)b"), "a\r\nb");
+        $this->assertMatchesRegularExpression($files("(?<=a\n)b"), "a\nb");
+        $this->assertSame("/(?<!x(?:a\n)|x(?:a{$crlf}))b/u", $files("(?<!x(?:a\n))b"));
+        $this->assertSame("/(?<=a{300}\n|a{300}{$crlf})".'(?:\r?\n)b/u', $files("(?<=a{300}\n)\nb"), 'past 255 characters, and the break after it as anywhere');
         $this->assertSame('/(?<=a)(?:\r?\n)b/u', $files("(?<=a)\nb"));
-        $this->assertSame('/(?<n>a{254}(?:\r?\n))b/u', $files("(?<n>a{254}\n)b"), 'a named group is no lookbehind');
-        $this->assertSame("/(*plb:(?:a{254})\n)b/u", $files("(*plb:(?:a{254})\n)b"), 'nor is one spelled out');
-        $this->assertSame("/(*negative_lookbehind:a{254}\n)b/u", $files("(*negative_lookbehind:a{254}\n)b"));
-        $this->assertSame("/(?<*a{254}\n)b/u", $files("(?<*a{254}\n)b"), 'a non-atomic lookbehind is one');
+        $this->assertSame('/(?<n>a(?:\r?\n))b/u', $files("(?<n>a\n)b"), 'a named group is no lookbehind');
+        $this->assertSame("/(*plb:(?:a)\n|(?:a){$crlf})b/u", $files("(*plb:(?:a)\n)b"), 'nor is one spelled out');
+        $this->assertSame("/(*negative_lookbehind:a\n|a{$crlf})b/u", $files("(*negative_lookbehind:a\n)b"));
+        $this->assertSame("/(?<*a\n|a{$crlf})b/u", $files("(?<*a\n)b"), 'a non-atomic lookbehind is one');
+        $this->assertSame("/(?<=a\n|c\n|a\n|c{$crlf}|a{$crlf}|c\n|a{$crlf}|c{$crlf})b/u", $files("(?<=a\n|c\n)b"), 'every way the breaks fall');
+        $this->assertSame("/(?<=(?:a)\n|(?:a){$crlf})b(?<=c\n|c{$crlf})/u", $files("(?<=(?:a)\n)b(?<=c\n)"), 'each lookbehind its own');
+        $this->assertSame("/(?x)(?<=a\\\n|a{$crlf})b/u", $files("(?x)(?<=a\\\n)b"), 'escaped, under (?x) too: the CRLF as escapes, not layout');
+        $this->assertSame("/(?x)(?<=a\n b)c/u", $files("(?x)(?<=a\n b)c"), 'under (?x) a break is layout');
+        $this->assertSame("/(?<=(a)\n)b/u", $files("(?<=(a)\n)b"), 'a copy of a capture would renumber the groups: as typed');
+        $this->assertSame("/(?<=(?<n>a)\n)b/u", $files("(?<=(?<n>a)\n)b"));
+        $this->assertSame("/(?<=(?'n'a)\n)b/u", $files("(?<=(?'n'a)\n)b"));
+        $this->assertSame("/(?<=(?P<n>a)\n)b/u", $files("(?<=(?P<n>a)\n)b"));
+        $this->assertSame("/(?<=(a?)\n)b/u", $files("(?<=(a?)\n)b"), 'a `?` inside the group is no `(?`');
+        $this->assertSame('/(?<=a/u', $files('(?<=a'), 'a lookbehind left open: kept, a bad regex as typed');
+        $this->assertSame("/(?<=a\n\n\n\n\n)b/u", $files("(?<=a\n\n\n\n\n)b"), 'thirty-two branches: as typed');
+        $this->assertSame(15, \substr_count($files("(?<=a\n\n\n\nb)c"), '|'), 'sixteen are not');
+        $this->assertSame("/(?<=\\Qa\n\\E)b/u", $files("(?<=\\Qa\n\\E)b"), 'a quoted break: as typed');
+        $many = '(?<!'.\str_repeat('é', times: 130)."\n)b";
+        $this->assertMatchesRegularExpression(SearchPattern::fit($files($many), "caf\xe9\nabc"), "caf\xe9\nabc", 'byte for byte, as a Latin-1 file is matched, it compiles');
+        $this->assertDoesNotMatchRegularExpression($files($many), \str_repeat('é', times: 130)."\r\nb");
+        $this->assertMatchesRegularExpression($files("(?<=a\n)b\x{263A}"), "a\r\nb☺");
         $this->assertSame("/(*ANY)(?x)^a#Å(?-x)\nb/u", $files("(*ANY)(?x)^a#Å(?-x)\nb"), "under /u, Å's \\x85 byte ends no (*ANY) comment");
         $this->assertSame("/(*CRLF)(?x)a#b\n(?-x)\r\n\nc/u", $files("(*CRLF)(?x)a#b\n(?-x)\r\n\nc"), 'under (*CRLF) a lone LF ends no comment');
         $this->assertSame('/(*pla:(?:a)(?:\r?\n))b/u', $files("(*pla:(?:a)\n)b"), 'a lookahead is no lookbehind');
