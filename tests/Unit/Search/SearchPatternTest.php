@@ -101,7 +101,11 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(?<=(?:a)\n|(?:a){$crlf})b(?<=c\n|c{$crlf})/u", $files("(?<=(?:a)\n)b(?<=c\n)"), 'each lookbehind its own');
         $this->assertSame("/(?x)(?<=a\\\n|a{$crlf})b/u", $files("(?x)(?<=a\\\n)b"), 'escaped, under (?x) too: the CRLF as escapes, not layout');
         $this->assertSame("/(?x)(?<=a\n b)c/u", $files("(?x)(?<=a\n b)c"), 'under (?x) a break is layout');
-        $this->assertSame($twoLengths ? "/(?<=(a){$anywhere})b/u" : "/(?<=(a)\n)b/u", $files("(?<=(a)\n)b"), 'a copy of a capture would renumber the groups: as typed');
+        $this->assertSame(
+            $twoLengths ? "/(?<=(a){$anywhere})b/u" : "/(?<=(a)\n)b/u",
+            $files("(?<=(a)\n)b"),
+            'a copy of a capture would renumber the groups: as anywhere where this PCRE takes it, else as typed',
+        );
         $this->assertSame($twoLengths ? "/(?<=(?<n>a){$anywhere})b/u" : "/(?<=(?<n>a)\n)b/u", $files("(?<=(?<n>a)\n)b"));
         $this->assertSame($twoLengths ? "/(?<=(?'n'a){$anywhere})b/u" : "/(?<=(?'n'a)\n)b/u", $files("(?<=(?'n'a)\n)b"));
         $this->assertSame($twoLengths ? "/(?<=(?P<n>a){$anywhere})b/u" : "/(?<=(?P<n>a)\n)b/u", $files("(?<=(?P<n>a)\n)b"));
@@ -126,6 +130,21 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(?<=[(?i)]\n|[(?i)]{$crlf})b/u", $files("(?<=[(?i)]\n)b"), 'in a class it is no option');
         $this->assertSame("/(?<=(a)a{254}\n)b/u", $files("(?<=(a)a{254}\n)b"), 'past 255 characters on any PCRE: as typed');
         $this->assertSame("/(?<=a\n|a{$crlf})b(?<=(a)a{254}\n)/u", $files("(?<=a\n)b(?<=(a)a{254}\n)"), 'and only it');
+        $this->assertSame($twoLengths ? "/(?<=(a){$anywhere})b(?<=(c)c{254}\n)/u" : "/(?<=(a)\n)b(?<=(c)c{254}\n)/u", $files("(?<=(a)\n)b(?<=(c)c{254}\n)"), 'each lookbehind decided in turn');
+        $accents = '(?<!(a)'.\str_repeat('é', times: 130)."\n)b";
+        $this->assertSame('/'.$accents.'/u', $files($accents), 'read as anywhere, a Latin-1 line refuses it byte for byte where as typed it compiles: as typed');
+        $this->assertMatchesRegularExpression(SearchPattern::fit($files($accents), "caf\xe9\nabc"), "caf\xe9\nabc");
+        $branched = "/(?<=(?:a\n|bc)|(?:a{$crlf}|bc))d/u";
+        $this->assertSame(
+            SearchPattern::compiles($branched) ? $branched : "/(?<=(?:a\n|bc))d/u",
+            $files("(?<=(?:a\n|bc))d"),
+            'branched only where this PCRE takes the copy: 10.42 refuses its inner lengths',
+        );
+        $this->assertSame("/(?<=(?:(?i)a)\n|(?:(?i)a){$crlf})b/u", $files("(?<=(?:(?i)a)\n)b"), 'an option in a group ends with it');
+        $this->assertSame($twoLengths ? "/(?<=(?:a)(?i)b{$anywhere})c/u" : "/(?<=(?:a)(?i)b\n)c/u", $files("(?<=(?:a)(?i)b\n)c"), 'one after a group is at the top again');
+        $this->assertSame("/(?<=(a)a{254}\n)b\\x{263A}/u", $files("(?<=(a)a{254}\n)b\\x{263A}"), 'refused under /u where as typed compiles: as typed, though byte for byte neither does');
+        $this->assertMatchesRegularExpression($files("(?<=\\Qa\n\n\\E)b"), "a\r\n\nb", 'each break in a quote a branch point');
+        $this->assertSame(3, \substr_count($files("(?<=\\Qa\n\n\\E)b"), '|'));
         $many = '(?<!'.\str_repeat('é', times: 130)."\n)b";
         $this->assertMatchesRegularExpression(SearchPattern::fit($files($many), "caf\xe9\nabc"), "caf\xe9\nabc", 'byte for byte, as a Latin-1 file is matched, it compiles');
         $this->assertDoesNotMatchRegularExpression($files($many), \str_repeat('é', times: 130)."\r\nb");
