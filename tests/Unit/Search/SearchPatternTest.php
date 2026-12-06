@@ -187,6 +187,9 @@ final class SearchPatternTest extends TestCase
         }
         $this->assertSame("/(?<=a(*MARK:n)\n|a(*MARK:n){$crlf})b/u", $files("(?<=a(*MARK:n)\n)b"), 'a mark backtracks into nothing');
         $this->assertSame("/(?<=a(*THEN)\n|a(*THEN){$crlf})b/u", $files("(?<=a(*THEN)\n)b"), '(*THEN) moves on to the next branch: the CRLF one');
+        $this->assertSame("/(?<=(a)(*THEN)\n)b/u", $files("(?<=(a)(*THEN)\n)b"), 'read as anywhere it would fail the lookbehind before its other length: as typed');
+        $this->assertMatchesRegularExpression($files("(?<=(a)(*THEN)\n)b"), "aa\nb");
+        $this->assertDoesNotMatchRegularExpression($files("(?<!(a)(*THEN)\n)b"), "aa\nb");
         $this->assertSame("/(?<=\\Q(*SKIP)\\E\n|\\Q(*SKIP)\\E{$crlf})b/u", $files("(?<=\\Q(*SKIP)\\E\n)b"), 'quoted, a verb is text');
         $this->assertSame("/(?<=[(*SKIP)]\n|[(*SKIP)]{$crlf})b/u", $files("(?<=[(*SKIP)]\n)b"), 'as in a class');
         $this->assertSame("/(?<=(*MARK:(*SKIP)a\n|(*MARK:(*SKIP)a{$crlf})b/u", $files("(?<=(*MARK:(*SKIP)a\n)b"), 'or a name');

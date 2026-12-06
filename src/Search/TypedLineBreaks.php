@@ -39,7 +39,9 @@ namespace Porta\Search;
  *   typed, a CRLF file's break there not found. One holding a backtracking
  *   verb (`(*COMMIT)`, `(*PRUNE)`, `(*SKIP)`) is as typed: a second way
  *   to match lets the match backtrack into the verb, which aborts it at
- *   that start. (`(*THEN)` only moves on to the next branch: probed.)
+ *   that start. `(*THEN)` moves on to the next branch, so one holding it
+ *   is branched — but not read as anywhere, where it fails the lookbehind
+ *   before its other length is tried (probed, 10.49).
  *
  * A regex's own `\n` is its own.
  */
@@ -116,7 +118,8 @@ final class TypedLineBreaks
     /**
      * A lookbehind's forms — its opener, then its pieces up to its `)` —
      * the best first, branched and read as anywhere, each unlike as typed
-     * (none where it holds a backtracking verb); then it as typed.
+     * (none where it holds a backtracking verb, no anywhere one where it
+     * holds `(*THEN)`); then it as typed.
      *
      * @param list<array{string, int}> $pieces
      *
@@ -130,8 +133,10 @@ final class TypedLineBreaks
         $typed = $head.\implode('', \array_column($body, column_key: 0));
         $branched = self::branched($body);
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
-        $verb = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', \array_column($body, column_key: 0));
-        $better = $verb ? [] : [...(null === $branched ? [] : [$head.$branched]), $anywhere];
+        $verbs = \implode(' ', \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP|THEN)/', \array_column($body, column_key: 0)));
+        $better = \str_contains($verbs, 'COMMIT') || \str_contains($verbs, 'PRUNE') || \str_contains($verbs, 'SKIP')
+            ? []
+            : [...(null === $branched ? [] : [$head.$branched]), ...(\str_contains($verbs, 'THEN') ? [] : [$anywhere])];
 
         return [\array_values(\array_diff($better, [$typed])), $typed];
     }
