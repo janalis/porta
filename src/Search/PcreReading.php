@@ -10,7 +10,8 @@ namespace Porta\Search;
  * what grep -P is handed ({@see GrepPcre}). One reading serves both, so a
  * piece one of them mistook is mistaken by neither.
  *
- * A piece is a quote (`\Q…\E`), an escape (`\cX` is three characters), a
+ * A piece is a quote (`\Q…\E`), an escape (`\cX`, `\x{…}`, `\p{…}` are
+ * each one), a
  * bracket expression (a POSIX class or a quote in it read whole, the scan
  * stopping at the first `]`), an `(?#…)` comment, a callout's string
  * (`(?C"…")`, `(?C{…})`), an `(?x)` comment to the line break its newline
@@ -52,6 +53,13 @@ final class PcreReading
 
     /** What ends an `(?x)` comment under `(*ANY)` in a pattern that is not UTF-8, so runs byte for byte: NEL is one byte. */
     private const string ANY_BYTES = '\r|\n|\x0b|\x0c|\x85';
+
+    /**
+     * An escape, read whole: a quote; `\cX`; one character given by an
+     * argument — a property (`\pL`, `\p{…}`), a code (`\x41`, `\x{…}`,
+     * `\o{…}`, `\015`, `\N{U+…}`) — or a backslash and the character after it.
+     */
+    private const string ESCAPE = '/\G\\\\(?:Q.*?(?:\\\\E|\z)|c.|[pP](?:\{[^}]*\}|.)|x(?:\{[^}]*\}|[0-9a-fA-F]{1,2})|o\{[^}]*\}|0[0-7]{0,2}|N\{U\+[^}]*\}|.)/s';
 
     /** The alpha names of a lookbehind. */
     private const array BEHIND = ['plb', 'nlb', 'naplb', 'positive_lookbehind', 'negative_lookbehind', 'non_atomic_positive_lookbehind'];
@@ -107,7 +115,7 @@ final class PcreReading
     {
         $m = [];
         $read = match ($pattern[$at]) {
-            '\\' => \preg_match('/\G\\\\Q.*?(?:\\\\E|\z)|\G\\\\c.|\G\\\\./s', $pattern, $m, offset: $at),
+            '\\' => \preg_match(self::ESCAPE, $pattern, $m, offset: $at),
             '[' => \preg_match('/\G\[\^?\]?(?:\[([:.=])[^\]]*?\1\]|\\\\Q.*?(?:\\\\E|\z)|\\\\.|[^\]])*\]/s', $pattern, $m, offset: $at),
             '(' => \preg_match(
                 '/\G\(\?#[^)]*\)|\G\(\?C(?:\{(?:[^}]|\}\})*\}|([`\'"^%#$])(?:(?!\1).|\1\1)*\1)\)|\G\(\*[A-Z_]*(?::[^)]*)?\)|\G\(\*[a-z_]+:|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/s',

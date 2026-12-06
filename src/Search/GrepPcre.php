@@ -30,15 +30,18 @@ namespace Porta\Search;
  * one, so `foo(?!.)` and `foo(?!\s)` find `foo\r`, at no cost measured
  * with JIT (an assertion runs at its offset anyway; without JIT, about
  * 2.5× on a lookahead scanning a long line). An atomic group or a
- * possessive quantifier that takes the CR, and an escape with an argument
- * (`\p{…}`, `\N{U+…}`, `\x0d`, `\015`, `\o{15}`: read in pieces), still
- * see it — as does a group defined outside the lookahead and called in it
- * (`(?&name)`, `(?1)`), or a backreference, in any spelling, to a CR captured (`\1`, `\k<n>`).
+ * possessive quantifier that takes the CR still sees it — as does a group
+ * defined outside the lookahead and called in it (`(?&name)`, `(?1)`), or a
+ * backreference, in any spelling, to a CR captured (`\1`, `\k<n>`): either
+ * may match nothing, which a wrap would refuse at the line's end.
  */
 final class GrepPcre
 {
     /** What grep is asked whether it takes -P with: one that refuses the verb takes no -P. */
     public const string ASKED = '(*UCP)x';
+
+    /** How an escape that is one character given by an argument begins: a property or a code. */
+    private const array ONE_BY_ARGUMENT = ['\p', '\P', '\x', '\o', '\0', '\N'];
 
     /** The atoms without an argument that can take a CR. */
     private const array TAKE_A_CR = ['.', '\s', '\W', '\v', '\R', '\H', '\X', '\C', '\D', '\r', '\cM', '\cm'];
@@ -46,18 +49,16 @@ final class GrepPcre
     public static function of(string $regex): string
     {
         $handed = '(*UCP)';
-        $pieces = \iterator_to_array(PcreReading::pieces($regex), preserve_keys: false);
-        foreach ($pieces as $at => [$piece, $layout, , $ahead]) {
+        foreach (PcreReading::pieces($regex) as [$piece, $layout, , $ahead]) {
             $atom = match (true) {
                 '$' === $piece, '\z' === $piece, '\Z' === $piece => '(?=\r?\z)',
                 \str_starts_with($piece, '[') => self::inBrackets($piece),
                 default => self::digits($piece),
             };
-            $next = ($pieces[$at + 1][0] ?? '').($pieces[$at + 2][0] ?? '');
             $handed .= match (true) {
                 !$ahead => $atom,
                 \str_starts_with($piece, '\Q') => \str_replace("\r", replace: '\E(?:(?!\r\z)\r)\Q', subject: $atom),
-                self::takesACr($piece, $layout, $next) => '(?:(?!\r\z)'.$atom.')',
+                self::takesACr($piece, $layout) => '(?:(?!\r\z)'.$atom.')',
                 default => $atom,
             };
         }
@@ -66,17 +67,18 @@ final class GrepPcre
     }
 
     /**
-     * Whether $piece under $layout, followed by $next, is one character that
-     * can be a CR: `\N{U+…}` is read in pieces (`\N{2}` is `\N` twice); a
-     * CR typed outside `(?x)` is one, inside it is layout; escaped, it is
+     * Whether $piece under $layout is one character that can be a CR: an
+     * escape with an argument stands for one (`\x0d`, `\p{Cc}`; wrapped, one
+     * that is no CR is as it was), a backreference or a call for any number;
+     * a CR typed outside `(?x)` is one, inside it is layout; escaped, it is
      * one under either. (In a quote, each CR is closed out of it.)
      */
-    private static function takesACr(string $piece, int $layout, string $next): bool
+    private static function takesACr(string $piece, int $layout): bool
     {
         return (
             \str_starts_with($piece, '[')
             || \in_array($piece, self::TAKE_A_CR, strict: true)
-            || ('\N' === $piece && '{U' !== $next)
+            || \in_array(\substr($piece, offset: 0, length: 2), self::ONE_BY_ARGUMENT, strict: true)
             || ("\r" === $piece && PcreReading::TEXT === $layout)
             || "\\\r" === $piece
         );

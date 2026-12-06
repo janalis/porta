@@ -41,7 +41,10 @@ final class GrepPcreTest extends TestCase
             "(?x)foo(?!\\Qa\r\\E)" => "(*UCP)(?x)foo(?!\\Qa\\E(?:(?!\\r\\z)\\r)\\Q\\E)", // the escape: under (?x) a CR typed is layout
             "foo\\Q\r\\E" => "(*UCP)foo\\Q\r\\E", // outside a lookahead, as typed
             "(?x)foo(?!a\r)" => "(*UCP)(?x)foo(?!a\r)", // under (?x), layout
-            '(?=\N{U+41})' => '(*UCP)(?=\N{U+41})', // not wrapped: read in pieces, wrapped its argument would be text
+            '(?=\N{U+41})' => '(*UCP)(?=(?:(?!\r\z)\N{U+41}))', // read whole: one character, its argument kept
+            'foo(?!\x0d)\x41' => '(*UCP)foo(?!(?:(?!\r\z)\x0d))\x41', // an escape with an argument, wrapped only in a lookahead
+            'foo(?!\PL)(?!\P{L})' => '(*UCP)foo(?!(?:(?!\r\z)\PL))(?!(?:(?!\r\z)\P{L}))', // a property, one letter or braced
+            '(a)(?=\1)(?=\k<n>)(?=\g{-1})' => '(*UCP)(a)(?=\1)(?=\k<n>)(?=\g{-1})', // a backreference may match nothing: as typed
             'a(?*\W)' => '(*UCP)a(?*(?:(?!\r\z)\W))',
             '(?!a)(?=.)|.' => '(*UCP)(?!a)(?=(?:(?!\r\z).))|.', // the lookahead closed, outside it as typed
             '(?:.)(?<=.)(*atomic:.)' => '(*UCP)(?:.)(?<=.)(*atomic:.)', // no lookahead
@@ -83,6 +86,12 @@ final class GrepPcreTest extends TestCase
             "foo(?=\\Qa\r\\E)",
             "foo(?!\\Q\r\\E)",
             "foo(?=\r)",
+            'foo(?!\x0d)',
+            'foo(?!\x{d})',
+            'foo(?!\015)',
+            'foo(?!\o{15})',
+            'foo(?!\p{Cc})',
+            'foo(?=\x0d)',
             'foo$',
             'foo(?!.)',
             'foo(?!\s)',
