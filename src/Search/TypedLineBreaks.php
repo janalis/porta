@@ -26,7 +26,12 @@ namespace Porta\Search;
  *   not (Ubuntu 24.04's PHP links 10.42): a CRLF file's break there is then
  *   not found, rather than the regex refused. One lookbehind refused keeps
  *   every one as typed. A pattern with no typed break in a lookbehind is
- *   the same on every PCRE.
+ *   the same on every PCRE. The 255 are characters, as a UTF-8 file is
+ *   matched: byte for byte (fit(), a Latin-1 line) a multibyte literal
+ *   counts more, and a lookbehind past 255 bytes is refused there — but
+ *   such a literal is UTF-8 bytes, which in a Latin-1 file match only
+ *   mojibake. Checking both forms cost UTF-8 files their CRLF match for
+ *   it, and for any `\x{263A}` the byte form refuses anyway.
  *
  * A regex's own `\n` is its own.
  */
@@ -43,8 +48,7 @@ final class TypedLineBreaks
             $behindAsTyped .= $behind ? $piece : $spelled;
         }
 
-        // Byte for byte too, as fit() matches a Latin-1 line: there an `é` is two of the 255.
-        return SearchPattern::compiles($made) && SearchPattern::compiles(SearchPattern::fit($made, subject: "\xff")) ? $made : $behindAsTyped;
+        return SearchPattern::compiles($made) ? $made : $behindAsTyped;
     }
 
     /** $piece as it is searched for under $layout: a typed break in it made the file's. */

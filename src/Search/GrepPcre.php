@@ -32,9 +32,10 @@ namespace Porta\Search;
  * 2.5× on a lookahead scanning a long line). An atomic group or a
  * possessive quantifier that takes the CR still sees it — as does a group
  * defined outside the lookahead and called in it (`(?&name)`, `(?1)`), or a
- * backreference, in any spelling, to a CR captured (`\1`, `\k<n>`) — or `\15`,
- * octal for a CR only where there are fewer groups: either
- * may match nothing, which a wrap would refuse at the line's end.
+ * backreference, in any spelling, to a CR captured (`\1`, `\k<n>`): either
+ * may match nothing, which a wrap would refuse at the line's end. And `\15`,
+ * octal for a CR where the pattern has fewer than 15 groups: groups are
+ * not counted here, so it is read as a backreference, as typed.
  */
 final class GrepPcre
 {

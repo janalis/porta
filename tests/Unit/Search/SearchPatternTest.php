@@ -89,8 +89,9 @@ final class SearchPatternTest extends TestCase
         $this->assertSame($twoLengths ? 1 : 0, \preg_match($files("(?<=a\n)b"), "a\r\nb"));
         $this->assertSame("/(?<=a{254}\n)".'(?:\r?\n)b/u', $files("(?<=a{254}\n)\nb"), 'refused, the lookbehind is as typed and only it');
         $this->assertSame("/(?<!x(?:a{254}\n))b/u", $files("(?<!x(?:a{254}\n))b"));
-        $latin = '(?<!'.\str_repeat('é', times: 130)."\n)b";
-        $this->assertSame('/'.$latin.'/u', $files($latin), 'byte for byte, as a Latin-1 line is matched, 130 é are 260 of the 255');
+        $latin = '(?<='.\str_repeat('é', times: 130)."\n)b";
+        $this->assertSame($twoLengths ? 1 : 0, \preg_match($files($latin), \str_repeat('é', times: 130)."\r\nb"), 'the 255 are characters, as a UTF-8 file is matched');
+        $this->assertSame($twoLengths ? 1 : 0, \preg_match($files("(?<=a\n)b\x{263A}"), "a\r\nb☺"), 'what only /u reads keeps the break the file\'s');
         $this->assertSame("/(?<=a\n)b(?<=a{254}\n)/u", $files("(?<=a\n)b(?<=a{254}\n)"), 'one refused keeps every one as typed');
         $this->assertSame('/(?<=a)(?:\r?\n)b/u', $files("(?<=a)\nb"));
         $this->assertSame('/(?<n>a{254}(?:\r?\n))b/u', $files("(?<n>a{254}\n)b"), 'a named group is no lookbehind');
