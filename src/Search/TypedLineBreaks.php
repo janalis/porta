@@ -31,10 +31,15 @@ namespace Porta\Search;
  *   copied into branches — holding a capture (the copy would renumber the
  *   groups; even under `(?n)`, not followed), an option set at its top for
  *   the rest (`(?i)`, carried into the next branch), or more than four
- *   breaks (sixteen branches) — is read as anywhere; and either is kept
- *   only where the pattern still compiles under /u, and byte for byte
- *   (fit(), a Latin-1 line) wherever as typed it does. Each lookbehind is decided in turn, the first form
- *   that passes kept: else as typed, a CRLF file's break there not found.
+ *   breaks outside a quote (sixteen branches; a quote past what they leave
+ *   is branched all one way or the other) — is read as anywhere; and
+ *   either is kept only where the pattern still compiles under /u, and
+ *   byte for byte (fit(), a Latin-1 line) wherever as typed it does. Each
+ *   lookbehind is decided in turn, the first form that passes kept: else as
+ *   typed, a CRLF file's break there not found. One holding a backtracking
+ *   verb (`(*COMMIT)`, `(*PRUNE)`, `(*SKIP)`, `(*THEN)`) is as typed: a
+ *   second way to match lets the match backtrack into the verb, which
+ *   aborts it.
  *
  * A regex's own `\n` is its own.
  */
@@ -43,6 +48,9 @@ final class TypedLineBreaks
     /** The pattern searching files: $pattern with each typed break read where it stands. */
     public static function made(string $pattern): string
     {
+        if (!\str_contains($pattern, "\n")) {
+            return $pattern; // no break typed, none to read: the common query, built often
+        }
         $outside = ['']; // the pattern between its lookbehinds, spelled
         $forms = []; // each lookbehind's forms better than as typed, the best first
         $chosen = []; // each lookbehind as typed, until a better form is kept
@@ -118,10 +126,13 @@ final class TypedLineBreaks
         $opener = '(' === $pieces[0][0] ? 4 : 1; // `(` `?` `<` `=`, or `(*plb:`
         $head = \implode('', \array_column(\array_slice($pieces, offset: 0, length: $opener), column_key: 0));
         $body = \array_slice($pieces, $opener);
+        $typed = $head.\implode('', \array_column($body, column_key: 0));
         $branched = self::branched($body);
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
+        $verb = 1 === \preg_match('/\(\*(?:COMMIT|PRUNE|SKIP|THEN)\b/', $typed);
+        $better = $verb ? [] : [...(null === $branched ? [] : [$head.$branched]), $anywhere];
 
-        return [[...(null === $branched ? [] : [$head.$branched]), $anywhere], $head.\implode('', \array_column($body, column_key: 0))];
+        return [\array_values(\array_diff($better, [$typed])), $typed];
     }
 
     /**
@@ -216,17 +227,21 @@ final class TypedLineBreaks
 
     /**
      * Whether the piece at $at in $body, $depth groups deep, opens what a
-     * copy would change: a capture — `(` but not `(?`, save `(?<name>`,
-     * `(?'name'`, `(?P<name>` — or, at the top, an option set for the rest,
-     * `(?i)`, which the next branch would start under. (A verb is read whole.)
+     * copy would change: a capture — `(` but not `(?` nor a condition's
+     * `(?(`, save `(?<name>` (any name: /u takes `(?<é>`), `(?'name'`,
+     * `(?P<name>` — or, at the top, an option set for the rest, `(?i)`,
+     * which the next branch would start under (not a callout, `(?C)`). (A verb
+     * is read whole.)
      *
      * @param list<array{string, int}> $body
      */
     private static function uncopied(array $body, int $at, int $depth): bool
     {
         $next = ($body[$at + 1][0] ?? '').($body[$at + 2][0] ?? '').($body[$at + 3][0] ?? '');
+        // `(?(1)`: a `(` two back opens a condition — or is a capture, uncopied already.
+        $condition = '(' === ($body[$at - 2][0] ?? '');
 
-        return (0 === $depth && 1 === \preg_match('/^\(\?[\^a-zA-Z-]*\)/', $body[$at][0])) || ('(' === $body[$at][0] && 1 !== \preg_match('/^\?(?!<[a-zA-Z_]|\'|P<)/', $next));
+        return (0 === $depth && 1 === \preg_match('/^\(\?(?!C)[\^a-zA-Z-]*\)/', $body[$at][0])) || ('(' === $body[$at][0] && !$condition && 1 !== \preg_match('/^\?(?!<[^=!*]|\'|P<)/', $next));
     }
 
     /** $piece as it is searched for under $layout: a typed break in it made the file's. */

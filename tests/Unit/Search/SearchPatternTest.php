@@ -180,6 +180,17 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression(SearchPattern::fit($files($many), "caf\xe9\nabc"), "caf\xe9\nabc", 'byte for byte, as a Latin-1 file is matched, it compiles');
         $this->assertDoesNotMatchRegularExpression($files($many), \str_repeat('é', times: 130)."\r\nb");
         $this->assertMatchesRegularExpression($files("(?<=a\n)b\x{263A}"), "a\r\nb☺");
+        $this->assertSame("/(?<=a(*COMMIT)x\n)y|c/u", $files("(?<=a(*COMMIT)x\n)y|c"), 'a backtracking verb: as typed, a second way would abort the match');
+        $this->assertMatchesRegularExpression($files("(?<=a(*COMMIT)x\n)y|c"), 'aqqqc');
+        foreach (['(*PRUNE)', '(*SKIP)', '(*THEN)', '(*PRUNE:n)'] as $verb) {
+            $this->assertSame("/(?<=a{$verb}\n)b/u", $files("(?<=a{$verb}\n)b"));
+        }
+        $this->assertSame("/(?<=a(*MARK:n)\n|a(*MARK:n){$crlf})b/u", $files("(?<=a(*MARK:n)\n)b"), 'a mark backtracks into nothing');
+        $this->assertSame($twoLengths ? "/(?J)(?<=(?<é>a){$anywhere})b(c)/u" : "/(?J)(?<=(?<é>a)\n)b(c)/u", $files("(?J)(?<=(?<é>a)\n)b(c)"), 'a name /u takes is a capture too');
+        $this->assertSame("/(x)?(?<=(?(1)a|b)\n|(?(1)a|b){$crlf})c/u", $files("(x)?(?<=(?(1)a|b)\n)c"), "a condition's `(?(` captures nothing");
+        $this->assertSame("/(?<=(?C1)a\n|(?C1)a{$crlf})c/u", $files("(?<=(?C1)a\n)c"), 'a callout sets no option');
+        $this->assertSame("/(?<=(?C)a\n|(?C)a{$crlf})c/u", $files("(?<=(?C)a\n)c"));
+        $this->assertSame($twoLengths ? "/(?<=a{2}?(b){$anywhere})c/u" : "/(?<=a{2}?(b)\n)c/u", $files("(?<=a{2}?(b)\n)c"), 'after a lazy `?` it is a capture');
     }
 
     /**
