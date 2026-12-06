@@ -41,7 +41,9 @@ namespace Porta\Search;
  *   to match lets the match backtrack into the verb, which aborts it at
  *   that start. `(*THEN)` moves on to the next branch, so one holding it
  *   is branched — but not read as anywhere, where it fails the lookbehind
- *   before its other length is tried (probed, 10.49).
+ *   before its other length is tried (probed, 10.49): even in a group of
+ *   its own branches, where it would not, such a lookbehind not branched
+ *   is as typed.
  *
  * A regex's own `\n` is its own.
  */
@@ -133,10 +135,10 @@ final class TypedLineBreaks
         $typed = $head.\implode('', \array_column($body, column_key: 0));
         $branched = self::branched($body);
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
-        $verbs = \implode(' ', \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP|THEN)/', \array_column($body, column_key: 0)));
-        $better = \str_contains($verbs, 'COMMIT') || \str_contains($verbs, 'PRUNE') || \str_contains($verbs, 'SKIP')
+        $text = \array_column($body, column_key: 0);
+        $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) // by its verb, not a mark's name
             ? []
-            : [...(null === $branched ? [] : [$head.$branched]), ...(\str_contains($verbs, 'THEN') ? [] : [$anywhere])];
+            : [...(null === $branched ? [] : [$head.$branched]), ...([] !== \preg_grep('/^\(\*THEN/', $text) ? [] : [$anywhere])];
 
         return [\array_values(\array_diff($better, [$typed])), $typed];
     }

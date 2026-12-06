@@ -187,7 +187,12 @@ final class SearchPatternTest extends TestCase
         }
         $this->assertSame("/(?<=a(*MARK:n)\n|a(*MARK:n){$crlf})b/u", $files("(?<=a(*MARK:n)\n)b"), 'a mark backtracks into nothing');
         $this->assertSame("/(?<=a(*THEN)\n|a(*THEN){$crlf})b/u", $files("(?<=a(*THEN)\n)b"), '(*THEN) moves on to the next branch: the CRLF one');
+        // A guard only where the anywhere form compiles (10.43+; mutation-checked on 10.49).
         $this->assertSame("/(?<=(a)(*THEN)\n)b/u", $files("(?<=(a)(*THEN)\n)b"), 'read as anywhere it would fail the lookbehind before its other length: as typed');
+        $this->assertSame("/(?<=a(*THEN:SKIP)\n|a(*THEN:SKIP){$crlf})b/u", $files("(?<=a(*THEN:SKIP)\n)b"), 'a mark named SKIP is no (*SKIP)');
+        $this->assertSame($twoLengths ? "/(?<=(a)(*MARK:THEN){$anywhere})b/u" : "/(?<=(a)(*MARK:THEN)\n)b/u", $files("(?<=(a)(*MARK:THEN)\n)b"), 'nor one named THEN a (*THEN)');
+        $this->assertSame($twoLengths ? "/(?<=(a)(*MARK:(*THEN){$anywhere})b/u" : "/(?<=(a)(*MARK:(*THEN)\n)b/u", $files("(?<=(a)(*MARK:(*THEN)\n)b"));
+        $this->assertSame("/(?<=(a)(*THEN:n)\n)b/u", $files("(?<=(a)(*THEN:n)\n)b"), 'a named (*THEN) is one');
         $this->assertMatchesRegularExpression($files("(?<=(a)(*THEN)\n)b"), "aa\nb");
         $this->assertDoesNotMatchRegularExpression($files("(?<!(a)(*THEN)\n)b"), "aa\nb");
         $this->assertSame("/(?<=\\Q(*SKIP)\\E\n|\\Q(*SKIP)\\E{$crlf})b/u", $files("(?<=\\Q(*SKIP)\\E\n)b"), 'quoted, a verb is text');
