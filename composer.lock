@@ -3450,16 +3450,16 @@
         },
         {
             "name": "janalis/custos",
-            "version": "v0.2.5",
+            "version": "v0.2.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/janalis/custos.git",
-                "reference": "5577978ab2974501a0c466302985d10dcafe211f"
+                "reference": "64b95e2f86c654057ababb3740cc74ed3b00b377"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/janalis/custos/zipball/5577978ab2974501a0c466302985d10dcafe211f",
-                "reference": "5577978ab2974501a0c466302985d10dcafe211f",
+                "url": "https://api.github.com/repos/janalis/custos/zipball/64b95e2f86c654057ababb3740cc74ed3b00b377",
+                "reference": "64b95e2f86c654057ababb3740cc74ed3b00b377",
                 "shasum": ""
             },
             "require": {
@@ -3488,7 +3488,7 @@
                 "issues": "https://github.com/janalis/custos/issues",
                 "source": "https://github.com/janalis/custos"
             },
-            "time": "2026-11-22T23:25:22+00:00"
+            "time": "2026-11-24T14:39:24+00:00"
         },
         {
             "name": "janalis/tuink",
