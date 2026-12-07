@@ -134,20 +134,21 @@ final class TypedLineBreaks
             }
         }
 
-        return self::possessable(self::joined($outside, $chosen));
+        return self::possessable(self::joined($outside, $chosen), $pattern);
     }
 
     /**
-     * $made, which a break wrapped and possessively repeated — `(?:\r?\n)?+`
-     * — leaves to PCRE2's auto-possessification, under `(*NO_AUTO_POSSESS)`:
-     * it makes an `x?` before such a group possessive, so `x?(?:y)?+xa`
-     * misses `xa` (PCRE2 10.49; PCRE2Project/pcre2#1100, open) — a `?+` or a
-     * `{0,2}+`; a `*+` or `{0,}+` was read right (probed). As typed, `\n?+`
-     * holds no group and is read right.
+     * $made, where it rewrote $pattern and holds a possessive `?+` or `}+`,
+     * under `(*NO_AUTO_POSSESS)`: PCRE2's auto-possessification makes an `x?`
+     * before a group repeated so possessive, so `x?(?:y)?+xa` misses `xa`
+     * (PCRE2 10.49; PCRE2Project/pcre2#1100, open). A break wrapped is such a
+     * group however it is spelled — `(?:\r?\n)`, a class's `(?:[\nz]|\r)`, a
+     * quote's `\E(?:\r?\n)\Q\E`, a count `{ 0,1 }` — so any one counts: the
+     * verb only turns an optimisation off. A `*+` was read right (probed).
      */
-    private static function possessable(string $made): string
+    private static function possessable(string $made, string $pattern): string
     {
-        return 1 === \preg_match('/\(\?:\\\\r\??\\\\n\)(?:\?|\{[\d,]*\})\+/', $made) && !\str_contains($made, '(*NO_AUTO_POSSESS)')
+        return $made !== $pattern && 1 === \preg_match('/[?}]\+/', $made) && !\str_contains($made, '(*NO_AUTO_POSSESS)')
             ? $made[0].'(*NO_AUTO_POSSESS)'.\substr($made, offset: 1)
             : $made;
     }
@@ -199,7 +200,7 @@ final class TypedLineBreaks
      * holds a `(*THEN)` no branches hold, one in a nested lookbehind, or
      * reads past its end; no branched one where it reads past its end and
      * may vary, where it holds a `(*THEN)` and a break in branches, a loose
-     * `(*THEN)` and may vary, or an atomic group or a possessive that would
+     * `(*THEN)` and may vary, a `(*THEN)` in a nested lookbehind, or an atomic group or a possessive that would
      * take another way ({@see CopyHazards::atomic()}) — nor its break in a nested lookbehind copied, see branched()); then
      * it as typed.
      *
@@ -293,7 +294,7 @@ final class TypedLineBreaks
     /**
      * Whether $text, a lookbehind's body, holds what reads past where it
      * ends: a lookahead, one of $readers (`\b`, `\B`, `$`, `\z`, `\Z`; `^`
-     * under `(?m)`; `.` and `\N` under `(*CRLF)`) — or a call, which may
+     * under `(?m)`; `.` and `\N` under `(*CRLF)`; Perl's `[[:<:]]`, `[[:>:]]`) — or a call, which may
      * hold one. A lookbehind of more than one length ends the subject where
      * it ends (probed, PCRE2 10.49): there `(?=b)` and `\b` never hold, `(?!b)`,
      * `\B` and `$` always do. A lookahead that stays inside it would be read

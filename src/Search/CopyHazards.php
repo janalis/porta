@@ -27,7 +27,7 @@ final class CopyHazards
      * typed it kept the first and failed (`(?>` break `|` break `x)y`, probed
      * 10.49). In a lookahead a break is spelled alike in every copy: its own
      * do not count, only those of a lookbehind nested in it, copied. A choice
-     * in an atomic assertion is never taken again from outside it: none
+     * in an atomic group or an atomic assertion is never taken again from outside it: none
      * leaves it (a non-atomic one, `(?*`, `(*napla:`, is backtracked into). $breaks says, per piece, whether it holds a typed break.
      *
      * @param list<string> $text

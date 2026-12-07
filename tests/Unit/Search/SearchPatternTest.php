@@ -250,19 +250,19 @@ final class SearchPatternTest extends TestCase
         foreach ([
             "(?<=a(?=(?>\n|x))\n)b" => "/(?<=a(?=(?>{$anywhere}|x))\n|a(?=(?>{$anywhere}|x)){$crlf})b/u", // in a lookahead, alike in every copy
             "(?<=a(?=\n?+)\n)b" => "/(*NO_AUTO_POSSESS)(?<=a(?={$anywhere}?+)\n|a(?={$anywhere}?+){$crlf})b/u",
-            "(?<=x{2}+\n)y" => "/(?<=x{2}+\n|x{2}+{$crlf})y/u", // what it repeats holds no break
+            "(?<=x{2}+\n)y" => "/(*NO_AUTO_POSSESS)(?<=x{2}+\n|x{2}+{$crlf})y/u", // what it repeats holds no break
             "(?<=(?>a\n{2})y)z" => "/(?<=(?>a\n{2})y|(?>a{$crlf}{2})y)z/u", // `{2}` is no choice
             "(?<=(?>(?|a)\n)y)z" => "/(?<=(?>(?|a)\n)y|(?>(?|a){$crlf})y)z/u", // nor the `|` of `(?|`
             "(?<=(?>(?(R)\n|x)y)z)q" => "/(?<=(?>(?(R)\n|x)y)z|(?>(?(R){$crlf}|x)y)z)q/u", // nor a condition's `|`
             "(?<=(?>a\n{100})y)z" => "/(?<=(?>a\n{100})y|(?>a{$crlf}{100})y)z/u",
             "(?<=(?>a\n{2,2})y)z" => "/(?<=(?>a\n{2,2})y|(?>a{$crlf}{2,2})y)z/u",
-            "(?<=\n1?+)b" => "/(?<=\n1?+|{$crlf}1?+)b/u", // a `1?+` repeats the `1` only
-            "(?<=\n,?+)b" => "/(?<=\n,?+|{$crlf},?+)b/u",
-            "(?<=\nx?+)b" => "/(?<=\nx?+|{$crlf}x?+)b/u",
+            "(?<=\n1?+)b" => "/(*NO_AUTO_POSSESS)(?<=\n1?+|{$crlf}1?+)b/u", // a `1?+` repeats the `1` only
+            "(?<=\n,?+)b" => "/(*NO_AUTO_POSSESS)(?<=\n,?+|{$crlf},?+)b/u",
+            "(?<=\nx?+)b" => "/(*NO_AUTO_POSSESS)(?<=\nx?+|{$crlf}x?+)b/u",
             "(?<=a\n{100}(?=b))b" => "/(?<=a\n{100}(?=b)|a{$crlf}{100}(?=b))b/u", // a `{100}` is fixed: it does not vary as typed
             "(?<=(?>a\n{1000,1000})(?=b))b" => "/(?<=(?>a\n{1000,1000})(?=b)|(?>a{$crlf}{1000,1000})(?=b))b/u",
             "(?<=(?>a\n{02,2})y)z" => "/(?<=(?>a\n{02,2})y|(?>a{$crlf}{02,2})y)z/u",
-            "(?<=\n{2}1?+)b" => "/(?<=\n{2}1?+|{$crlf}{2}1?+)b/u", // the `}` of `{2}` is not this one's
+            "(?<=\n{2}1?+)b" => "/(*NO_AUTO_POSSESS)(?<=\n{2}1?+|{$crlf}{2}1?+)b/u", // the `}` of `{2}` is not this one's
             "(?<=(?>(?=a|b)a\n)y)z" => "/(?<=(?>(?=a|b)a\n)y|(?>(?=a|b)a{$crlf})y)z/u", // an assertion is atomic: its choices stay in it
             "(?<=(?>\n(?=x?))y)z" => "/(?<=(?>\n(?=x?))y|(?>{$crlf}(?=x?))y)z/u",
             "(?<=(?>(?<=a|bc)\n)y)z" => "/(?<=(?>(?<=a|bc)\n)y|(?>(?<=a|bc){$crlf})y)z/u",
@@ -346,7 +346,16 @@ final class SearchPatternTest extends TestCase
         }
         $this->assertMatchesRegularExpression($files("(?<=\n?\n(?:(?<=(*THEN)\n?)(*THEN)|xx))a"), "a\na", 'a (*THEN) in a nested lookbehind: of two lengths, as anywhere, it would fail it');
         // PCRE2's auto-possessification makes `x{1,2}` possessive before `(?:\r?\n)?+` (PCRE2Project/pcre2#1100).
-        foreach (["x{1,2}\n?+x{1,2}a" => 'xxa', "(?<=x{1,2}\n?+x{1,2})a" => 'axxa', "x?\n{0,1}+xa" => 'xa', "x?\n*+xa" => 'xa'] as $possessive => $line) {
+        foreach ([
+            "x{1,2}\n?+x{1,2}a" => 'xxa',
+            "(?<=x{1,2}\n?+x{1,2})a" => 'axxa',
+            "x?\n{0,1}+xa" => 'xa',
+            "x?\n*+xa" => 'xa',
+            "x?[\nz]?+xa" => 'xa',
+            "x?\\Q\n\\E?+xa" => 'xa',
+            "x?\n{ 0,1 }+xa" => 'xa',
+            "(?x)x?\\\n ?+xa" => 'xa',
+        ] as $possessive => $line) { // a break wrapped, however spelled
             $this->assertMatchesRegularExpression($files($possessive), $line, $possessive);
         }
         $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("x\n?y"), 'a break repeated, not possessively');
@@ -418,9 +427,10 @@ final class SearchPatternTest extends TestCase
         }
         $this->assertDoesNotMatchRegularExpression($files("(?<=(?(?=a)a\n)(?=(?:b\n|a)))z"), "\ncb\nbzzz");
         $this->assertSame("/(?<=a\n|yz(?:c)(?=b)|a{$crlf}|yz(?:c)(?=b))b/u", $files("(?<=a\n|yz(?:c)(?=b))b"), "the lookbehind's own branches");
-        foreach (["(?=(?<=(a)\n)b)", "(?<=(a)\n\\G)b", "(?<=(a)\n[$])b", "(?<=(a)\n\\\\b)b", "(?<=(a)\n\\g{1})b", "(?<=(a)\n\\Q$\\E)b", "(?<=(a)\nx?+)b", "(?<=(a)\nx?-)b"] as $inside) { // in a lookahead, or reading nothing past it
+        foreach (["(?=(?<=(a)\n)b)", "(?<=(a)\n\\G)b", "(?<=(a)\n[$])b", "(?<=(a)\n\\\\b)b", "(?<=(a)\n\\g{1})b", "(?<=(a)\n\\Q$\\E)b", "(?<=(a)\nx?-)b"] as $inside) { // in a lookahead, or reading nothing past it
             $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $inside).'/u' : '/'.$inside.'/u', $files($inside), $inside);
         }
+        $this->assertSame($twoLengths ? "/(*NO_AUTO_POSSESS)(?<=(a){$anywhere}x?+)b/u" : "/(?<=(a)\nx?+)b/u", $files("(?<=(a)\nx?+)b"), 'rewritten, a possessive runs under (*NO_AUTO_POSSESS)');
         $this->assertSame($twoLengths ? "/(?<=(a)\n(?=b))b(?<=(b){$anywhere})c/u" : "/(?<=(a)\n(?=b))b(?<=(b)\n)c/u", $files("(?<=(a)\n(?=b))b(?<=(b)\n)c"), 'each lookbehind its own');
     }
 
