@@ -264,7 +264,7 @@ final class SearchPatternTest extends TestCase
             "(?<=(?>a\n{02,2})y)z" => "/(?<=(?>a\n{02,2})y|(?>a{$crlf}{02,2})y)z/u",
             "(?<=\n{2}1?+)b" => "/(*NO_AUTO_POSSESS)(?<=\n{2}1?+|{$crlf}{2}1?+)b/u", // the `}` of `{2}` is not this one's
             "(?<=(?>(?=a|b)a\n)y)z" => "/(?<=(?>(?=a|b)a\n)y|(?>(?=a|b)a{$crlf})y)z/u", // an assertion is atomic: its choices stay in it
-            "(?<=(?>\n(?=x?))y)z" => "/(?<=(?>\n(?=x?))y|(?>{$crlf}(?=x?))y)z/u",
+            "(?<=(?>\n(?=x?))y)z" => "/(*NO_AUTO_POSSESS)(?<=(?>\n(?=x?))y|(?>{$crlf}(?=x?))y)z/u",
             "(?<=(?>(?<=a|bc)\n)y)z" => "/(?<=(?>(?<=a|bc)\n)y|(?>(?<=a|bc){$crlf})y)z/u",
             "(?<=(?>(?>a|b)\n)y)z" => "/(?<=(?>(?>a|b)\n)y|(?>(?>a|b){$crlf})y)z/u", // nor in an atomic group
             "(?<=a(?=\n(*ACCEPT))\n)b" => "/(?<=a(?={$anywhere}(*ACCEPT))\n|a(?={$anywhere}(*ACCEPT)){$crlf})b/u", // in a lookahead it ends the lookahead only
@@ -355,6 +355,12 @@ final class SearchPatternTest extends TestCase
             "x?\\Q\n\\E?+xa" => 'xa',
             "x?\n{ 0,1 }+xa" => 'xa',
             "(?x)x?\\\n ?+xa" => 'xa',
+            "x?(?>\n?)xa" => 'xa',
+            "x?(?>\n{ 0 ,1})xa" => 'xa',
+            "x?(*atomic:\n?)xa" => 'xa',
+            "x{1,2}(?>\n?)x{1,2}a" => 'xxa',
+            "x?\n?(?#c)+xa" => 'xa',
+            "x?\n?+xa|\\Q(*NO_AUTO_POSSESS)\\E" => 'xa',
         ] as $possessive => $line) { // a break wrapped, however spelled
             $this->assertMatchesRegularExpression($files($possessive), $line, $possessive);
         }
