@@ -1237,11 +1237,11 @@ final class ProjectSearchTest extends TestCase
         $project = new TempProject(['src/A.php' => "<?php\n// xa\n"]);
         $tools = new TempProject([], 'porta-possessgrep-');
         $log = $tools->path('argv.log');
-        $grep = static function (int $possess, int $pcre = 1) use ($tools, $log): void {
-            // -P as $pcre says (1, taken: no match), the verb as $possess; a search says what it was asked.
+        $grep = static function (int $possess, int $pcre = 1, int $slow = 0) use ($tools, $log): void {
+            // -P as $pcre says (1, taken: no match), the verb as $possess, $slow seconds on; a search says what it was asked.
             $tools->write(
                 'grep',
-                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; [ \"\$2\" = '(*NO_AUTO_POSSESS)x' ] && exit {$possess}; exit {$pcre}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
+                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; [ \"\$2\" = '(*NO_AUTO_POSSESS)x' ] && sleep {$slow} && exit {$possess}; exit {$pcre}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
             );
             \chmod($tools->path('grep'), permissions: 0o755);
             \file_put_contents($log, data: '');
@@ -1268,8 +1268,8 @@ final class ProjectSearchTest extends TestCase
         $unanswered = new ProjectSearch($project->dir);
         $this->awaitSearch($unanswered, query: '[0-9]', options: $regex);
         $this->awaitSearch($unanswered, query: 'x?(?:y)?+xa', options: $regex);
-        $this->await(static fn (): bool => 2 === \count($asked()), what: '-P asked again, not waited on');
-        $this->assertSame(['probe (*UCP)x', 'probe (*UCP)x'], \array_map($tail, $asked()), '-P unanswered: nor is the verb asked for, held up for');
+        $this->await(static fn (): bool => 3 === \count($asked()), what: '-P asked again, and the verb, in the background');
+        $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x'], \array_map($tail, $asked()), '-P unanswered: the verb is asked for, for later');
 
         $grep(1);
         $taken = new ProjectSearch($project->dir);
@@ -1281,11 +1281,12 @@ final class ProjectSearchTest extends TestCase
             '-P taken before: the verb is asked for still',
         );
 
-        $grep(1, pcre: 2);
+        $grep(1, pcre: 2, slow: 2);
         $refused = new ProjectSearch($project->dir);
         $this->awaitSearch($refused, query: '[0-9]', options: $regex);
-        $this->awaitSearch($refused, query: 'x?(?:y)?+xa', options: $regex);
-        $this->assertSame(['probe (*UCP)x', '-E -- [0-9] .'], \array_map($tail, $asked()), 'no -P: the verb is never asked for');
+        $this->awaitSearch($refused, query: 'x?(?:y)?+xa', options: $regex, timeout: 1.0); // not 2 s on the verb's answer
+        $this->await(static fn (): bool => 3 === \count($asked()), what: 'the verb, asked in the background');
+        $this->assertEqualsCanonicalizing(['probe (*UCP)x', '-E -- [0-9] .', 'probe (*NO_AUTO_POSSESS)x'], \array_map($tail, $asked()), 'no -P: the verb is asked, never waited on');
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?y+xa', options: $regex);

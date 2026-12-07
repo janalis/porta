@@ -33,6 +33,9 @@ final class GrepAnswers
     /** @var array<string, bool> the flags whose question ever went unanswered: never waited on again */
     private array $unreliable = [];
 
+    /** @var array<string, string> per flag, the one it counts only after: grep's answer to that may make it moot */
+    private array $after = [];
+
     /** @var array<int, array{list<string>, \Closure(): void}> by engine, the flags its search waits on, and the search */
     private array $waiting = [];
 
@@ -53,7 +56,7 @@ final class GrepAnswers
      * Whether grep may yet say it takes $flag: it said so, or has not said —
      * nor ever left the question unanswered, which no search waits on again.
      */
-    public function mayTake(string $flag): bool
+    private function mayTake(string $flag): bool
     {
         return $this->takes[$flag] ?? !($this->unreliable[$flag] ?? false);
     }
@@ -78,12 +81,17 @@ final class GrepAnswers
 
     /**
      * Ask whether grep takes $flag, by running the command $probe builds —
-     * built only when it is asked; null is no one to ask yet.
+     * built only when it is asked; null is no one to ask yet. A flag that
+     * counts only $after another holds no search up once grep cannot take
+     * that one: refused, or left unanswered.
      *
      * @param \Closure(): (list<string>|null) $probe
      */
-    public function ask(string $flag, \Closure $probe): void
+    public function ask(string $flag, \Closure $probe, string $after = ''): void
     {
+        if ('' !== $after) {
+            $this->after[$flag] = $after;
+        }
         if (\array_key_exists($flag, $this->takes) || ($this->asking[$flag] ?? false) || ($this->missed[$flag] ?? false)) {
             return;
         }
@@ -120,12 +128,18 @@ final class GrepAnswers
         $this->runAnswered();
     }
 
+    /** Whether a search waits on $flag: still asked, never left unanswered, nor moot. */
+    private function holdsUp(string $flag): bool
+    {
+        return ($this->asking[$flag] ?? false) && !($this->unreliable[$flag] ?? false) && $this->mayTake($this->after[$flag] ?? $flag);
+    }
+
     private function runAnswered(): void
     {
         // Read live, not a copy: a search run here may start or drop another.
         foreach (\array_keys($this->waiting) as $id) {
             $waiting = $this->waiting[$id] ?? null;
-            if (null === $waiting || \array_any($waiting[0], fn (string $flag): bool => ($this->asking[$flag] ?? false) && !($this->unreliable[$flag] ?? false))) {
+            if (null === $waiting || \array_any($waiting[0], $this->holdsUp(...))) {
                 continue;
             }
             unset($this->waiting[$id]);

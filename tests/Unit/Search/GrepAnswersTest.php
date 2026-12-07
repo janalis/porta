@@ -43,6 +43,42 @@ final class GrepAnswersTest extends TestCase
         $this->assertTrue($answers->takes('--null'));
     }
 
+    /**
+     * A question asked after another holds no search up once grep cannot take
+     * that one: the `(*NO_AUTO_POSSESS)` question, once -P went unanswered or
+     * was refused — the search ran when -P landed, not 3 s later.
+     */
+    public function testAQuestionAfterAnotherIsNotWaitedOnOnceThatOneCannotCount(): void
+    {
+        foreach ([3, 2] as $pcre) {
+            $answers = new GrepAnswers(\sys_get_temp_dir());
+            $answers->ask('-P', static fn (): array => ['/bin/sh', '-c', 'sleep 0.3; exit '.$pcre]);
+            $answers->ask('possess', static fn (): array => ['/bin/sh', '-c', 'sleep 3; exit 1'], after: '-P');
+            $ran = false;
+            $answers->whenAnswered($this, ['-P', 'possess'], static function () use (&$ran): void {
+                $ran = true;
+            });
+
+            $this->await(static function () use (&$ran): bool {
+                return $ran;
+            }, what: 'the search, once -P cannot count');
+            $this->assertFalse($answers->answered('possess'), "-P exit {$pcre}: ran before the question after it landed");
+            $this->drained($answers);
+        }
+
+        $answers = new GrepAnswers(\sys_get_temp_dir());
+        $answers->ask('-P', self::answering(1));
+        $answers->ask('possess', static fn (): array => ['/bin/sh', '-c', 'sleep 0.5; exit 1'], after: '-P');
+        $ran = false;
+        $answers->whenAnswered($this, ['-P', 'possess'], static function () use (&$ran): void {
+            $ran = true;
+        });
+        $this->await(static function () use (&$ran): bool {
+            return $ran;
+        }, what: 'the search, once both landed');
+        $this->assertTrue($answers->takes('possess'), '-P taken: the question after it is waited on');
+    }
+
     /** It waits only on what it needs: a -P question out holds no search that asks nothing of it. */
     public function testASearchWaitsOnlyOnTheFlagsItNeeds(): void
     {

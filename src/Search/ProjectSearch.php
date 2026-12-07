@@ -210,8 +210,8 @@ final class ProjectSearch
      * the loop. The two greps' answers are kept apart.
      *
      * $regex is the query when it is one — and wants `(*NO_AUTO_POSSESS)`,
-     * grep is asked whether it takes it ({@see GrepPcre::POSSESS_ASKED}),
-     * unless it refused -P, or left that question unanswered.
+     * grep is asked whether it takes it ({@see GrepPcre::POSSESS_ASKED}):
+     * not waited on where it refused -P, or left that question unanswered.
      *
      * @param list<string>|null $serverAsk the server's --null question, built: null when the search runs here
      */
@@ -222,8 +222,8 @@ final class ProjectSearch
         if (null !== $regex) {
             $this->answers->ask('-P'.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::ASKED, '/dev/null']));
             $questions[] = '-P'.$where;
-            if ($this->answers->mayTake('-P'.$where) && GrepPcre::wantsNoAutoPossess($regex)) { // no -P: the answer would never count
-                $this->answers->ask(self::POSSESS.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::POSSESS_ASKED, '/dev/null']));
+            if (GrepPcre::wantsNoAutoPossess($regex)) { // waited on only while -P may count: asked after it
+                $this->answers->ask(self::POSSESS.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::POSSESS_ASKED, '/dev/null']), after: '-P'.$where);
                 $questions[] = self::POSSESS.$where;
             }
         }
