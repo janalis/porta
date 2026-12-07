@@ -87,7 +87,7 @@ final class TypedLineBreaks
     private const int ASSERTION = 16;
 
     /** What reads the character after it, past a lookbehind's end — and `^` too where `(?m)` may be on. */
-    private const array READS_PAST = ['\b', '\B', '$', '\z', '\Z'];
+    private const array READS_PAST = ['\b', '\B', '$', '\z', '\Z', '[[:<:]]', '[[:>:]]']; // the last two, Perl's `\b(?=\w)` and `\b(?<=\w)`
 
     /** The pattern searching files: $pattern with each typed break read where it stands. */
     public static function made(string $pattern): string
@@ -134,7 +134,22 @@ final class TypedLineBreaks
             }
         }
 
-        return self::joined($outside, $chosen);
+        return self::possessable(self::joined($outside, $chosen));
+    }
+
+    /**
+     * $made, which a break wrapped and possessively repeated — `(?:\r?\n)?+`
+     * — leaves to PCRE2's auto-possessification, under `(*NO_AUTO_POSSESS)`:
+     * it makes an `x?` before such a group possessive, so `x?(?:y)?+xa`
+     * misses `xa` (PCRE2 10.49; PCRE2Project/pcre2#1100, open) — a `?+` or a
+     * `{0,2}+`; a `*+` or `{0,}+` was read right (probed). As typed, `\n?+`
+     * holds no group and is read right.
+     */
+    private static function possessable(string $made): string
+    {
+        return 1 === \preg_match('/\(\?:\\\\r\??\\\\n\)(?:\?|\{[\d,]*\})\+/', $made) && !\str_contains($made, '(*NO_AUTO_POSSESS)')
+            ? $made[0].'(*NO_AUTO_POSSESS)'.\substr($made, offset: 1)
+            : $made;
     }
 
     /**
@@ -213,8 +228,10 @@ final class TypedLineBreaks
             || ($loose && $varies)
             || CopyHazards::atomic($text, \array_map(self::holdsBreak(...), \array_column($body, column_key: 0), \array_column($body, column_key: 1)));
         $readsInNested = CopyHazards::inNestedBehind($text, static fn (string $piece, string $next): bool => self::readsPast($piece, $next, $readers));
-        $branched = $refused ? null : self::branched($body, !CopyHazards::reacts($text) && !$readsInNested);
+        // A (*THEN) in a nested lookbehind: once copied into branches, the copies' `|` would hold it; of two lengths, as
+        // anywhere, it fails it before its other is tried.
         $thenInNested = CopyHazards::inNestedBehind($text, static fn (string $piece): bool => \str_starts_with($piece, '(*THEN'));
+        $branched = $refused || $thenInNested ? null : self::branched($body, !CopyHazards::reacts($text) && !$readsInNested);
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
         $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) || CopyHazards::accepts($text) // by its verb, not a mark's name
             ? []
@@ -329,7 +346,7 @@ final class TypedLineBreaks
             }
             $next = \implode('', \array_slice($text, $at + 1, length: 3));
             $open = match (true) {
-                self::typedBreak($piece, $layout), \str_starts_with($piece, '\Q') && \str_contains($piece, "\n") => self::marked($open, self::HOLDS_BREAK),
+                self::holdsBreak($piece, $layout) => self::marked($open, self::HOLDS_BREAK),
                 '|' === $piece && '(?' !== ($text[$at - 2] ?? '').($text[$at - 1] ?? '') => self::marked($open, self::BRANCHES),
                 PcreReading::opens($piece) => [...$open, PcreReading::opensAssertion($piece, $next) || 0 !== ($group & self::ASSERTION) ? self::ASSERTION : 0], // in one, of no length too
                 ')' === $piece => self::marked(\array_slice($open, offset: 0, length: -1), 0 !== ($group & self::ASSERTION) ? 0 : $group & self::HOLDS_BREAK),

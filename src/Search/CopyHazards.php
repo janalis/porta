@@ -131,7 +131,7 @@ final class CopyHazards
 
     /**
      * $frames with the innermost closed, what it holds told its enclosing
-     * one — a break, and a choice unless it is an atomic assertion;
+     * one — a break, and a choice unless it is atomic — a group or an assertion;
      * whether it holds a break; whether it is an atomic group holding a
      * break and a choice.
      *
@@ -143,7 +143,7 @@ final class CopyHazards
     {
         $frame = $frames[\count($frames) - 1] ?? 0;
         $enclosing = \array_slice($frames, offset: 0, length: -1);
-        $told = 0 === ($frame & self::ASSERTION) ? self::BREAK | self::CHOICE : self::BREAK; // an atomic assertion: its choices stay in it
+        $told = 0 === ($frame & (self::ASSERTION | self::ATOMIC)) ? self::BREAK | self::CHOICE : self::BREAK; // atomic: its choices stay in it
         $enclosing[\count($enclosing) - 1] = ($enclosing[\count($enclosing) - 1] ?? 0) | ($frame & $told);
         $all = self::ATOMIC | self::BREAK | self::CHOICE;
 
