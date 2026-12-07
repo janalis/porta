@@ -47,10 +47,10 @@ final class ProjectSearch
         return \str_starts_with($relPath, self::HISTORY.'/');
     }
 
-    /** Asks a grep whether it takes --null: 1, no `x` in nothing; 2, a usage error. */
     /** The question whether a grep takes `(*NO_AUTO_POSSESS)`, per where it runs. */
     private const string POSSESS = 'possess';
 
+    /** Asks a grep whether it takes --null: 1, no `x` in nothing; 2, a usage error. */
     private const array ASK_NULL = ['--null', '-q', 'x', '/dev/null'];
 
     /** The largest file the PHP walk reads: 1 MiB. */
@@ -196,7 +196,7 @@ final class ProjectSearch
             // using what only PCRE reads (`\d+` found "ddd" in GNU's ERE) —
             // on a server, said to have read only the copy here, which beats a
             // wrong answer that looks whole.
-            $options->regex && (('' === $where && !$this->answers->answered('-P')) || (!$this->answers->takes('-P'.$where) && EreReading::differs($query)))
+            $options->regex && (('' === $where && !$this->answers->answered('-P')) || (!$this->pcre($query, $where) && EreReading::differs($query)))
                 ? $this->builtIn($this->searchWithPhp($pattern, $paths, $mask), $onDone)
                 : $this->grep($grep, $query, $pattern, $onDone, $options, $paths, $mask, $where);
         });
@@ -226,6 +226,17 @@ final class ProjectSearch
         }
         // Parked till the answers it needs land; a cancel drops it.
         $this->answers->whenAnswered($this, $questions, $search);
+    }
+
+    /**
+     * Whether the grep at $where reads $regex as PCRE: it takes -P, and — for
+     * a regex that wants `(*NO_AUTO_POSSESS)` — has said whether it takes
+     * that; unanswered, it would be handed a regex PCRE2Project/pcre2#1100
+     * reads wrong.
+     */
+    private function pcre(string $regex, string $where): bool
+    {
+        return $this->answers->takes('-P'.$where) && (!GrepPcre::wantsNoAutoPossess($regex) || $this->answers->answered(self::POSSESS.$where));
     }
 
     /**
@@ -322,7 +333,7 @@ final class ProjectSearch
         // other goes to the built-in engine before this.
         $argv = fn (string $at): array => [
             ...($this->answers->takes('--null'.$at) ? ['--null'] : []),
-            ...$args($options->regex && $this->answers->takes('-P'.$at) ? '-P' : '-E', $at),
+            ...$args($options->regex && $this->pcre($query, $at) ? '-P' : '-E', $at),
         ];
         $command = '' === $where ? null : $this->remote?->remoteCommand(['grep', ...$argv('@server')]);
         // Run here: a local project, or a remote one's copy, which holds only

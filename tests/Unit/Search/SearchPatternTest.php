@@ -356,6 +356,7 @@ final class SearchPatternTest extends TestCase
             'an option verb is hoisted before the edge',
         );
         $this->assertMatchesRegularExpression(SearchPattern::build('(*CASELESS_RESTRICT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b', 'a newer one too (10.43+)');
+        $this->assertMatchesRegularExpression(SearchPattern::build('(*UTF8)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b', 'one whose name holds a digit');
         // A control verb stays in its branch (only what fails to compile unhoisted is hoisted): before the edge, `(*COMMIT)` gave up at `xfoo`, `(*ACCEPT)` took inside a word.
         $this->assertMatchesRegularExpression(SearchPattern::build('(*COMMIT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'xfoo foo', 'a control verb stays');
         $this->assertSame(6, \preg_match_all(SearchPattern::build('(*ACCEPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b'), 'accepted only at an edge');

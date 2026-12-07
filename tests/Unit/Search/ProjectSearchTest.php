@@ -1264,6 +1264,10 @@ final class ProjectSearchTest extends TestCase
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);
         $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)x?(?:y)?+xa .'], \array_map($tail, $asked()), 'refused: handed the regex as typed');
 
+        $grep(3);
+        $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);
+        $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x'], \array_map($tail, $asked()), 'unanswered: not grep -P, which would read it wrong — the built-in engine');
+
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?y+xa', options: $regex);
         $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)x?y+xa .'], \array_map($tail, $asked()), 'a regex that wants none asks nothing more');

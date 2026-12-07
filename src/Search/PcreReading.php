@@ -239,7 +239,7 @@ final class PcreReading
     public static function leadingOptions(string $pattern): string
     {
         $m = [];
-        \preg_match('/^(?:\(\*(?!(?:ACCEPT|F|FAIL|COMMIT|PRUNE|SKIP|THEN)\))[A-Z_]+(?:=\d+)?\))*/', $pattern, $m);
+        \preg_match('/^(?:\(\*(?!(?:ACCEPT|F|FAIL|COMMIT|PRUNE|SKIP|THEN)\))[A-Z_][A-Z\d_]*(?:=\d+)?\))*/', $pattern, $m);
 
         return $m[0] ?? '';
     }
