@@ -240,11 +240,27 @@ final class SearchPatternTest extends TestCase
             "(?<=(?P<n>a)\n(?P>n))b",
             "(?<=(a)\n\\g<1>)b",
             "(?<=(a)\n\\g'1')b",
+            "(?m)(?<=(a)\n^)b",
+            "(?<=(?:x\n|yz)(?=b))b",
+            "(?<=(?:x\\Q\n\\E|yz)$)b",
+            "(?<=(?|x\n)\\b)b",
+            "(?<=(?:(?:x\n)|yz)(?=b))b",
         ] as $ahead) { // what reads past a lookbehind of two lengths sees its end as the subject's
             $this->assertSame('/'.$ahead.'/u', $files($ahead), $ahead);
         }
         $this->assertMatchesRegularExpression($files("(?<=(a)\n(?=b))b"), "a\nb");
         $this->assertMatchesRegularExpression($files("(?<=(a)\n\\b)b"), "a\nb");
+        $this->assertMatchesRegularExpression($files("(?m)(?<=(a)\n^)b"), "a\nb");
+        $this->assertMatchesRegularExpression($files("(?<=(?:x\n|yz)(?=b))b"), "x\nb");
+        $crlf = '(?:\r\n)';
+        foreach (['(?=b)', '$', '(?:a|b)'] as $after) { // where a break in branches has one length, as typed, or nothing reads past it
+            foreach (["(?<=a\n{$after})b" => "(?<=a\n{$after}|a{$crlf}{$after})b", "(?<=(?:a\n){2}{$after})b" => "(?<=(?:a\n){2}{$after}|(?:a{$crlf}){2}{$after})b"] as $query => $branched) {
+                $this->assertSame('/'.$branched.'/u', $files($query), $query);
+            }
+        }
+        $this->assertSame("/(?<=(?:x\n|yz)c|(?:x{$crlf}|yz)c)b/u", $files("(?<=(?:x\n|yz)c)b"), 'nothing reads past it: branched');
+        $this->assertSame("/(?<=(?:x|yz)\n(?=b)|(?:x|yz){$crlf}(?=b))b/u", $files("(?<=(?:x|yz)\n(?=b))b"), 'branches with no break in them');
+        $this->assertSame("/(?<=a\n|yz(?:c)(?=b)|a{$crlf}|yz(?:c)(?=b))b/u", $files("(?<=a\n|yz(?:c)(?=b))b"), "the lookbehind's own branches");
         foreach (["(?=(?<=(a)\n)b)", "(?<=(a)\n\\G)b", "(?<=(a)\n[$])b", "(?<=(a)\n\\\\b)b", "(?<=(a)\n\\g{1})b", "(?<=(a)\n\\Q$\\E)b", "(?<=(a)\nx?+)b", "(?<=(a)\nx?-)b"] as $inside) { // in a lookahead, or reading nothing past it
             $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $inside).'/u' : '/'.$inside.'/u', $files($inside), $inside);
         }

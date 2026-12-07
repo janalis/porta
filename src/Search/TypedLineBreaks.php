@@ -44,13 +44,15 @@ namespace Porta\Search;
  *   group's or the lookbehind's own (`(?:x(*THEN)y|z)`; not a condition's
  *   `|`, nor the one of `(?|`): loose, it fails the lookbehind before its
  *   other length is tried (fuzzed, 10.49). Nor is one holding what reads
- *   past its end — a lookahead, `\b`, `$`… — read as anywhere: a lookbehind
- *   of more than one length ends the subject where it ends, so `(?=b)` and
- *   `\b` never hold there, `(?!b)` and `\B` always do (probed, 10.49). A
- *   verb in an assertion nested in it counts too: a `(*COMMIT)` in a
+ *   past its end — a lookahead, `\b`, `$`… — read as anywhere, nor
+ *   branched where a break sits in branches (`(?:x` break `|yz)`, whose
+ *   copy has two lengths): a lookbehind of more than one length ends the
+ *   subject where it ends, so `(?=b)` and `\b` never hold there, `(?!b)`
+ *   and `\B` always do (probed, 10.49). A verb in an assertion nested in it counts too: a `(*COMMIT)` in a
  *   lookahead aborts the whole match, and the CRLF branch, starting a
- *   character earlier, can reach it where as typed nothing does (`(?<=(?=a(*COMMIT)b)a.` break `)c|z` finds the `z` of
- *   `aqx` break `cz` as typed only — probed, 10.49).
+ *   character earlier, can reach it where as typed nothing does
+ *   (`(?<=(?=a(*COMMIT)b)a.` break `)c|z` finds the `z` of `aqx` break
+ *   `cz` as typed only — probed, 10.49).
  *
  * A regex's own `\n` is its own.
  */
@@ -64,6 +66,9 @@ final class TypedLineBreaks
 
     /** It holds a (*THEN) it does not hold back: one with no branches of its own around it. */
     private const int LOOSE_THEN = 4;
+
+    /** It holds a typed break, in a group of its own or not. */
+    private const int HOLDS_BREAK = 8;
 
     /** The pattern searching files: $pattern with each typed break read where it stands. */
     public static function made(string $pattern): string
@@ -137,8 +142,9 @@ final class TypedLineBreaks
      * A lookbehind's forms — its opener, then its pieces up to its `)` —
      * the best first, branched and read as anywhere, each unlike as typed
      * (none where it holds a backtracking verb; no anywhere one where it
-     * holds a `(*THEN)` no branches hold, or reads past its end); then it
-     * as typed.
+     * holds a `(*THEN)` no branches hold, or reads past its end, nor a
+     * branched one there where a break in branches would give a copy two
+     * lengths); then it as typed.
      *
      * @param list<array{string, int}> $pieces
      *
@@ -151,18 +157,20 @@ final class TypedLineBreaks
         $body = \array_slice($pieces, $opener);
         $text = \array_column($body, column_key: 0);
         $typed = $head.\implode('', $text);
-        $branched = self::branched($body);
+        $readsPast = self::readsPastItsEnd($text);
+        $branched = $readsPast && self::breakInBranches($body) ? null : self::branched($body);
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
         $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) // by its verb, not a mark's name
             ? []
-            : [...(null === $branched ? [] : [$head.$branched]), ...(self::readsPastItsEnd($text) || self::looseThen($text) ? [] : [$anywhere])];
+            : [...(null === $branched ? [] : [$head.$branched]), ...($readsPast || self::looseThen($text) ? [] : [$anywhere])];
 
         return [\array_values(\array_diff($better, [$typed])), $typed];
     }
 
     /**
      * Whether $text, a lookbehind's body, holds what reads past where it
-     * ends: a lookahead, `\b`, `\B`, `$`, `\z`, `\Z` — or a call, which may
+     * ends: a lookahead, `\b`, `\B`, `$`, `^` (under `(?m)` it reads the
+     * character after a break), `\z`, `\Z` — or a call, which may
      * hold one. A lookbehind of more than one length ends the subject where
      * it ends (probed, PCRE2 10.49): there `(?=b)` and `\b` never hold, `(?!b)`,
      * `\B` and `$` always do. A lookahead that stays inside it would be read
@@ -178,12 +186,41 @@ final class TypedLineBreaks
     /** Whether $piece, followed by $next, reads past where it stands, or calls what may. */
     private static function readsPast(string $piece, string $next): bool
     {
-        return (
-            \in_array($piece, ['\b', '\B', '$', '\z', '\Z'], strict: true)
-            || PcreReading::opensLookahead($piece, $next)
-            || ('(' === $piece && 1 === \preg_match('/^\?(?:[\d+&-]|P>)/', $next)) // `(?1)`, `(?+1)`, `(?-1)`, `(?&n)`, `(?P>n)`
-            || ('\g' === $piece && 1 === \preg_match('/^[<\']/', $next))
-        ); // `\g<n>`, `\g'n'`
+        $call = match ($piece) {
+            '(' => '/^\?(?:[\d+&-]|P>)/', // `(?1)`, `(?+1)`, `(?-1)`, `(?&n)`, `(?P>n)`
+            '\g' => '/^[<\']/', // `\g<n>`, `\g'n'`
+            default => null,
+        };
+
+        return \in_array($piece, ['\b', '\B', '$', '^', '\z', '\Z'], strict: true) || PcreReading::opensLookahead($piece, $next) || (null !== $call && 1 === \preg_match($call, $next));
+    }
+
+    /**
+     * Whether a typed break in $body sits in a group with branches, which
+     * branched gives a copy two lengths: `(?:x` break `|yz)` is
+     * `(?:x(?:\r\n)|yz)`, three or two — and the lookbehind of more than
+     * one length again. (The `|` of `(?|` is counted too.)
+     *
+     * @param list<array{string, int}> $body
+     */
+    private static function breakInBranches(array $body): bool
+    {
+        $open = [0]; // the body, then each group open in it: what it holds, in flags
+        foreach ($body as [$piece, $layout]) {
+            $group = $open[\count($open) - 1] ?? 0;
+            if (')' === $piece && (self::BRANCHES | self::HOLDS_BREAK) === $group) {
+                return true;
+            }
+            $open = match (true) {
+                self::typedBreak($piece, $layout), \str_starts_with($piece, '\Q') && \str_contains($piece, "\n") => self::marked($open, self::HOLDS_BREAK),
+                '|' === $piece => self::marked($open, self::BRANCHES),
+                PcreReading::opens($piece) => [...$open, 0],
+                ')' === $piece => self::marked(\array_slice($open, offset: 0, length: -1), $group & self::HOLDS_BREAK),
+                default => $open,
+            };
+        }
+
+        return false;
     }
 
     /**
