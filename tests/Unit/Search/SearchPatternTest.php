@@ -258,6 +258,12 @@ final class SearchPatternTest extends TestCase
             "(?<=\n,?+)b" => "/(?<=\n,?+|{$crlf},?+)b/u",
             "(?<=\nx?+)b" => "/(?<=\nx?+|{$crlf}x?+)b/u",
             "(?<=a\n{100}(?=b))b" => "/(?<=a\n{100}(?=b)|a{$crlf}{100}(?=b))b/u", // a `{100}` is fixed: it does not vary as typed
+            "(?<=(?>a\n{1000,1000})(?=b))b" => "/(?<=(?>a\n{1000,1000})(?=b)|(?>a{$crlf}{1000,1000})(?=b))b/u",
+            "(?<=(?>a\n{02,2})y)z" => "/(?<=(?>a\n{02,2})y|(?>a{$crlf}{02,2})y)z/u",
+            "(?<=\n{2}1?+)b" => "/(?<=\n{2}1?+|{$crlf}{2}1?+)b/u", // the `}` of `{2}` is not this one's
+            "(?<=(?>(?=a|b)a\n)y)z" => "/(?<=(?>(?=a|b)a\n)y|(?>(?=a|b)a{$crlf})y)z/u", // an assertion is atomic: its choices stay in it
+            "(?<=(?>\n(?=x?))y)z" => "/(?<=(?>\n(?=x?))y|(?>{$crlf}(?=x?))y)z/u",
+            "(?<=(?>(?<=a|bc)\n)y)z" => "/(?<=(?>(?<=a|bc)\n)y|(?>(?<=a|bc){$crlf})y)z/u",
             "(?<=a(?=\n(*ACCEPT))\n)b" => "/(?<=a(?={$anywhere}(*ACCEPT))\n|a(?={$anywhere}(*ACCEPT)){$crlf})b/u", // in a lookahead it ends the lookahead only
             "(?<=(?>a\n)(?=b))b" => "/(?<=(?>a\n)(?=b)|(?>a{$crlf})(?=b))b/u", // no choice in it
             "(?<=(?=(?<=c\n)x)(?=a?(?:b))x)z" => "/(?<=(?=(?<=c\n)x)(?=a?(?:b))x|(?=(?<=c{$crlf})x)(?=a?(?:b))x)z/u", // a group after a `?` is no condition
