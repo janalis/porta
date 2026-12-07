@@ -24,7 +24,9 @@ namespace Porta\Search;
  * expression or a comment is text; what reads as nothing between a type
  * and its count — a `(?#…)`, an empty `\Q\E`, a lone `\E`, `(?x)` layout —
  * is left out; a spaced count (`{ 1, 2 }`) is one only where this PHP reads
- * it so, as PCRE2 10.43 began to.
+ * it so, as PCRE2 10.43 began to. Layout past ASCII (U+2028) is read as a
+ * UTF-8 query reads it, also where a line that is not UTF-8 runs it byte by
+ * byte ({@see SearchPattern::fit()}): as grep, in C.UTF-8, reads the query.
  */
 final class ExactRepeats
 {

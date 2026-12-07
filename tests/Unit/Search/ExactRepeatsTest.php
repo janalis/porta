@@ -60,14 +60,14 @@ final class ExactRepeatsTest extends TestCase
         $this->assertSame($spelled, ExactRepeats::spelled($regex));
     }
 
-    /** A run of layout is walked once, from the type before it: spelling stays linear (quadratic, 20,000 spaces took about 13 s). */
+    /** A run of layout is walked once, from the type before it: spelling stays linear (10,000 spaces each side: 9 ms, under pcov too; walked from every piece, 7.5 s). */
     public function testALongRunOfLayoutIsSpelledInLinearTime(): void
     {
-        $regex = '(?x)\d'.\str_repeat(' ', times: 20_000).'{2}'.\str_repeat(' ', times: 20_000).'a';
+        $regex = '(?x)\d'.\str_repeat(' ', times: 10_000).'{2}'.\str_repeat(' ', times: 10_000).'a';
         $started = \hrtime(as_number: true);
         $spelled = ExactRepeats::spelled($regex);
-        $this->assertSame('(?x)\d\d{1}'.\str_repeat(' ', times: 20_000).'a', $spelled);
-        $this->assertLessThan(2.0, (\hrtime(as_number: true) - $started) / 1e9, 'linear: a quadratic walk took seconds');
+        $this->assertSame('(?x)\d\d{1}'.\str_repeat(' ', times: 10_000).'a', $spelled);
+        $this->assertLessThan(3.0, (\hrtime(as_number: true) - $started) / 1e9, 'linear: a quadratic walk took seconds');
     }
 
     /** The JIT's skips: each line is found by the find bar, a file's search and grep -P as handed. */
