@@ -16,6 +16,7 @@ final class CopyHazards
     private const int AHEAD = 2;
     private const int BREAK = 4;
     private const int CHOICE = 8;
+    private const int CONDITION = 16;
 
     /**
      * Whether $text holds an atomic group (`(?>`, `(*atomic:`, `(*asr:`)
@@ -41,12 +42,12 @@ final class CopyHazards
             $ahead = 0 !== ($frame & self::AHEAD);
             $possessive = '+' === $piece && \in_array($text[$at - 1] ?? '', ['?', '}'], strict: true);
             [$frames, $last, $found] = match (true) {
-                !$ahead && $last && $possessive => [$frames, $last, true],
+                $last && $possessive => [$frames, $last, true],
                 PcreReading::opens($piece) => [[...$frames, self::opened($piece, $next, $frame)], false, false],
                 ')' === $piece => self::closed($frames), // a body's `)` is always its own group's
                 default => [
                     self::read($frames, $text, $at, $breaks),
-                    ($breaks[$at] ?? false) || ($last && 1 === \preg_match('/^(?:[?{},+]|\d+)$/', $piece)), // a quantifier's own piece keeps what it repeats
+                    (!$ahead && ($breaks[$at] ?? false)) || ($last && self::quantifies($text, $at)), // a quantifier's own piece keeps what it repeats
                     false,
                 ],
             };
@@ -109,12 +110,17 @@ final class CopyHazards
         return $found;
     }
 
-    /** The flags of the group $piece opens, followed by $next, in the one of flags $enclosing. */
+    /**
+     * The flags of the group $piece opens, followed by $next, in the one of
+     * flags $enclosing: in a lookahead where the innermost assertion is one
+     * (a lookbehind in it is copied: it clears it), atomic, a condition.
+     */
     private static function opened(string $piece, string $next, int $enclosing): int
     {
-        $ahead = 0 !== ($enclosing & self::AHEAD) || PcreReading::opensLookahead($piece, $next);
+        $ahead = PcreReading::opensAssertion($piece, $next) ? PcreReading::opensLookahead($piece, $next) : 0 !== ($enclosing & self::AHEAD);
+        $condition = '(' === $piece && \str_starts_with($next, '?(');
 
-        return ($ahead ? self::AHEAD : 0) | (self::opensAtomic($piece, $next) ? self::ATOMIC : 0);
+        return ($ahead ? self::AHEAD : 0) | (self::opensAtomic($piece, $next) ? self::ATOMIC : 0) | ($condition ? self::CONDITION : 0);
     }
 
     /**
@@ -138,8 +144,9 @@ final class CopyHazards
 
     /**
      * $frames with the piece at $at in $text read into the innermost: a
-     * break ($breaks says) or a choice — in a lookahead, where a break is
-     * spelled alike in every copy, neither.
+     * choice, or a break ($breaks says) — not in a lookahead, where a break
+     * is spelled alike in every copy (one from a lookbehind nested in it is
+     * told it when that closes).
      *
      * @param list<int> $frames
      * @param list<string> $text
@@ -152,10 +159,38 @@ final class CopyHazards
         $top = \count($frames) - 1;
         $frame = $frames[$top] ?? 0;
         $next = \implode('', \array_slice($text, $at + 1, length: 3));
-        $held = ($breaks[$at] ?? false ? self::BREAK : 0) | (self::choice($text, $at, $next) ? self::CHOICE : 0);
-        $frames[$top] = 0 === ($frame & self::AHEAD) ? $frame | $held : $frame;
+        $break = 0 === ($frame & self::AHEAD) && ($breaks[$at] ?? false);
+        $frames[$top] = $frame | ($break ? self::BREAK : 0) | (self::choice($text, $at, $next, $frame) ? self::CHOICE : 0);
 
         return $frames;
+    }
+
+    /**
+     * Whether $text holds a `(*ACCEPT)` not in a lookahead, where it only
+     * ends the lookahead: a copy accepted before its break is of another
+     * length (`(?:x(*ACCEPT))` break finds `xaab` — probed, 10.49).
+     *
+     * @param list<string> $text
+     */
+    public static function accepts(array $text): bool
+    {
+        $frames = [0];
+        $found = false;
+        foreach ($text as $at => $piece) {
+            $next = \implode('', \array_slice($text, $at + 1, length: 3));
+            $frame = $frames[\count($frames) - 1] ?? 0;
+            $found = 0 === ($frame & self::AHEAD) && \str_starts_with($piece, '(*ACCEPT');
+            if ($found) {
+                break;
+            }
+            $frames = match (true) {
+                PcreReading::opens($piece) => [...$frames, self::opened($piece, $next, $frame)],
+                ')' === $piece => \array_slice($frames, offset: 0, length: -1),
+                default => $frames,
+            };
+        }
+
+        return $found;
     }
 
     /** Whether $piece, followed by $next, opens an atomic group: `(?>`, `(*atomic:`, `(*asr:`. */
@@ -165,21 +200,47 @@ final class CopyHazards
     }
 
     /**
-     * Whether the piece at $at in $text, followed by $next, is a choice: a
-     * `|` (not the one of `(?|`), a `?` quantifier, or a `{n,m}` that varies.
+     * Whether the piece at $at in $text, followed by $next, in a group of
+     * flags $frame, is a choice: a `|` (not the one of `(?|`, nor a
+     * condition's, whose one branch is ever taken), a `?` quantifier, or a
+     * `{n,m}` that varies.
      *
      * @param list<string> $text
      */
-    private static function choice(array $text, int $at, string $next): bool
+    private static function choice(array $text, int $at, string $next, int $frame): bool
     {
         $piece = $text[$at];
         $previous = $text[$at - 1] ?? '';
 
         return match ($piece) {
-            '|' => '?' !== $previous || '(' !== ($text[$at - 2] ?? ''),
+            '|' => 0 === ($frame & self::CONDITION) && ('?' !== $previous || '(' !== ($text[$at - 2] ?? '')),
             '?' => '(' !== $previous,
-            '{' => 1 !== \preg_match('/^\d{1,2}\}/', $next),
+            '{' => self::countVaries($next.\implode('', \array_slice($text, $at + 4))),
             default => false,
         };
+    }
+
+    /** Whether the count a `{` opens, followed by $after, varies: not `{2}`, nor `{2,2}`. */
+    public static function countVaries(string $after): bool
+    {
+        $m = [];
+
+        return 1 !== \preg_match('/^(\d+)(?:,(\d+))?\}/', $after, $m) || ($m[2] ?? $m[1]) !== $m[1];
+    }
+
+    /**
+     * Whether the piece at $at in $text is a quantifier's own: a `?`, a `+`
+     * after one, a `{`, or what follows a `{` up to its `}`.
+     *
+     * @param list<string> $text
+     */
+    private static function quantifies(array $text, int $at): bool
+    {
+        $from = $at;
+        while (1 === \preg_match('/^[\d,}]$/', $text[$from] ?? '')) {
+            --$from;
+        }
+
+        return $from === $at ? \in_array($text[$at], ['?', '+', '{'], strict: true) : '{' === ($text[$from] ?? '');
     }
 }

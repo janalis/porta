@@ -31,8 +31,9 @@ namespace Porta\Search;
  *   an LF line what as typed is refused (fuzzed, 10.49). One holding an
  *   atomic group with a break and a choice in it, or a possessive repeating
  *   a break, is not branched: a way failing in the CRLF copy, it takes
- *   another. Nor is one holding a `(*ACCEPT)`, in any form: a copy accepted
- *   before its break, of another length, finds what as typed is not. Nor is one with a break in a nested
+ *   another. One holding a `(*ACCEPT)` outside a lookahead is as typed: a
+ *   copy accepted before its break, of another length, finds what as typed
+ *   is not — the anywhere form too. Nor is one with a break in a nested
  *   lookbehind that holds what reads past its end (a copy of two lengths
  *   reads it otherwise), or sits where a `(*THEN)`, a negative or a
  *   condition would take another way where a copy fails there. Branches of fixed lengths that differ are PCRE's of old, with
@@ -178,12 +179,13 @@ final class TypedLineBreaks
     /**
      * A lookbehind's forms — its opener, then its pieces up to its `)` —
      * the best first, branched and read as anywhere, each unlike as typed
-     * (none where it holds a backtracking verb; no anywhere one where it
+     * (none where it holds a backtracking verb, or a `(*ACCEPT)` outside a
+     * lookahead; no anywhere one where it
      * holds a `(*THEN)` no branches hold, one in a nested lookbehind, or
      * reads past its end; no branched one where it reads past its end and
      * may vary, where it holds a `(*THEN)` and a break in branches, a loose
      * `(*THEN)` and may vary, or an atomic group or a possessive that would
-     * take another way ({@see atomic()}) — nor its break in a nested lookbehind copied, see branched()); then
+     * take another way ({@see CopyHazards::atomic()}) — nor its break in a nested lookbehind copied, see branched()); then
      * it as typed.
      *
      * @param list<array{string, int}> $pieces
@@ -214,7 +216,7 @@ final class TypedLineBreaks
         $branched = $refused ? null : self::branched($body, !CopyHazards::reacts($text) && !$readsInNested);
         $thenInNested = CopyHazards::inNestedBehind($text, static fn (string $piece): bool => \str_starts_with($piece, '(*THEN'));
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
-        $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP|ACCEPT)/', $text) // by its verb, not a mark's name
+        $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) || CopyHazards::accepts($text) // by its verb, not a mark's name
             ? []
             : [...(null === $branched ? [] : [$head.$branched]), ...($readsPast || $loose || $thenInNested ? [] : [$anywhere])];
 
@@ -237,7 +239,7 @@ final class TypedLineBreaks
     {
         $inAssertion = [false]; // the body, then each group open in it: whether it is in an assertion
         foreach ($text as $at => $piece) {
-            $next = \implode('', \array_slice($text, $at + 1, length: 3));
+            $next = \implode('', \array_slice($text, $at + 1, length: 8)); // a `{100,100}` whole
             $inside = $inAssertion[\count($inAssertion) - 1] ?? false;
             $own = 1 === \count($inAssertion) && '|' === $piece; // the lookbehind's own: each branch is of its own length
             if (!$inside && !$own && self::varies($piece, $text[$at - 1] ?? '', $next)) {
@@ -262,7 +264,7 @@ final class TypedLineBreaks
     private static function varies(string $piece, string $previous, string $next): bool
     {
         return (
-            ('{' === $piece && 1 !== \preg_match('/^\d{1,2}\}/', $next)) // not `{2}`, which repeats a fixed count
+            ('{' === $piece && CopyHazards::countVaries($next)) // not `{2}`, which repeats a fixed count
             || ('|' === $piece && '?' !== $previous) // not the one of `(?|`, which opens a group
             || ('?' === $piece && '(' !== $previous) // after a bare `(`, not `\(`, it opens a group
             || ('?' === $previous && PcreReading::opens($piece)) // a condition: `(?(`, `(?(*pla:`
@@ -403,7 +405,7 @@ final class TypedLineBreaks
      * refused. Null where it holds a capture, sets an option at its top,
      * has more than four breaks, or one in a nested lookbehind where not
      * $nestedCopied: its CRLF copy failing there, a `(*THEN)`, a negative or
-     * a condition around it would take another way ({@see reacts()}) — or,
+     * a condition around it would take another way ({@see CopyHazards::reacts()}) — or,
      * of two lengths, it would read `$` or `\b` past its end (fuzzed, 10.49).
      *
      * @param list<array{string, int}> $body
