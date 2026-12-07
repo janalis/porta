@@ -115,7 +115,7 @@ final class TypedLineBreaks
                 continue;
             }
             if ([] !== $behind) {
-                [$forms[], $chosen[]] = self::forms($behind, $readers);
+                [$forms[], $chosen[]] = self::forms($behind, $readers, \str_ends_with($pattern, 'u'));
                 $outside[] = '';
                 $behind = [];
             }
@@ -134,7 +134,7 @@ final class TypedLineBreaks
             }
         }
 
-        return AutoPossession::escaped(self::joined($outside, $chosen));
+        return self::joined($outside, $chosen);
     }
 
     /**
@@ -190,16 +190,17 @@ final class TypedLineBreaks
      *
      * @param list<array{string, int}> $pieces
      * @param list<string> $readers what reads past where it stands, in this pattern
+     * (Read as atoms under $utf: a UTF-8 character whole.)
      *
      * @return array{list<string>, string}
      */
-    private static function forms(array $pieces, array $readers): array
+    private static function forms(array $pieces, array $readers, bool $utf): array
     {
         $opener = '(' === $pieces[0][0] ? 4 : 1; // `(` `?` `<` `=`, or `(*plb:`
         $head = \implode('', \array_column(\array_slice($pieces, offset: 0, length: $opener), column_key: 0));
         $body = \array_slice($pieces, $opener);
         $text = \array_column($body, column_key: 0);
-        $atoms = PcreReading::atoms($body, utf: true); // a possessive's `+` after a comment, `\Q\E` or layout is one
+        $atoms = PcreReading::atoms($body, $utf); // a possessive's `+` after a comment, `\Q\E` or layout is one
         $typed = $head.\implode('', $text);
         $readsPast = self::readsPastItsEnd($text, $readers);
         $loose = self::looseThen($text);

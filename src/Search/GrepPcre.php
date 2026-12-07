@@ -15,6 +15,9 @@ namespace Porta\Search;
  * ({@see PcreReading}): a `\d` in a quote, a comment or a verb's name is
  * text, and `\c\` is one atom.
  *
+ * Behind `(*NO_AUTO_POSSESS)` too, as the find bar reads it ({@see
+ * SearchPattern::NO_AUTO_POSSESS}).
+ *
  * A CRLF line's CR is its ending, which the panel leaves out of the line it
  * matches: grep reads `$` as end-only, so `$`, `\z` and `\Z` are handed as
  * `(?=\r?\z)` — whatever newline verb the query names, zero-width (a
@@ -53,7 +56,7 @@ final class GrepPcre
 
     public static function of(string $regex): string
     {
-        $handed = '(*UCP)';
+        $handed = '(*UCP)'.SearchPattern::NO_AUTO_POSSESS;
         $at = 0;
         $groups = 0; // the captures opened so far, or more: a number past them is octal
         foreach (PcreReading::pieces($regex) as [$piece, $layout, , $ahead]) {

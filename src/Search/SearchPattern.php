@@ -10,6 +10,9 @@ namespace Porta\Search;
  */
 final class SearchPattern
 {
+    /** The verb a regex runs under, here and in grep: PCRE2Project/pcre2#1100. */
+    public const string NO_AUTO_POSSESS = '(*NO_AUTO_POSSESS)';
+
     public static function build(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
     {
         $body = MatchMode::Regex === $match ? self::delimited($query) : \preg_quote($query, delimiter: '/');
@@ -26,9 +29,15 @@ final class SearchPattern
             $body = MatchMode::Literal === $match ? self::EDGE.'(?:'.$body.')'.self::EDGE : self::wrapped($body, $unicode);
         }
 
-        $pattern = '/'.$body.'/'.(CaseMode::Sensitive === $case ? '' : 'i').$unicode;
+        // A regex is read as PCRE2 defines it: its auto-possessification makes
+        // an `x?` before a group repeated possessively, or in an atomic group,
+        // possessive too, so `x?(?:y)?+xa` misses `xa` (PCRE2 10.49;
+        // PCRE2Project/pcre2#1100, open). Turned off for every regex — no cost
+        // measured over the repo's 248,063 lines, ten queries, A/B — not for
+        // the shapes it trips on: every rule for those leaked one.
+        $verb = MatchMode::Regex === $match ? self::NO_AUTO_POSSESS : '';
 
-        return MatchMode::Regex === $match ? AutoPossession::escaped($pattern) : $pattern; // read as PCRE2 defines it
+        return '/'.$verb.$body.'/'.(CaseMode::Sensitive === $case ? '' : 'i').$unicode;
     }
 
     /** No word character on both sides: a whole word's edge. */

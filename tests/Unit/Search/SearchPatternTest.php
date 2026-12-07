@@ -16,9 +16,9 @@ final class SearchPatternTest extends TestCase
     public function testBuildsTheFourOptionCombinations(): void
     {
         $this->assertSame('/a\+b/iu', SearchPattern::build('a+b', MatchMode::Literal, WordMode::Anywhere, CaseMode::Insensitive), 'literal queries are quoted');
-        $this->assertSame('/a+b/u', SearchPattern::build('a+b', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'regex queries pass through');
+        $this->assertSame('/(*NO_AUTO_POSSESS)a+b/u', SearchPattern::build('a+b', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'regex queries pass through');
         $this->assertSame('/(?:(?<!\w)|(?!\w))(?:foo)(?:(?<!\w)|(?!\w))/iu', SearchPattern::build('foo', MatchMode::Literal, WordMode::WholeWord, CaseMode::Insensitive));
-        $this->assertSame('/(?:(?<!\w)|(?!\w))(?:fo+\E)(?:(?<!\w)|(?!\w))/u', SearchPattern::build('fo+', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive));
+        $this->assertSame('/(*NO_AUTO_POSSESS)(?:(?<!\w)|(?!\w))(?:fo+\E)(?:(?<!\w)|(?!\w))/u', SearchPattern::build('fo+', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive));
     }
 
     /** A regex is wrapped as a whole word only if it compiles alone, and an unclosed `\Q` does not quote the edge. */
@@ -59,7 +59,7 @@ final class SearchPatternTest extends TestCase
      */
     public function testATypedLineBreakIsTheFilesWhereverItIsTyped(): void
     {
-        $files = static fn (string $query, MatchMode $match = MatchMode::Regex, WordMode $word = WordMode::Anywhere): string => SearchPattern::forFiles($query, $match, $word, CaseMode::Sensitive);
+        $files = static fn (string $query, MatchMode $match = MatchMode::Regex, WordMode $word = WordMode::Anywhere): string => self::rewritten($query, $match, $word, CaseMode::Sensitive);
 
         $this->assertMatchesRegularExpression($files("a\nb"), "a\r\nb");
         $this->assertMatchesRegularExpression($files("a\nb"), "a\nb");
@@ -89,7 +89,7 @@ final class SearchPatternTest extends TestCase
     /** A typed break in a lookbehind: `\n` in one branch, `(?:\r\n)` in another. */
     public function testATypedLineBreakInALookbehindIsBranched(): void
     {
-        $files = static fn (string $query): string => SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        $files = static fn (string $query): string => self::rewritten($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
 
         // In a lookbehind each break is `\n` in one branch and `(?:\r\n)` in another: branches of
         // fixed lengths, which every PCRE takes (10.42 refuses `(?:\r?\n)` there), past 255
@@ -135,7 +135,7 @@ final class SearchPatternTest extends TestCase
     /** A lookbehind not branched is read as anywhere, else as typed, where the pattern compiles. */
     public function testALookbehindKeepsItsBestFormThatCompiles(): void
     {
-        $files = static fn (string $query): string => SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        $files = static fn (string $query): string => self::rewritten($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
         $crlf = '(?:\r\n)';
         $twoLengths = SearchPattern::compiles('/(?<=a(?:\r?\n))b/u');
         $anywhere = '(?:\r?\n)';
@@ -221,7 +221,7 @@ final class SearchPatternTest extends TestCase
      */
     public function testAnAtomicGroupThatWouldTakeAnotherWayKeepsALookbehindUnbranched(): void
     {
-        $files = static fn (string $query): string => SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        $files = static fn (string $query): string => self::rewritten($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
         $crlf = '(?:\r\n)';
         $anywhere = '(?:\r?\n)';
 
@@ -249,19 +249,19 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(?<=(?>a)\n|(?>a){$crlf})b/u", $files("(?<=(?>a)\n)b"), 'a break outside an atomic group');
         foreach ([
             "(?<=a(?=(?>\n|x))\n)b" => "/(?<=a(?=(?>{$anywhere}|x))\n|a(?=(?>{$anywhere}|x)){$crlf})b/u", // in a lookahead, alike in every copy
-            "(?<=a(?=\n?+)\n)b" => "/(*NO_AUTO_POSSESS)(?<=a(?={$anywhere}?+)\n|a(?={$anywhere}?+){$crlf})b/u",
+            "(?<=a(?=\n?+)\n)b" => "/(?<=a(?={$anywhere}?+)\n|a(?={$anywhere}?+){$crlf})b/u",
             "(?<=x{2}+\n)y" => "/(?<=x{2}+\n|x{2}+{$crlf})y/u", // what it repeats holds no break
-            "(?<=(?>a\n{2})y)z" => "/(*NO_AUTO_POSSESS)(?<=(?>a\n{2})y|(?>a{$crlf}{2})y)z/u", // `{2}` is no choice
+            "(?<=(?>a\n{2})y)z" => "/(?<=(?>a\n{2})y|(?>a{$crlf}{2})y)z/u", // `{2}` is no choice
             "(?<=(?>(?|a)\n)y)z" => "/(?<=(?>(?|a)\n)y|(?>(?|a){$crlf})y)z/u", // nor the `|` of `(?|`
             "(?<=(?>(?(R)\n|x)y)z)q" => "/(?<=(?>(?(R)\n|x)y)z|(?>(?(R){$crlf}|x)y)z)q/u", // nor a condition's `|`
-            "(?<=(?>a\n{100})y)z" => "/(*NO_AUTO_POSSESS)(?<=(?>a\n{100})y|(?>a{$crlf}{100})y)z/u",
-            "(?<=(?>a\n{2,2})y)z" => "/(*NO_AUTO_POSSESS)(?<=(?>a\n{2,2})y|(?>a{$crlf}{2,2})y)z/u",
+            "(?<=(?>a\n{100})y)z" => "/(?<=(?>a\n{100})y|(?>a{$crlf}{100})y)z/u",
+            "(?<=(?>a\n{2,2})y)z" => "/(?<=(?>a\n{2,2})y|(?>a{$crlf}{2,2})y)z/u",
             "(?<=\n1?+)b" => "/(?<=\n1?+|{$crlf}1?+)b/u", // a `1?+` repeats the `1` only
             "(?<=\n,?+)b" => "/(?<=\n,?+|{$crlf},?+)b/u",
             "(?<=\nx?+)b" => "/(?<=\nx?+|{$crlf}x?+)b/u",
             "(?<=a\n{100}(?=b))b" => "/(?<=a\n{100}(?=b)|a{$crlf}{100}(?=b))b/u", // a `{100}` is fixed: it does not vary as typed
-            "(?<=(?>a\n{1000,1000})(?=b))b" => "/(*NO_AUTO_POSSESS)(?<=(?>a\n{1000,1000})(?=b)|(?>a{$crlf}{1000,1000})(?=b))b/u",
-            "(?<=(?>a\n{02,2})y)z" => "/(*NO_AUTO_POSSESS)(?<=(?>a\n{02,2})y|(?>a{$crlf}{02,2})y)z/u",
+            "(?<=(?>a\n{1000,1000})(?=b))b" => "/(?<=(?>a\n{1000,1000})(?=b)|(?>a{$crlf}{1000,1000})(?=b))b/u",
+            "(?<=(?>a\n{02,2})y)z" => "/(?<=(?>a\n{02,2})y|(?>a{$crlf}{02,2})y)z/u",
             "(?<=\n{2}1?+)b" => "/(?<=\n{2}1?+|{$crlf}{2}1?+)b/u", // the `}` of `{2}` is not this one's
             "(?<=(?>(?=a|b)a\n)y)z" => "/(?<=(?>(?=a|b)a\n)y|(?>(?=a|b)a{$crlf})y)z/u", // an assertion is atomic: its choices stay in it
             "(?<=(?>\n(?=x?))y)z" => "/(?<=(?>\n(?=x?))y|(?>{$crlf}(?=x?))y)z/u",
@@ -285,78 +285,60 @@ final class SearchPatternTest extends TestCase
      */
     public function testAPossessiveHoweverSpelledKeepsALookbehindUnbranched(): void
     {
-        foreach (["(?<=a\n?(?#c)+\n)b", "(?<=a\n(?#c)?+\n)b", "(?<=a\n?\\Q\\E+\n)b", "(?<=a\n{ 0,1 }+\n)b", "(?x)(?<=a\\\n ?+\\\n)b", "(?x)(?<=a\\\n?\u{2028}+\\\n)b"] as $possessive) {
-            $files = SearchPattern::forFiles($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        foreach ([
+            "(?<=a\n?(?#c)+\n)b",
+            "(?<=a\n(?#c)?+\n)b",
+            "(?<=a\n?\\Q\\E+\n)b",
+            "(?<=a\n{ 0,1 }+\n)b",
+            "(?<=a\n{\t0,1}+\n)b",
+            "(?x)(?<=a\\\n?\x85+\\\n)b",
+            "(?x)(?<=a\\\n?\u{85}+\\\n)b",
+            "(?x)(?<=a\\\n?\u{200E}+\\\n)b",
+            "(?x)(?<=a\\\n?\u{200F}+\\\n)b",
+            "(?x)(?<=a\\\n?\u{2029}+\\\n)b",
+            "(?<=a\n?\\E+\n)b",
+            "(?x)(?<=a\\\n?#c\n+\\\n)b",
+            "(?x)(?<=a\\\n\x85?+\\\n)b",
+            "(?x)(?<=a\\\n ?+\\\n)b",
+            "(?x)(?<=a\\\n?\u{2028}+\\\n)b",
+        ] as $possessive) {
+            $files = self::rewritten($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
             $typed = SearchPattern::build($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
             $this->assertSame(\preg_match($typed, "a\nb"), \preg_match($files, "a\nb"), $possessive);
         }
     }
 
-    public function testARewrittenPatternEscapesAutoPossessification(): void
+    /**
+     * A regex runs under `(*NO_AUTO_POSSESS)`, as typed and rewritten: PCRE2's
+     * auto-possessification makes an `x?` possessive before a group repeated
+     * possessively or in an atomic group (PCRE2Project/pcre2#1100), and the
+     * rewrite wraps a break in such a group.
+     */
+    public function testARegexRunsUnderNoAutoPossess(): void
     {
-        $files = static fn (string $query): string => SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
-
-        // PCRE2's auto-possessification makes `x{1,2}` possessive before `(?:\r?\n)?+` (PCRE2Project/pcre2#1100).
         foreach ([
             "x{1,2}\n?+x{1,2}a" => 'xxa',
             "(?<=x{1,2}\n?+x{1,2})a" => 'axxa',
             "x?\n{0,1}+xa" => 'xa',
-            "x?\n*+xa" => 'xa',
             "x?[\nz]?+xa" => 'xa',
-            "x?\\Q\n\\E?+xa" => 'xa',
-            "x?\n{ 0,1 }+xa" => 'xa',
-            "(?x)x?\\\n ?+xa" => 'xa',
             "x?(?>\n?)xa" => 'xa',
-            "x?(?>\n{ 0 ,1})xa" => 'xa',
-            "x?(?>\n*)xa" => 'xa',
-            "x?(*asr:\n?)xa" => 'xa',
-            "(?x)x?\\\n?#c\n+xa" => 'xa',
-            "(?x)x?\\\n?\u{2028}+xa" => 'xa',
-            "(?x)x?\\\n\u{85}?+xa" => 'xa',
-            "x?\n\\E?+xa" => 'xa',
-            "(?x)x?\\\n?\u{200E}+xa" => 'xa',
-            "(?x)x?\\\n\u{200F}?\u{2029}+xa" => 'xa',
-            "x?(?>\n{,1})xa" => 'xa',
-            "x?(?>\n?(?#c))xa" => 'xa',
-            "x?(*atomic:\n?)xa" => 'xa',
-            "x{1,2}(?>\n?)x{1,2}a" => 'xxa',
-            "x?\n?(?#c)+xa" => 'xa',
-            "x?\n?+xa|\\Q(*NO_AUTO_POSSESS)\\E" => 'xa',
-        ] as $possessive => $line) { // a break wrapped, however spelled
-            $this->assertMatchesRegularExpression($files($possessive), $line, $possessive);
-        }
-        $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("x\n?y"), 'a break repeated, not possessively');
-        foreach ([
-            "x?(?:y|\n)?+xa" => 'xa',
-            "x?(?:\n)?+xa" => 'xa',
-            "x?(\n)?+xa" => 'xa',
-            "x?(?>(?:\n)?)xa" => 'xa',
-            "x?(?:\\r)?+xa|\n" => 'xa',
+            "x?(?:\n*)?+xa" => 'xa',
             'x?(?:y)?+xa' => 'xa',
             'x?(?>(?:y)?)xa' => 'xa',
-            'x?(?>(?:y)*)xa' => 'xa',
-            'x?(?>(?:(?:y)?))xa' => 'xa',
-            "(?x)x?(?:y)\x85?+xa" => 'xa',
-        ] as $own => $line) { // the last one Latin-1: NEL a byte, layout // a group the query typed: the find bar reads it so too
-            $bar = SearchPattern::build($own, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
-            $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', $bar, $own);
-            $this->assertMatchesRegularExpression($bar, $line, $own);
-            $this->assertMatchesRegularExpression($files($own), $line, $own);
+            'x?(?>|y)xa' => 'xa',
+            'x?(?>y?|y)xa' => 'xa',
+        ] as $query => $line) {
+            $bar = SearchPattern::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+            $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', $bar, $query);
+            $this->assertMatchesRegularExpression($bar, $line, $query);
+            $this->assertMatchesRegularExpression(SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), $line, $query);
         }
-        $this->assertSame('/x?(?:y)*+xa/u', SearchPattern::build('x?(?:y)*+xa', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'a *+ trips nothing');
-        $this->assertSame('/x\(\?\:y\)\?\+xa/u', SearchPattern::build('x(?:y)?+xa', MatchMode::Literal, WordMode::Anywhere, CaseMode::Sensitive), 'a literal holds no group');
-        $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("x?(*atomic_script_run:\n?)xa"), "a script run's long name");
-        $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("x?(?>\n)xa"), 'a break held atomic, not repeated');
-        $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("(?<=a\n)b?+c"), 'a possessive on an atom, not a group');
-        $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("(?<=a\n)\\r?+c"), 'a possessive CR outside a group');
         $this->assertSame(
-            SearchPattern::build("(*MARK:\n)x?(?:\\r)?+xa", MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive),
-            $files("(*MARK:\n)x?(?:\\r)?+xa"),
-            'a break left as typed: read as the find bar reads it',
+            '/(*NO_AUTO_POSSESS)(?:(?<!\w)|(?!\w))(?:a\E)(?:(?<!\w)|(?!\w))/u',
+            SearchPattern::build('a', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive),
+            'first, before a whole word\'s edges',
         );
-        $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("x?(*asr:\n?)xa"), "a script run's atomic group trips nothing");
-        $this->assertSame(1, \substr_count($files("(*NO_AUTO_POSSESS)x?\n?+xa"), 'NO_AUTO_POSSESS'), 'asked for already');
-        $this->assertSame(1, \substr_count($files("(*UTF)(*NO_AUTO_POSSESS)x?\n?+xa"), 'NO_AUTO_POSSESS'), 'among the leading verbs');
+        $this->assertSame('/x\(\?\:y\)\?\+xa/u', SearchPattern::build('x(?:y)?+xa', MatchMode::Literal, WordMode::Anywhere, CaseMode::Sensitive), 'a literal holds no group');
     }
 
     /**
@@ -365,7 +347,7 @@ final class SearchPatternTest extends TestCase
      */
     public function testWhatReadsPastALookbehindsEndKeepsItAsTyped(): void
     {
-        $files = static fn (string $query): string => SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        $files = static fn (string $query): string => self::rewritten($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
         $twoLengths = SearchPattern::compiles('/(?<=a(?:\r?\n))b/u');
         $anywhere = '(?:\r?\n)';
 
@@ -578,7 +560,7 @@ final class SearchPatternTest extends TestCase
     #[DataProvider('typedBreaks')]
     public function testATypedLineBreakIsReadWhereItStands(string $query, string $line, bool $matches): void
     {
-        $pattern = SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        $pattern = self::rewritten($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
 
         $this->assertTrue(SearchPattern::compiles($pattern), $pattern);
         $this->assertSame($matches, 1 === \preg_match($pattern, $line), $pattern);
@@ -603,7 +585,7 @@ final class SearchPatternTest extends TestCase
     /** `/` delimits the built pattern, so a regex of a path is a path — not a bad regex. */
     public function testARegexSlashIsTheUsersNotTheDelimiter(): void
     {
-        $build = static fn (string $query): string => SearchPattern::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        $build = static fn (string $query): string => self::bare(SearchPattern::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive));
 
         $this->assertSame('/src\/Fo+/u', $build('src/Fo+'));
         $this->assertMatchesRegularExpression($build('src/Fo+'), 'src/Foo');
@@ -616,7 +598,7 @@ final class SearchPatternTest extends TestCase
     /** Inside `\Q…\E` every character is literal, so a slash there is closed out of the quote, not given a backslash. */
     public function testASlashInsideAQuoteIsStillASlash(): void
     {
-        $build = static fn (string $query): string => SearchPattern::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        $build = static fn (string $query): string => self::bare(SearchPattern::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive));
 
         $this->assertSame('/\Qa\E\/\Qb\E/u', $build('\Qa/b\E'));
         $this->assertMatchesRegularExpression($build('\Qa/b\E'), 'a/b');
@@ -639,5 +621,17 @@ final class SearchPatternTest extends TestCase
             'a Latin-1 line is matched byte for byte',
         );
         $this->assertSame($pattern, SearchPattern::fit($pattern, subject: 'café'), 'a UTF-8 line keeps the Unicode pattern');
+    }
+
+    /** Find in Files' pattern for $query, without the `(*NO_AUTO_POSSESS)` every regex leads with: what the rewrite made. */
+    private static function rewritten(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
+    {
+        return self::bare(SearchPattern::forFiles($query, $match, $word, $case));
+    }
+
+    /** $pattern without the `(*NO_AUTO_POSSESS)` a regex leads with ({@see testARegexRunsUnderNoAutoPossess()}). */
+    private static function bare(string $pattern): string
+    {
+        return \str_starts_with($pattern, '/'.SearchPattern::NO_AUTO_POSSESS) ? '/'.\substr($pattern, \strlen('/'.SearchPattern::NO_AUTO_POSSESS)) : $pattern;
     }
 }

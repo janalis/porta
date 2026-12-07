@@ -724,7 +724,10 @@ final class FindBarWidget extends OverlayWidget implements FocusableInterface, M
         $close = (int) \strrpos($fitted, needle: '/');
         $runs = \intdiv($chars, self::MOST_COUNTED);
         $skip = (0 === $runs ? '' : '(?:.{'.self::MOST_COUNTED.'}){'.$runs.'}').'.{'.($chars % self::MOST_COUNTED).'}';
-        $pinned = '/^'.$skip.'\K(?:'.\substr($fitted, offset: 1, length: $close - 1).')/s'.\substr($fitted, $close + 1);
+        $body = \substr($fitted, offset: 1, length: $close - 1);
+        $leading = [];
+        $verbs = \preg_match('/^(?:\(\*[A-Z_]+(?:=\d+)?\))*/', $body, $leading) ? $leading[0] : ''; // a verb holds only at the start
+        $pinned = '/'.$verbs.'^'.$skip.'\K(?:'.\substr($body, \strlen($verbs)).')/s'.\substr($fitted, $close + 1);
         \set_error_handler(static fn (): bool => true);
         $count = 0;
         $replaced = \preg_replace($pinned, $replacement, $line, limit: 1, count: $count);

@@ -685,6 +685,23 @@ final class FindBarWidgetTest extends TestCase
         $this->assertSame("alpha!\nbeta!\n", $doc->getText());
     }
 
+    /** A verb the query leads with — and the `(*NO_AUTO_POSSESS)` every regex does — stays first in the pinned pattern. */
+    public function testARegexReplaceKeepsLeadingVerbsFirst(): void
+    {
+        $doc = new Document("x name: alpha\n");
+        $bar = new FindBarWidget(new Translator('en'));
+        $bar->setFocused(true);
+        $bar->open(new FakeFindTarget($doc), mode: FindMode::Replace);
+        $bar->handleInput("\x1bx"); // regex mode
+        $this->type($bar, text: '(*LIMIT_MATCH=100000)(*UCP)name: (\w+)');
+        $bar->handleInput("\t");
+        $this->type($bar, text: '$1!');
+
+        $bar->handleInput("\x1br");
+
+        $this->assertSame("x alpha!\n", $doc->getText(), 'expanded: the verb before the pin, not inside it');
+    }
+
     /** A lookaround needs the line around the match: run over the match alone, it matched nothing. */
     public function testARegexReplaceWithALookaroundReplaces(): void
     {
