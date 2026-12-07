@@ -202,7 +202,7 @@ final class CopyHazards
     }
 
     /** Whether $piece, followed by $next, opens an atomic group: `(?>`, `(*atomic:`, `(*asr:`. */
-    private static function opensAtomic(string $piece, string $next): bool
+    public static function opensAtomic(string $piece, string $next): bool
     {
         return \in_array($piece, ['(*atomic:', '(*asr:', '(*atomic_script_run:'], strict: true) || ('(' === $piece && \str_starts_with($next, '?>'));
     }
