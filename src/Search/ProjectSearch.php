@@ -195,7 +195,7 @@ final class ProjectSearch
             // whole project here), and wherever it would run as ERE while
             // using what only PCRE reads (`\d+` found "ddd" in GNU's ERE) —
             // as a regex wanting `(*NO_AUTO_POSSESS)` does where grep has not
-            // said whether it takes it ({@see pcre()}) —
+            // said it takes it, refused or unanswered ({@see pcre()}) —
             // on a server, said to have read only the copy here, which beats a
             // wrong answer that looks whole.
             $options->regex && (('' === $where && !$this->answers->answered('-P')) || (!$this->pcre($query, $where) && EreReading::differs($query)))
