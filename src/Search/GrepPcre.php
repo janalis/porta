@@ -25,8 +25,9 @@ namespace Porta\Search;
  * says nothing (grep 3.11 on 10.42, Ubuntu 24.04, measured): a count
  * 10.43 took, `{,2}` or `{ 1, 2 }`, is spelled `{0,2}`, `{1,2}`; run
  * caseless, `\p{Lu}`, `\p{Ll}` and `\p{Lt}` — any cased letter since
- * 10.45 — are `\p{L&}` (where this PHP reads the one case, the built-in
- * engine reads them: {@see holdsOneCase()}). What 10.42 refuses outright (a lookbehind of two
+ * 10.45 — are `\p{L&}` (where this PHP reads the one case, a regex a
+ * grep reading any may miss lines with goes to the built-in engine:
+ * {@see mayMiss()}). What 10.42 refuses outright (a lookbehind of two
  * lengths, `\x{ 41 }`) makes grep fail: the built-in engine reads it.
  *
  * A CRLF line's CR is its ending, which the panel leaves out of the line it
@@ -83,26 +84,48 @@ final class GrepPcre
     }
 
     /**
-     * Whether $regex, run caseless, holds a `\p{Lu}`, `\p{Ll}` or `\p{Lt}`
-     * this PHP reads as the one case (PCRE2 10.44 or before: the desktop
-     * app's): a grep on 10.45+ reads any cased letter, and misses the `a` a
-     * caseless `\P{Lu}` finds. Held to the one case it is no longer one
-     * character class — `(?-i:\P{Lu})*\d` failing on 20,000 characters took
-     * 420 ms, `\P{Lu}*\d` 0.05 ms (10.49, JIT; a bracket expression split
-     * the same way, 490 ms, or JIT's stack ran out) — so such a regex goes to
-     * the built-in engine instead, which reads it as typed.
+     * Whether this PHP reads a caseless `\p{Lu}`, `\p{Ll}` or `\p{Lt}` as the
+     * one case (PCRE2 10.44 or before: the desktop app's), where a grep on
+     * 10.45+ reads any cased letter: {@see mayMiss()}.
      */
-    public static function holdsOneCase(string $regex, bool $caseless): bool
+    public static function readsOneCase(): bool
     {
-        $holds = false;
-        foreach (PcreReading::pieces($regex, $caseless) as [$piece, , , , $folds]) {
+        return !self::anyCased();
+    }
+
+    /**
+     * Whether a grep reading $regex's caseless cased letters as any may miss
+     * a line it finds read as the one case — where wider takes a line away:
+     * negated (`\P{Lu}` missed `a`), in brackets that may be (a `^` in them),
+     * or in a regex that prunes its ways (a lookaround, an atomic group or a
+     * possessive quantifier — `\p{Lu}*+a` missed `Ba` — a verb, a
+     * condition). Elsewhere it lists more lines, which the find bar's reading
+     * filters ({@see ProjectSearch}). Such a regex goes to the built-in
+     * engine, which reads it as typed: held to the one case for grep it is no
+     * longer one character class — `(?-i:\P{Lu})*\d` failing on 20,000
+     * characters took 420 ms, `\P{Lu}*\d` 0.05 ms (10.49, JIT; a bracket
+     * expression split the same way, 490 ms, or JIT's stack ran out).
+     */
+    public static function mayMiss(string $regex, bool $caseless): bool
+    {
+        $cased = false;
+        $narrowed = false;
+        $pruned = '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
+        $at = 0;
+        foreach (PcreReading::pieces($regex, $caseless) as [$piece, , $behind, $ahead, $folds]) {
+            $condition = '(?(' === \substr($regex, $at, length: 3);
+            $at += \strlen($piece);
             $escapes = [];
-            \preg_match_all(self::BRACKET_ESCAPE, \str_starts_with($piece, '[') ? $piece : '', $escapes);
-            $cased = \array_filter([$piece, ...$escapes[0]], static fn (string $escape): bool => null !== self::cased($escape));
-            $holds = $holds || ($folds && [] !== $cased);
+            $brackets = \str_starts_with($piece, '[');
+            \preg_match_all(self::BRACKET_ESCAPE, $brackets ? $piece : '', $escapes);
+            $letters = $folds ? \array_filter(\array_map(self::cased(...), [$piece, ...$escapes[0]])) : [];
+            $negated = \array_filter($letters, static fn (array $letter): bool => 'P' === $letter[0] || '^' === $letter[1]);
+            $cased = $cased || [] !== $letters;
+            $narrowed = $narrowed || [] !== $negated || ([] !== $letters && $brackets && \str_contains($piece, needle: '^'));
+            $pruned = $pruned || $behind || $ahead || \str_starts_with($piece, '(*') || $condition;
         }
 
-        return $holds && !self::anyCased();
+        return $cased && ($narrowed || $pruned);
     }
 
     public static function of(string $regex, bool $caseless): string

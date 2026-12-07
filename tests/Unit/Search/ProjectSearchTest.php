@@ -1351,8 +1351,13 @@ final class ProjectSearchTest extends TestCase
             'PCRE, and grep asked once',
         );
         $this->awaitSearch($search, query: '\p{Lu}', options: new SearchOptions(regex: true));
+        $this->awaitSearch($search, query: '\P{Lu}', options: new SearchOptions(regex: true));
         $anyCased = 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a'); // this PHP's reading: one on PCRE2 10.44 or before reads the one case
-        $this->assertSame($anyCased ? '-P -- (*UCP)\p{L&} .' : '', $tail($asked()[3] ?? ''), 'run caseless (-i): any cased letter, or the built-in engine, grep not asked');
+        $this->assertSame(
+            $anyCased ? ['-P -- (*UCP)\p{L&} .', '-P -- (*UCP)\P{L&} .'] : ['-P -- (*UCP)\p{Lu} .'],
+            \array_map($tail, \array_slice($asked(), offset: 3)),
+            'run caseless (-i): as this PHP reads it — read as the one case, negated, by the built-in engine: grep would miss `a`',
+        );
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'needle');

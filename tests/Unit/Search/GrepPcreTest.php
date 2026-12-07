@@ -41,34 +41,52 @@ final class GrepPcreTest extends TestCase
         $this->assertSame($anyCased ? $handed : '(*UCP)'.\str_replace('\d', replace: '\p{Nd}', subject: $regex), GrepPcre::of($regex, $caseless));
     }
 
-    /** @return iterable<string, array{string, bool, bool}> a regex, whether run caseless (-i), and whether it holds a cased letter */
-    public static function oneCase(): iterable
+    /** @return iterable<string, array{string, bool, bool}> a regex, whether run caseless (-i), and whether a grep reading any cased letter may miss a line */
+    public static function mayMiss(): iterable
     {
-        yield 'caseless' => ['a\P{Lu}', true, true];
-        yield 'not' => ['\P{Lu}', false, false];
-        yield '(?i) on' => ['(?i)\p{ll}', false, true];
-        yield '(?i: before it' => ['(?i:a)\p{Lt}', false, false];
-        yield '(?-i) off' => ['(?-i)\p{Lu}', true, false];
-        yield 'in brackets' => ['[a\P{Lu}]', true, true];
+        yield 'a cased letter' => ['a\p{Lu}', true, false];
+        yield 'negated' => ['a\P{Lu}', true, true];
+        yield 'negated by a caret' => ['\p{ ^Ll}b', true, true];
+        yield 'not caseless' => ['\P{Lu}', false, false];
+        yield '(?i) on' => ['(?i)\P{lt}', false, true];
+        yield '(?i: before it' => ['(?i:a)\P{Lt}', false, false];
+        yield '(?-i) off' => ['(?-i)\P{Lu}', true, false];
+        yield 'in brackets' => ['[a\p{Lu}]', true, false];
+        yield 'in brackets, negated' => ['[a\P{Lu}]', true, true];
         yield 'in negated brackets' => ['[^\p{ L_t }]', true, true];
-        yield 'quoted in brackets' => ['[\Q\p{Lu}\E]', true, false];
-        yield 'quoted' => ['\Q\p{Lu}\E', true, false];
-        yield 'another property' => ['\p{L}[\p{Lm}]\p{Latin}', true, false];
-        yield 'in a comment' => ['(?#\p{Lu})a', true, false];
+        yield 'a caret in brackets without one' => ['[^a]\p{Lu}', true, false];
+        yield 'quoted in brackets' => ['[\Q\P{Lu}\E]', true, false];
+        yield 'quoted' => ['\Q\P{Lu}\E', true, false];
+        yield 'in a comment' => ['(?#\P{Lu})a', true, false];
+        yield 'another property' => ['\P{L}[^\p{Lm}]\P{Latin}', true, false];
+        yield 'possessive' => ['\p{Lu}*+a', true, true];
+        yield 'atomic' => ['(?>\p{Lu}+)a', true, true];
+        yield 'a line break, atomic' => ['\p{Lu}\R', true, true];
+        yield 'ahead' => ['\p{Lu}(?=a)', true, true];
+        yield 'behind' => ['(?<=a)\p{Lu}', true, true];
+        yield 'a verb' => ['\p{Lu}(*COMMIT)a', true, true];
+        yield 'a condition' => ['(a)?(?(1)\p{Lu}|b)', true, true];
+        yield 'pruned, no cased letter' => ['\P{L}*+a(?!b)', true, false];
         yield 'before more' => ['\P{Lu}abc', true, true];
+        yield 'after more' => ['abc\P{Lu}', true, true];
     }
 
     /**
-     * A caseless cased letter this PHP reads as the one case (10.44, the
-     * desktop app's) is read by the built-in engine: a newer grep reads any
-     * cased letter, and held to the one case it is slow (GrepPcre). Where this
-     * PHP reads any, none is: each arm runs on a PHP of its own.
+     * Where this PHP reads a caseless cased letter as the one case (10.44,
+     * the desktop app's), a grep reading any lists more lines, which the
+     * find bar's reading filters — but may miss one where wider takes it
+     * away: such a regex goes to the built-in engine.
      */
-    #[DataProvider('oneCase')]
-    public function testACaselessCasedLetterReadAsTheOneCaseIsSaid(string $regex, bool $caseless, bool $holds): void
+    #[DataProvider('mayMiss')]
+    public function testARegexAGrepReadingAnyCasedLetterMayMissLinesWithIsSaid(string $regex, bool $caseless, bool $mayMiss): void
     {
-        $oneCase = 1 !== \preg_match('/^\p{Lu}$/iu', subject: 'a');
-        $this->assertSame($oneCase && $holds, GrepPcre::holdsOneCase($regex, $caseless));
+        $this->assertSame($mayMiss, GrepPcre::mayMiss($regex, $caseless));
+    }
+
+    /** Whether this PHP reads a caseless cased letter as the one case, as the find bar does. */
+    public function testThisPhpsReadingOfACaselessCasedLetterIsSaid(): void
+    {
+        $this->assertSame(1 !== \preg_match('/^\p{Lu}$/iu', subject: 'a'), GrepPcre::readsOneCase());
     }
 
     /** @return iterable<string, array{string, string}> a regex, and the count in it as every PCRE reads it */

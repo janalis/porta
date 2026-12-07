@@ -162,8 +162,8 @@ final class ProjectSearch
             $options->regex && !SearchPattern::compiles($pattern) => $onDone([]),
             // A query spanning lines can't go through line-based grep: scan whole files.
             \str_contains($query, "\n") => $this->builtIn($this->searchMultiline($pattern, $paths, $mask), $onDone),
-            // A caseless cased letter this PHP reads as the one case: a newer grep reads any, and missed lines.
-            $options->regex && GrepPcre::holdsOneCase($query, !$options->caseSensitive) => $this->builtIn($this->searchWithPhp($pattern, $paths, $mask), $onDone),
+            // A caseless cased letter this PHP reads as the one case, where a newer grep reading any may miss lines.
+            $options->regex && GrepPcre::readsOneCase() && GrepPcre::mayMiss($query, !$options->caseSensitive) => $this->builtIn($this->searchWithPhp($pattern, $paths, $mask), $onDone),
             default => $this->viaGrep($query, $pattern, $onDone, $options, $paths, $mask),
         };
     }
