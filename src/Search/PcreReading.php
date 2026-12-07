@@ -27,7 +27,9 @@ namespace Porta\Search;
  * - whether it is in a lookbehind: `(?<=`, `(?<!`, `(?<*` or one of their alpha
  *   names (`(*plb:`, `(*negative_lookbehind:`…);
  * - whether it is in a lookahead: `(?=`, `(?!`, `(?*` or one of theirs
- *   (`(*pla:`, `(*negative_lookahead:`…).
+ *   (`(*pla:`, `(*negative_lookahead:`…);
+ * - whether it is caseless: from where the pattern starts (`-i`), `(?i)`
+ *   on, `(?-i)` and `(?^)` off, scoped as the layout is.
  */
 final class PcreReading
 {
@@ -72,13 +74,15 @@ final class PcreReading
 
     /**
      * $pattern's pieces, each with the layout in effect there, whether it is
-     * in a lookbehind, and whether in a lookahead.
+     * in a lookbehind, whether in a lookahead, and whether caseless — as it
+     * starts out when $caseless.
      *
-     * @return \Generator<int, array{string, int, bool, bool}>
+     * @return \Generator<int, array{string, int, bool, bool, bool}>
      */
-    public static function pieces(string $pattern): \Generator
+    public static function pieces(string $pattern, bool $caseless = false): \Generator
     {
         $layout = self::TEXT;
+        $caselesses = []; // whether each open group opened caseless
         $behind = false;
         $layouts = []; // the layout where each open group opened
         $behinds = []; // whether each open group opened in a lookbehind
@@ -93,6 +97,7 @@ final class PcreReading
             $at += \strlen($piece);
             if (self::opens($piece)) {
                 $layouts[] = $layout;
+                $caselesses[] = $caseless;
                 $behinds[] = $behind;
                 $aheads[] = $ahead;
                 $next = \substr($pattern, $at, length: 3);
@@ -103,13 +108,19 @@ final class PcreReading
                 $behind = \array_pop($behinds) ?? $behind;
                 $ahead = \array_pop($aheads) ?? $ahead;
             }
+            $sets = \str_starts_with($piece, '(?') && !\str_starts_with($piece, '(?#') && !\str_starts_with($piece, '(?C');
             $layout = match (true) {
                 ')' === $piece => \array_pop($layouts) ?? $layout,
-                \str_starts_with($piece, '(?') && !\str_starts_with($piece, '(?#') && !\str_starts_with($piece, '(?C') => self::layoutAfter($piece, $layout),
+                $sets => self::layoutAfter($piece, $layout),
                 default => $layout,
             };
+            $caseless = match (true) {
+                ')' === $piece => \array_pop($caselesses) ?? $caseless,
+                $sets => self::sets($piece, letter: 'i') ?? $caseless,
+                default => $caseless,
+            };
 
-            yield [$piece, $layout, $behind, $ahead];
+            yield [$piece, $layout, $behind, $ahead, $caseless];
         }
     }
 
@@ -293,12 +304,22 @@ final class PcreReading
     /** The layout in effect after the option setting $piece, where $was was. */
     private static function layoutAfter(string $piece, int $was): int
     {
+        return match (self::sets($piece, letter: 'x')) {
+            true => self::LAYOUT,
+            false => self::TEXT,
+            null => $was,
+        };
+    }
+
+    /** Whether the option setting $piece turns $letter on (true), off (`(?-…)`, `(?^)`: false), or leaves it (null). */
+    private static function sets(string $piece, string $letter): ?bool
+    {
         [$on, $off] = \explode('-', \trim($piece, characters: '(?:)'), limit: 2) + [1 => ''];
 
         return match (true) {
-            \str_contains($on, 'x') => self::LAYOUT,
-            \str_starts_with($on, '^') || \str_contains($off, 'x') => self::TEXT,
-            default => $was,
+            \str_contains($on, $letter) => true,
+            \str_starts_with($on, '^') || \str_contains($off, $letter) => false,
+            default => null,
         };
     }
 }

@@ -320,7 +320,7 @@ final class ProjectSearch
             '--',
             match (true) {
                 !$options->regex => $query,
-                '-P' === $regex => GrepPcre::of($query),
+                '-P' === $regex => GrepPcre::of($query, !$options->caseSensitive),
                 default => EreReading::crlfEnded($query),
             },
             ...$grepPaths,

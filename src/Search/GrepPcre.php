@@ -19,6 +19,13 @@ namespace Porta\Search;
  * SearchPattern::noAutoPossess()}): a grep that does not take it is not
  * handed such a regex.
  *
+ * Read as this PHP reads it where an older PCRE2 reads it otherwise, and
+ * says nothing (grep 3.11 on 10.42, Ubuntu 24.04, measured): a count
+ * 10.43 took, `{,2}` or `{ 1, 2 }`, is spelled `{0,2}`, `{1,2}`; run
+ * caseless, `\p{Lu}`, `\p{Ll}` and `\p{Lt}` — any cased letter since
+ * 10.45 — are `\p{L&}`. What 10.42 refuses outright (a lookbehind of two
+ * lengths, `\x{ 41 }`) makes grep fail: the built-in engine reads it.
+ *
  * A CRLF line's CR is its ending, which the panel leaves out of the line it
  * matches: grep reads `$` as end-only, so `$`, `\z` and `\Z` are handed as
  * `(?=\r?\z)` — whatever newline verb the query names, zero-width (a
@@ -69,14 +76,14 @@ final class GrepPcre
         return '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
     }
 
-    public static function of(string $regex): string
+    public static function of(string $regex, bool $caseless = false): string
     {
         $handed = '(*UCP)'.SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
         $at = 0;
         $groups = 0; // the captures opened so far, or more: a number past them is octal
-        $pieces = \iterator_to_array(PcreReading::pieces($regex), preserve_keys: false);
+        $pieces = \iterator_to_array(PcreReading::pieces($regex, $caseless), preserve_keys: false);
         $past = 0; // the first piece not yet handed: a count is handed whole
-        foreach ($pieces as $index => [$piece, $layout, , $ahead]) {
+        foreach ($pieces as $index => [$piece, $layout, , $ahead, $folds]) {
             $at += \strlen($piece);
             $count = $index < $past ? null : self::count($pieces, $index);
             if ($index < $past || null !== $count) {
@@ -86,8 +93,8 @@ final class GrepPcre
             $groups += (int) PcreReading::opensCapture($piece, \substr($regex, $at, length: 3));
             $atom = match (true) {
                 '$' === $piece, '\z' === $piece, '\Z' === $piece => '(?=\r?\z)',
-                \str_starts_with($piece, '[') => self::inBrackets($piece),
-                default => self::digits($piece),
+                \str_starts_with($piece, '[') => self::inBrackets($piece, $folds),
+                default => self::letters(self::digits($piece), $folds),
             };
             $handed .= match (true) {
                 !$ahead => $atom,
@@ -107,7 +114,7 @@ final class GrepPcre
      * grep, reads either as text: found nothing, said nothing (measured).
      * Only where this PHP reads them as a count, as the find bar does.
      *
-     * @param list<array{0: string, 1: int, 2: mixed, 3: bool}> $pieces
+     * @param list<array{string, int, bool, bool, bool}> $pieces
      *
      * @return array{string, int}|null
      */
@@ -122,7 +129,7 @@ final class GrepPcre
         }
         $m = [];
         $read = 1 === \preg_match('/^[ \t]*(?:(\d+)[ \t]*(,[ \t]*(\d*))?|,[ \t]*(\d+))[ \t]*$/', $inside, $m);
-        // As this PHP reads it, which the find bar does: one linked to PCRE2 10.42 reads them as text too.
+        // This PHP's reading, the find bar's: one linked to PCRE2 10.42 reads them as text, as that grep does.
         $counts = $read && '}' === ($pieces[$at][0] ?? '') && 1 === \preg_match('/^a{,1}$/', subject: '');
         $min = '' === ($m[1] ?? '') ? '0' : $m[1];
         $max = match (true) {
@@ -168,14 +175,29 @@ final class GrepPcre
         );
     }
 
-    /** A bracket expression's `\d` and `\D` rewritten, its quotes read whole (a POSIX class holds no `\`). */
-    private static function inBrackets(string $brackets): string
+    /** A bracket expression's `\d`, `\D` and cased letters rewritten, its quotes read whole (a POSIX class holds no `\`). */
+    private static function inBrackets(string $brackets, bool $caseless): string
     {
         return (string) \preg_replace_callback(
-            '/\\\\Q.*?(?:\\\\E|\z)|\\\\c.|\\\\./s',
-            static fn (array $m): string => self::digits($m[0]),
+            '/\\\\Q.*?(?:\\\\E|\z)|\\\\c.|\\\\[pP]\{[^}]*\}|\\\\./s',
+            static fn (array $m): string => self::letters(self::digits($m[0]), $caseless),
             $brackets,
         );
+    }
+
+    /**
+     * $piece, a `\p{Lu}`, `\p{Ll}` or `\p{Lt}` however spelled (`\p{l_u}`,
+     * `\p{^Lt}`), as $caseless reads it: since PCRE2 10.45 caseless reads
+     * each as any cased letter, `\p{L&}` — 10.42, Ubuntu 24.04's grep, as
+     * the one it names (measured: 1,831 code points, not 4,200).
+     */
+    private static function letters(string $piece, bool $caseless): string
+    {
+        $m = [];
+        $property = 1 === \preg_match('/^\\\\([pP])\{(\^?)([^}]*)\}$/', $piece, $m);
+        $cased = $caseless && $property && \in_array(\strtolower((string) \preg_replace('/[\s_-]/', replacement: '', subject: $m[3])), ['lu', 'll', 'lt'], strict: true);
+
+        return $cased ? '\\'.$m[1].'{'.$m[2].'L&}' : $piece;
     }
 
     /** $piece, a `\d` or `\D` spelled as /u reads it. */

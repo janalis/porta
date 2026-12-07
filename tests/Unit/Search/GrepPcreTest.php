@@ -11,6 +11,33 @@ use Porta\Search\GrepPcre;
 /** A regex as grep -P is handed it: `\d` and `\D` spelled as /u reads them, behind `(*UCP)`. */
 final class GrepPcreTest extends TestCase
 {
+    /** @return iterable<string, array{string, bool, string}> a regex, whether run caseless (-i), and what grep -P is handed */
+    public static function casedLetters(): iterable
+    {
+        yield 'caseless' => ['\p{Lu}\p{Ll}\p{Lt}', true, '(*UCP)\p{L&}\p{L&}\p{L&}'];
+        yield 'not' => ['\p{Lu}', false, '(*UCP)\p{Lu}'];
+        yield 'loosely spelled, negated' => ['\p{l_u}\P{ L-t }\p{^Ll}\P{^lu}', true, '(*UCP)\p{L&}\P{L&}\p{^L&}\P{^L&}'];
+        yield '(?i) to the end of its group' => ['(?:(?i)\p{Lu})\p{Lu}', false, '(*UCP)(?:(?i)\p{L&})\p{Lu}'];
+        yield '(?i: inside' => ['(?i:\p{Lu})\p{Lu}', false, '(*UCP)(?i:\p{L&})\p{Lu}'];
+        yield '(?-i) off' => ['(?-i)\p{Lu}', true, '(*UCP)(?-i)\p{Lu}'];
+        yield '(?^) off' => ['(?^)\p{Lu}', true, '(*UCP)(?^)\p{Lu}'];
+        yield '(?^i) on' => ['(?^i)\p{Lu}', false, '(*UCP)(?^i)\p{L&}'];
+        yield 'in brackets' => ['[\p{Lu}\d]', true, '(*UCP)[\p{L&}\p{Nd}]'];
+        yield 'another property' => ['\pL\p{L}\p{Lm}\p{Latin}', true, '(*UCP)\pL\p{L}\p{Lm}\p{Latin}'];
+        yield 'quoted' => ['\Q\p{Lu}\E', true, '(*UCP)\Q\p{Lu}\E'];
+    }
+
+    /**
+     * Run caseless, PCRE2 10.45+ reads `\p{Lu}`, `\p{Ll}` and `\p{Lt}` as any
+     * cased letter; 10.42, Ubuntu 24.04's grep, as the one each names — so
+     * each is handed as `\p{L&}` (code point by code point the same, 10.49).
+     */
+    #[DataProvider('casedLetters')]
+    public function testACaselessCasedLetterIsAnyCasedLetter(string $regex, bool $caseless, string $handed): void
+    {
+        $this->assertSame($handed, GrepPcre::of($regex, $caseless));
+    }
+
     /** @return iterable<string, array{string, string}> a regex, and the count in it as every PCRE reads it */
     public static function counts(): iterable
     {

@@ -1270,7 +1270,10 @@ final class ProjectSearchTest extends TestCase
         $unanswered = new ProjectSearch($project->dir);
         $this->awaitSearch($unanswered, query: '[0-9]', options: $regex);
         $this->awaitSearch($unanswered, query: 'x?(?:y)?+xa', options: $regex);
-        $this->await(static fn (): bool => 2 === \count($asked()), what: '-P asked again, not waited on');
+        $this->await(
+            static fn (): bool => 2 === \count($asked()) && false === (Probe::get(Probe::object($unanswered, 'answers'), property: 'asking')['-P'] ?? null),
+            what: '-P asked again, not waited on — and its probe ended, none left on the loop',
+        );
         $this->assertSame(['probe (*UCP)x', 'probe (*UCP)x'], \array_map($tail, $asked()), '-P unanswered: nor is the verb asked for, held up for');
 
         $grep(1);
@@ -1291,8 +1294,10 @@ final class ProjectSearchTest extends TestCase
 
         // -P still out when the verb is asked, then refused: the search runs on, not 3 s on the verb.
         $grep(1, pcre: 2, slow: '3', pcreSlow: '0.3');
-        $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex, timeout: 2.0);
-        $this->await(static fn (): bool => 2 === \count($asked()), what: 'the verb\'s answer, before the next case', timeout: 5.0);
+        $stillOut = new ProjectSearch($project->dir);
+        $this->awaitSearch($stillOut, query: 'x?(?:y)?+xa', options: $regex, timeout: 2.0);
+        // The probe ended and was read, not only logged: none is left on the loop for a later test.
+        $this->await(static fn (): bool => null !== self::takes($stillOut, 'possess'), what: 'the verb\'s answer, before the next case', timeout: 5.0);
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?y+xa', options: $regex);
@@ -1333,6 +1338,8 @@ final class ProjectSearchTest extends TestCase
             [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))],
             'PCRE, and grep asked once',
         );
+        $this->awaitSearch($search, query: '\p{Lu}', options: new SearchOptions(regex: true));
+        $this->assertSame('-P -- (*UCP)\p{L&} .', $tail($asked()[3] ?? ''), 'run caseless (-i): a cased letter as every PCRE reads it');
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'needle');
