@@ -280,11 +280,36 @@ final class SearchPatternTest extends TestCase
         ] as $nested) { // a break in a nested lookbehind where a copy failing there would take another way, or of two lengths reads past its end
             $this->assertStringNotContainsString($crlf, $files($nested), $nested);
         }
-        foreach (["(?<=(?>\n|\nx)y)z", "(?<=(*atomic:a\n|a\nb)c)z", "(?<=(?:\n|\nx)?+y)z", "(?<=(?:\n|\nx){1}+y)z", "(?<=(?>(?>a)\n)y)z", "(?<=(?>\\Q\n\\E|\\Q\nx\\E)y)z"] as $atomic) { // a branch failing in the CRLF copy, an atomic group takes another
+        foreach ([
+            "(?<=(?>\n|\nx)y)z",
+            "(?<=(*atomic:a\n|a\nb)c)z",
+            "(?<=(?:\n|\nx)?+y)z",
+            "(?<=(?:\n|\nx){1}+y)z",
+            "(?<=(?>(?>a)\n?)y)z",
+            "(?<=(?<=(*asr:\n|\nx)y)z)a",
+            "(?<=(*atomic_script_run:\n|\nx)y)z",
+            "(?<=(?>a(?:\n|b))y)z",
+            "(?<=(?>a\n{1,2})y)z",
+            "(?<=(?>\\Q\n\\E|\\Q\nx\\E)y)z",
+        ] as $atomic) { // a branch failing in the CRLF copy, an atomic group takes another
             $this->assertStringNotContainsString($crlf, $files($atomic), $atomic);
         }
         $this->assertSame("/(?<=(?=(?<=b\n)x)x|(?=(?<=b{$crlf})x)x)y/u", $files("(?<=(?=(?<=b\n)x)x)y"), 'a nested lookbehind failing in one copy only: fewer matches, none new');
         $this->assertSame("/(?<=(?>a)\n|(?>a){$crlf})b/u", $files("(?<=(?>a)\n)b"), 'a break outside an atomic group');
+        foreach ([
+            "(?<=a(?=(?>\n|x))\n)b" => "/(?<=a(?=(?>{$anywhere}|x))\n|a(?=(?>{$anywhere}|x)){$crlf})b/u", // in a lookahead, alike in every copy
+            "(?<=a(?=\n?+)\n)b" => "/(?<=a(?={$anywhere}?+)\n|a(?={$anywhere}?+){$crlf})b/u",
+            "(?<=x{2}+\n)y" => "/(?<=x{2}+\n|x{2}+{$crlf})y/u", // what it repeats holds no break
+            "(?<=(?>a\n{2})y)z" => "/(?<=(?>a\n{2})y|(?>a{$crlf}{2})y)z/u", // `{2}` is no choice
+            "(?<=(?>(?|a)\n)y)z" => "/(?<=(?>(?|a)\n)y|(?>(?|a){$crlf})y)z/u", // nor the `|` of `(?|`
+            "(?<=(?>a\n)(?=b))b" => "/(?<=(?>a\n)(?=b)|(?>a{$crlf})(?=b))b/u", // no choice in it
+            "(?<=(?=(?<=c\n)x)(?=a?(?:b))x)z" => "/(?<=(?=(?<=c\n)x)(?=a?(?:b))x|(?=(?<=c{$crlf})x)(?=a?(?:b))x)z/u", // a group after a `?` is no condition
+        ] as $typed => $made) {
+            $this->assertSame($made, $files($typed), $typed);
+        }
+        foreach (["(?<=(?:x(*ACCEPT))\n)b", "(?<=(?:x(*ACCEPT:n))\n)b"] as $accept) { // a copy accepted before its break is of another length
+            $this->assertSame('/'.$accept.'/u', $files($accept), $accept);
+        }
         $this->assertMatchesRegularExpression($files("(?<=\n?\n(?:(?<=(*THEN)\n?)(*THEN)|xx))a"), "a\na", 'a (*THEN) in a nested lookbehind: of two lengths, as anywhere, it would fail it');
         $this->assertSame("/(?<=^(?:a\n|bc)|^(?:a{$crlf}|bc))x/u", $files("(?<=^(?:a\n|bc))x"), 'with no (?m), `^` reads no character after it');
         $this->assertSame($twoLengths ? "/(?<=^(a){$anywhere})x/u" : "/(?<=^(a)\n)x/u", $files("(?<=^(a)\n)x"));
