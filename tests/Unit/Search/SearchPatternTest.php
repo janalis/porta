@@ -239,6 +239,8 @@ final class SearchPatternTest extends TestCase
             "(?<=(?=(?<=(?:\n|\nx)?+y)z)z)a",
             "(?<=(?=(?>(?<=\n)y|yz)a)y)z",
             "(?<=(?>a\n{1,3})y)z",
+            "(?<=(?>(?<*a|bc)\n)y)z", // a non-atomic assertion is backtracked into: its choices are the group's
+            "(?<=(?>(*naplb:a|bc)\n)y)z",
             "(?<=(?>\\Q\n\\E|\\Q\nx\\E)y)z",
         ] as $atomic) { // a branch failing in the CRLF copy, an atomic group takes another
             $this->assertStringNotContainsString($crlf, $files($atomic), $atomic);

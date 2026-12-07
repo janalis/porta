@@ -27,8 +27,8 @@ final class CopyHazards
      * typed it kept the first and failed (`(?>` break `|` break `x)y`, probed
      * 10.49). In a lookahead a break is spelled alike in every copy: its own
      * do not count, only those of a lookbehind nested in it, copied. A choice
-     * in an assertion, atomic itself, is never taken again from outside it:
-     * none leaves it. $breaks says, per piece, whether it holds a typed break.
+     * in an atomic assertion is never taken again from outside it: none
+     * leaves it (a non-atomic one, `(?*`, `(*napla:`, is backtracked into). $breaks says, per piece, whether it holds a typed break.
      *
      * @param list<string> $text
      * @param list<bool> $breaks
@@ -120,17 +120,18 @@ final class CopyHazards
      */
     private static function opened(string $piece, string $next, int $enclosing): int
     {
-        $ahead = PcreReading::opensAssertion($piece, $next) ? PcreReading::opensLookahead($piece, $next) : 0 !== ($enclosing & self::AHEAD);
-        $condition = '(' === $piece && \str_starts_with($next, '?(');
-
         $assertion = PcreReading::opensAssertion($piece, $next);
+        $ahead = $assertion ? PcreReading::opensLookahead($piece, $next) : 0 !== ($enclosing & self::AHEAD);
+        $condition = '(' === $piece && \str_starts_with($next, '?(');
+        // `(?*`, `(?<*`, `(*napla:`: non-atomic, backtracked into — its choices are the group's around it.
+        $atomicAssertion = $assertion && 1 !== \preg_match('/^\?<?\*/', $next) && 1 !== \preg_match('/^\(\*(?:napl[ab]|non_atomic_positive_look(?:ahead|behind)):$/', $piece);
 
-        return ($ahead ? self::AHEAD : 0) | (self::opensAtomic($piece, $next) ? self::ATOMIC : 0) | ($condition ? self::CONDITION : 0) | ($assertion ? self::ASSERTION : 0);
+        return ($ahead ? self::AHEAD : 0) | (self::opensAtomic($piece, $next) ? self::ATOMIC : 0) | ($condition ? self::CONDITION : 0) | ($atomicAssertion ? self::ASSERTION : 0);
     }
 
     /**
      * $frames with the innermost closed, what it holds told its enclosing
-     * one — a break, and a choice unless it is an assertion, atomic itself;
+     * one — a break, and a choice unless it is an atomic assertion;
      * whether it holds a break; whether it is an atomic group holding a
      * break and a choice.
      *
@@ -142,7 +143,7 @@ final class CopyHazards
     {
         $frame = $frames[\count($frames) - 1] ?? 0;
         $enclosing = \array_slice($frames, offset: 0, length: -1);
-        $told = 0 === ($frame & self::ASSERTION) ? self::BREAK | self::CHOICE : self::BREAK; // an assertion is atomic: its choices stay in it
+        $told = 0 === ($frame & self::ASSERTION) ? self::BREAK | self::CHOICE : self::BREAK; // an atomic assertion: its choices stay in it
         $enclosing[\count($enclosing) - 1] = ($enclosing[\count($enclosing) - 1] ?? 0) | ($frame & $told);
         $all = self::ATOMIC | self::BREAK | self::CHOICE;
 

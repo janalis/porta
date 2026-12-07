@@ -239,7 +239,7 @@ final class TypedLineBreaks
     {
         $inAssertion = [false]; // the body, then each group open in it: whether it is in an assertion
         foreach ($text as $at => $piece) {
-            $next = \implode('', \array_slice($text, $at + 1)); // a count whole
+            $next = \implode('', \array_slice($text, $at + 1, length: '{' === $piece ? null : 3)); // a count whole
             $inside = $inAssertion[\count($inAssertion) - 1] ?? false;
             $own = 1 === \count($inAssertion) && '|' === $piece; // the lookbehind's own: each branch is of its own length
             if (!$inside && !$own && self::varies($piece, $text[$at - 1] ?? '', $next)) {
