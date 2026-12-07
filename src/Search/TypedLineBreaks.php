@@ -40,10 +40,13 @@ namespace Porta\Search;
  *   verb (`(*COMMIT)`, `(*PRUNE)`, `(*SKIP)`) is as typed: a second way
  *   to match lets the match backtrack into the verb, which aborts it at
  *   that start. `(*THEN)` moves on to the next branch, so one holding it
- *   is branched — and read as anywhere only where a group with branches
- *   of its own holds it (`(?:x(*THEN)y|z)`, not a condition's `|`): loose,
- *   it fails the lookbehind before its other length is tried (fuzzed,
- *   10.49). A verb in an assertion nested in it counts too: a
+ *   is branched — and read as anywhere only where branches hold it, a
+ *   group's or the lookbehind's own (`(?:x(*THEN)y|z)`; not a condition's
+ *   `|`, nor the one of `(?|`): loose, it fails the lookbehind before its
+ *   other length is tried (fuzzed, 10.49). Nor is one holding a lookahead
+ *   read as anywhere: in a lookbehind of more than one length a lookahead
+ *   sees nothing past the lookbehind's end (`(?<=ax?(?=b))b` finds no
+ *   `xab`, probed 10.49), so it would match nothing at all. A verb in an assertion nested in it counts too: a
  *   `(*COMMIT)` in a lookahead aborts the whole match, and the CRLF
  *   branch, starting a character earlier, can reach it where as typed
  *   nothing does (`(?<=(?=a(*COMMIT)b)a.` break `)c|z` finds the `z` of
@@ -72,16 +75,19 @@ final class TypedLineBreaks
         $forms = []; // each lookbehind's forms better than as typed, the best first
         $chosen = []; // each lookbehind as typed, until a better form is kept
         $behind = []; // the open lookbehind's pieces and their layouts
-        foreach ([...PcreReading::pieces($pattern), ['', PcreReading::TEXT, false]] as [$piece, $layout, $inBehind]) {
+        $looksAhead = false; // whether a lookahead is in it
+        foreach ([...PcreReading::pieces($pattern), ['', PcreReading::TEXT, false, false]] as [$piece, $layout, $inBehind, $ahead]) {
             if ($inBehind) {
                 $behind[] = [$piece, $layout];
+                $looksAhead = $looksAhead || $ahead;
 
                 continue;
             }
             if ([] !== $behind) {
-                [$forms[], $chosen[]] = self::forms($behind);
+                [$forms[], $chosen[]] = self::forms($behind, $looksAhead);
                 $outside[] = '';
                 $behind = [];
+                $looksAhead = false;
             }
             $outside[\array_key_last($outside)] .= self::spelled($piece, $layout);
         }
@@ -133,14 +139,17 @@ final class TypedLineBreaks
     /**
      * A lookbehind's forms — its opener, then its pieces up to its `)` —
      * the best first, branched and read as anywhere, each unlike as typed
-     * (none where it holds a backtracking verb, no anywhere one where it
-     * holds a `(*THEN)` no group of its own branches holds); then it as typed.
+     * (none where it holds a backtracking verb; no anywhere one where it
+     * holds a `(*THEN)` no branches hold, or where $looksAhead: a lookahead
+     * in a lookbehind of more than one length sees nothing past its end —
+     * `(?<=ax?(?=b))b` finds no `xab`, probed 10.49); then it as typed.
      *
      * @param list<array{string, int}> $pieces
      *
      * @return array{list<string>, string}
      */
-    private static function forms(array $pieces): array
+    // @mago-expect lint:no-boolean-flag-parameter -- whether a lookahead is in it is the one fact the reading had and the pieces do not carry
+    private static function forms(array $pieces, bool $looksAhead): array
     {
         $opener = '(' === $pieces[0][0] ? 4 : 1; // `(` `?` `<` `=`, or `(*plb:`
         $head = \implode('', \array_column(\array_slice($pieces, offset: 0, length: $opener), column_key: 0));
@@ -151,17 +160,18 @@ final class TypedLineBreaks
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
         $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) // by its verb, not a mark's name
             ? []
-            : [...(null === $branched ? [] : [$head.$branched]), ...(self::looseThen($text) ? [] : [$anywhere])];
+            : [...(null === $branched ? [] : [$head.$branched]), ...($looksAhead || self::looseThen($text) ? [] : [$anywhere])];
 
         return [\array_values(\array_diff($better, [$typed])), $typed];
     }
 
     /**
-     * Whether $text, a lookbehind's body, holds a `(*THEN)` that no group
-     * with branches of its own holds: one moves on to that group's next
-     * branch, and the lookbehind's other length is still tried; one loose
-     * fails the lookbehind (fuzzed, PCRE2 10.49). A condition's `|` is none
-     * (one branch is ever taken), nor the `|` of `(?|`, which opens a group.
+     * Whether $text, a lookbehind's body, holds a `(*THEN)` that no branches
+     * hold — a group's of its own, or the lookbehind's: one moves on to the
+     * next branch, and the lookbehind's other length is still tried; one
+     * loose fails the lookbehind (fuzzed, PCRE2 10.49). A condition's `|` is
+     * none (one branch is ever taken), nor the `|` of `(?|`, which opens a
+     * group.
      *
      * @param list<string> $text
      */
@@ -179,7 +189,7 @@ final class TypedLineBreaks
             };
         }
 
-        return 0 !== (($open[0] ?? 0) & self::LOOSE_THEN);
+        return self::LOOSE_THEN === (($open[0] ?? 0) & (self::LOOSE_THEN | self::BRANCHES));
     }
 
     /**
