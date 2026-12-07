@@ -11,11 +11,40 @@ use Porta\Search\GrepPcre;
 /** A regex as grep -P is handed it: `\d` and `\D` spelled as /u reads them, behind `(*UCP)`. */
 final class GrepPcreTest extends TestCase
 {
+    /** @return iterable<string, array{string, string}> a regex, and the count in it as every PCRE reads it */
+    public static function counts(): iterable
+    {
+        yield '{,2}' => ['a{,2}b', '(*UCP)a{0,2}b'];
+        yield 'spaced' => ['a{ 1, 2 }b', '(*UCP)a{1,2}b'];
+        yield 'tab, open' => ["a{\t2 ,}b", '(*UCP)a{2,}b'];
+        yield 'one' => ['a{ 3}\d', '(*UCP)a{3}\p{Nd}'];
+        yield 'ahead' => ['(?=a{ ,2}$)', '(*UCP)(?=a{0,2}(?=\r?\z))'];
+    }
+
+    /**
+     * A count PCRE2 10.43 took (`{,2}`, spaces in it) is handed as every PCRE
+     * reads it — 10.42, Ubuntu 24.04's grep, read it as text — where this PHP
+     * reads it as a count, as the find bar does; one linked to 10.42 reads it
+     * as text, as that grep does: handed as typed (run there, porta-ubuntu).
+     */
+    #[DataProvider('counts')]
+    public function testACountIsHandedAsThisPhpReadsIt(string $regex, string $respelled): void
+    {
+        $newCounts = 1 === \preg_match('/^a{,1}$/', '');
+
+        $this->assertSame($newCounts ? $respelled : '(*UCP)'.\str_replace(['\d', '$)'], ['\p{Nd}', '(?=\r?\z))'], $regex), GrepPcre::of($regex));
+    }
+
     /** @return iterable<string, array{string, string}> a regex, and what grep -P is handed */
     public static function handed(): iterable
     {
         foreach ([
             '\d+' => '(*UCP)\p{Nd}+',
+            'a{,}b{}c{1 2}' => '(*UCP)a{,}b{}c{1 2}', // text, each
+            '[{,2}]\Q{ 1}\E' => '(*UCP)[{,2}]\Q{ 1}\E',
+            'a{,' => '(*UCP)a{,',
+            'a{2b' => '(*UCP)a{2b', // no `}`: text
+            'a{ 2' => '(*UCP)a{ 2',
             '\D' => '(*UCP)\P{Nd}',
             '[\d.]' => '(*UCP)[\p{Nd}.]',
             '[^\D]' => '(*UCP)[^\P{Nd}]',

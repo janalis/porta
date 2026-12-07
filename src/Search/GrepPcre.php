@@ -74,8 +74,15 @@ final class GrepPcre
         $handed = '(*UCP)'.SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
         $at = 0;
         $groups = 0; // the captures opened so far, or more: a number past them is octal
-        foreach (PcreReading::pieces($regex) as [$piece, $layout, , $ahead]) {
+        $pieces = \iterator_to_array(PcreReading::pieces($regex), preserve_keys: false);
+        $past = 0; // the first piece not yet handed: a count is handed whole
+        foreach ($pieces as $index => [$piece, $layout, , $ahead]) {
             $at += \strlen($piece);
+            $count = $index < $past ? null : self::count($pieces, $index);
+            if ($index < $past || null !== $count) {
+                [$handed, $past] = null === $count ? [$handed, $past] : [$handed.$count[0], $count[1]];
+                continue;
+            }
             $groups += (int) PcreReading::opensCapture($piece, \substr($regex, $at, length: 3));
             $atom = match (true) {
                 '$' === $piece, '\z' === $piece, '\Z' === $piece => '(?=\r?\z)',
@@ -91,6 +98,40 @@ final class GrepPcre
         }
 
         return $handed;
+    }
+
+    /**
+     * The count a `{` at $index in $pieces opens, spelled as every PCRE reads
+     * it, and the index past its `}`; null for none. PCRE2 10.43 took `{,2}`
+     * and spaces or tabs in a count (`{ 1, 2 }`) — 10.42, Ubuntu 24.04's
+     * grep, reads either as text: found nothing, said nothing (measured).
+     * Only where this PHP reads them as a count, as the find bar does.
+     *
+     * @param list<array{0: string, 1: int, 2: mixed, 3: bool}> $pieces
+     *
+     * @return array{string, int}|null
+     */
+    private static function count(array $pieces, int $index): ?array
+    {
+        $opens = '{' === $pieces[$index][0];
+        $inside = '';
+        $at = $index + 1;
+        while ($opens && 1 === \preg_match('/^[\d, \t]$/', $pieces[$at][0] ?? '')) {
+            $inside .= $pieces[$at][0];
+            ++$at;
+        }
+        $m = [];
+        $read = 1 === \preg_match('/^[ \t]*(?:(\d+)[ \t]*(,[ \t]*(\d*))?|,[ \t]*(\d+))[ \t]*$/', $inside, $m);
+        // As this PHP reads it, which the find bar does: one linked to PCRE2 10.42 reads them as text too.
+        $counts = $read && '}' === ($pieces[$at][0] ?? '') && 1 === \preg_match('/^a{,1}$/', subject: '');
+        $min = '' === ($m[1] ?? '') ? '0' : $m[1];
+        $max = match (true) {
+            '' === ($m[1] ?? '') => ','.($m[4] ?? ''), // `{,2}`
+            '' !== ($m[2] ?? '') => ','.($m[3] ?? ''),
+            default => '',
+        };
+
+        return $counts ? ['{'.$min.$max.'}', $at + 1] : null;
     }
 
     /**
