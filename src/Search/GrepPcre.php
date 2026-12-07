@@ -191,15 +191,19 @@ final class GrepPcre
 
     /**
      * $piece, a `\p{Lu}`, `\p{Ll}` or `\p{Lt}` however spelled (`\p{l_u}`,
-     * `\p{^Lt}`), as $caseless reads it: since PCRE2 10.45 caseless reads
-     * each as any cased letter, `\p{L&}` — 10.42, Ubuntu 24.04's grep, as
-     * the one it names (measured: 1,831 code points, not 4,200).
+     * `\p{^Lt}`, `\P{ ^Lu}`), as $caseless reads it: since PCRE2 10.45
+     * caseless reads each as any cased letter, `\p{L&}` — 10.42, Ubuntu
+     * 24.04's grep, as the one it names (measured: 1,831 code points, not
+     * 4,200). Only where this PHP reads it so: one linked to 10.42 reads a
+     * caseless `\P{Lu}` as no upper case, and `\P{L&}` would drop its `a`.
      */
     private static function letters(string $piece, bool $caseless): string
     {
         $m = [];
-        $property = 1 === \preg_match('/^\\\\([pP])\{(\^?)([^}]*)\}$/', $piece, $m);
-        $cased = $caseless && $property && \in_array(\strtolower((string) \preg_replace('/[\s_-]/', replacement: '', subject: $m[3])), ['lu', 'll', 'lt'], strict: true);
+        $property = 1 === \preg_match('/^\\\\([pP])\{[\s_-]*(\^?)([^}]*)\}$/', $piece, $m);
+        // This PHP's reading, the find bar's: one linked to PCRE2 10.42 reads each as the one case, as that grep does.
+        $anyCased = 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a');
+        $cased = $caseless && $property && $anyCased && \in_array(\strtolower((string) \preg_replace('/[\s_-]/', replacement: '', subject: $m[3])), ['lu', 'll', 'lt'], strict: true);
 
         return $cased ? '\\'.$m[1].'{'.$m[2].'L&}' : $piece;
     }

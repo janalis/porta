@@ -1275,7 +1275,9 @@ final class ProjectSearchTest extends TestCase
         $this->awaitSearch($unanswered, query: '[0-9]', options: $regex);
         $this->awaitSearch($unanswered, query: 'x?(?:y)?+xa', options: $regex);
         $this->await(
-            static fn (): bool => 2 === \count($asked()) && false === (Probe::get(Probe::object($unanswered, 'answers'), property: 'asking')['-P'] ?? null),
+            static function () use (&$asked, &$unanswered): bool {
+                return 2 === \count($asked()) && false === (Probe::get(Probe::object($unanswered, 'answers'), property: 'asking')['-P'] ?? null);
+            },
             what: '-P asked again, not waited on — and its probe ended, none left on the loop',
         );
         $this->assertSame(['probe (*UCP)x', 'probe (*UCP)x'], \array_map($tail, $asked()), '-P unanswered: nor is the verb asked for, held up for');
@@ -1301,7 +1303,13 @@ final class ProjectSearchTest extends TestCase
         $stillOut = new ProjectSearch($project->dir);
         $this->awaitSearch($stillOut, query: 'x?(?:y)?+xa', options: $regex, timeout: 2.0);
         // The probe ended and was read, not only logged: none is left on the loop for a later test.
-        $this->await(static fn (): bool => null !== self::takes($stillOut, 'possess'), what: 'the verb\'s answer, before the next case', timeout: 5.0);
+        $this->await(
+            static function () use (&$stillOut): bool {
+                return null !== self::takes($stillOut, 'possess');
+            },
+            what: 'the verb\'s answer, before the next case',
+            timeout: 5.0,
+        );
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?y+xa', options: $regex);
@@ -1343,7 +1351,8 @@ final class ProjectSearchTest extends TestCase
             'PCRE, and grep asked once',
         );
         $this->awaitSearch($search, query: '\p{Lu}', options: new SearchOptions(regex: true));
-        $this->assertSame('-P -- (*UCP)(*NO_START_OPT)\p{L&} .', $tail($asked()[3] ?? ''), 'run caseless (-i): a cased letter as every PCRE reads it');
+        $anyCased = 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a'); // this PHP's reading, which a PHP on PCRE2 10.42 shares with that grep
+        $this->assertSame('-P -- (*UCP)(*NO_START_OPT)'.($anyCased ? '\p{L&}' : '\p{Lu}').' .', $tail($asked()[3] ?? ''), 'run caseless (-i): a cased letter as this PHP reads it');
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'needle');

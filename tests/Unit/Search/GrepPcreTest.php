@@ -17,6 +17,7 @@ final class GrepPcreTest extends TestCase
         yield 'caseless' => ['\p{Lu}\p{Ll}\p{Lt}', true, '(*UCP)(*NO_START_OPT)\p{L&}\p{L&}\p{L&}'];
         yield 'not' => ['\p{Lu}', false, '(*UCP)(*NO_START_OPT)\p{Lu}'];
         yield 'loosely spelled, negated' => ['\p{l_u}\P{ L-t }\p{^Ll}\P{^lu}', true, '(*UCP)(*NO_START_OPT)\p{L&}\P{L&}\p{^L&}\P{^L&}'];
+        yield 'a caret after layout' => ['\P{ ^Lu}\p{_^ll}', true, '(*UCP)(*NO_START_OPT)\P{^L&}\p{^L&}'];
         yield '(?i) to the end of its group' => ['(?:(?i)\p{Lu})\p{Lu}', false, '(*UCP)(*NO_START_OPT)(?:(?i)\p{L&})\p{Lu}'];
         yield '(?i: inside' => ['(?i:\p{Lu})\p{Lu}', false, '(*UCP)(*NO_START_OPT)(?i:\p{L&})\p{Lu}'];
         yield '(?-i) off' => ['(?-i)\p{Lu}', true, '(*UCP)(*NO_START_OPT)(?-i)\p{Lu}'];
@@ -35,7 +36,9 @@ final class GrepPcreTest extends TestCase
     #[DataProvider('casedLetters')]
     public function testACaselessCasedLetterIsAnyCasedLetter(string $regex, bool $caseless, string $handed): void
     {
-        $this->assertSame($handed, GrepPcre::of($regex, $caseless));
+        // This PHP's reading: one linked to PCRE2 10.42 reads each as the one case, as that grep does.
+        $anyCased = 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a');
+        $this->assertSame($anyCased ? $handed : '(*UCP)(*NO_START_OPT)'.\str_replace('\d', replace: '\p{Nd}', subject: $regex), GrepPcre::of($regex, $caseless));
     }
 
     /** @return iterable<string, array{string, string}> a regex, and the count in it as every PCRE reads it */
