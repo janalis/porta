@@ -13,6 +13,8 @@ final class SearchPattern
     /** The verb a regex runs under, here and in grep: PCRE2Project/pcre2#1100. */
     public const string NO_AUTO_POSSESS = '(*NO_AUTO_POSSESS)';
 
+    public const string NO_START_OPT = '(*NO_START_OPT)';
+
     public static function build(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
     {
         $body = MatchMode::Regex === $match ? self::delimited($query) : \preg_quote($query, delimiter: '/');
@@ -29,7 +31,7 @@ final class SearchPattern
             $body = MatchMode::Literal === $match ? self::EDGE.'(?:'.$body.')'.self::EDGE : self::wrapped($body, $unicode);
         }
 
-        $verb = MatchMode::Regex === $match ? self::noAutoPossess($query, '' !== $unicode) : '';
+        $verb = MatchMode::Regex === $match ? self::noAutoPossess($query, '' !== $unicode).(self::startScanMisses() ? self::noStartOpt($query) : '') : '';
 
         return '/'.$verb.$body.'/'.(CaseMode::Sensitive === $case ? '' : 'i').$unicode;
     }
@@ -51,6 +53,33 @@ final class SearchPattern
         $asked = \str_contains(PcreReading::leadingOptions($regex), self::NO_AUTO_POSSESS);
 
         return !$asked && PcreReading::possessive($regex, $utf) ? self::NO_AUTO_POSSESS : '';
+    }
+
+    /**
+     * `(*NO_START_OPT)` for $regex: PCRE2's JIT, 10.45 to 10.49, misses a
+     * match its start-of-match scan skips — the scan keeps a branch's repeat
+     * count (`\d{2}`) into the next one, so `foo\d{2}|bar` misses `bar`
+     * under /u, `é\h{2}y|a` misses `a`, and an optional `€?é\d{2}` misses
+     * `é12` (PCRE2Project/pcre2#1107, fixed by #1111 after 10.49; measured
+     * on 10.49, none missed on 10.44). A $regex holding `(*COMMIT)` gets
+     * none: without the scan, a leading one no longer skips ahead, so
+     * `(*COMMIT)abc` would miss `xyzabc`. Nor does one leading with the verb.
+     */
+    public static function noStartOpt(string $regex): string
+    {
+        $asked = \str_contains(PcreReading::leadingOptions($regex), self::NO_START_OPT);
+
+        return $asked || \str_contains($regex, '(*COMMIT') ? '' : self::NO_START_OPT;
+    }
+
+    /**
+     * Whether this PHP's PCRE2 misses what its start scan skips ({@see
+     * noStartOpt()}): only then does the find bar pay the verb, about 3–4x
+     * under JIT (the repo's 355,226 lines, ten queries, A/B, PCRE2 10.49).
+     */
+    private static function startScanMisses(): bool
+    {
+        return 0 === \preg_match('/foo\d{2}|bar/u', subject: 'bar');
     }
 
     /** No word character on both sides: a whole word's edge. */
