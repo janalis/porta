@@ -46,14 +46,17 @@ final class GrepAnswersTest extends TestCase
     /**
      * A question asked after another holds no search up once grep cannot take
      * that one: the `(*NO_AUTO_POSSESS)` question, once -P went unanswered or
-     * was refused — the search ran when -P landed, not a second later.
+     * was refused — the search ran when -P landed, the other still out.
      */
     public function testAQuestionAfterAnotherIsNotWaitedOnOnceThatOneCannotCount(): void
     {
         foreach ([3, 2] as $pcre) {
+            $released = \tempnam(\sys_get_temp_dir(), prefix: 'porta-possess-');
+            \unlink($released);
             $answers = new GrepAnswers(\sys_get_temp_dir());
-            $answers->ask('-P', static fn (): array => ['/bin/sh', '-c', 'sleep 0.3; exit '.$pcre]);
-            $answers->ask('possess', static fn (): array => ['/bin/sh', '-c', 'sleep 1.3; exit 1'], after: '-P');
+            $answers->ask('-P', static fn (): array => ['/bin/sh', '-c', 'exit '.$pcre]);
+            // Out till the test lets it go: no timing decides which lands first.
+            $answers->ask('possess', static fn (): array => ['/bin/sh', '-c', 'while [ ! -e "$0" ]; do sleep 0.05; done; exit 1', $released], after: '-P');
             $ran = false;
             $answers->whenAnswered($this, ['-P', 'possess'], static function () use (&$ran): void {
                 $ran = true;
@@ -63,7 +66,9 @@ final class GrepAnswersTest extends TestCase
                 return $ran;
             }, what: 'the search, once -P cannot count');
             $this->assertFalse($answers->answered('possess'), "-P exit {$pcre}: ran before the question after it landed");
+            \touch($released);
             $this->drained($answers);
+            \unlink($released);
         }
 
         $answers = new GrepAnswers(\sys_get_temp_dir());

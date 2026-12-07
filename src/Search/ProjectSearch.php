@@ -235,13 +235,13 @@ final class ProjectSearch
 
     /**
      * Whether the grep at $where reads $regex as PCRE: it takes -P, and — for
-     * a regex that wants `(*NO_AUTO_POSSESS)` — has said whether it takes
-     * that; unanswered, it would be handed a regex PCRE2Project/pcre2#1100
-     * reads wrong.
+     * a regex that wants `(*NO_AUTO_POSSESS)` — that too; refused or
+     * unanswered, it would be handed a regex auto-possessification
+     * (PCRE2Project/pcre2#1100) may read wrong.
      */
     private function pcre(string $regex, string $where): bool
     {
-        return $this->answers->takes('-P'.$where) && (!GrepPcre::wantsNoAutoPossess($regex) || $this->answers->answered(self::POSSESS.$where));
+        return $this->answers->takes('-P'.$where) && (!GrepPcre::wantsNoAutoPossess($regex) || $this->answers->takes(self::POSSESS.$where));
     }
 
     /**
@@ -314,13 +314,13 @@ final class ProjectSearch
         // A CRLF line's CR is its ending, not its text: grep reads it as
         // text — BSD and GNU grep both missed `foo$` on `foo\r\n` (measured)
         // — so -P's `$` is a lookahead taking it ({@see GrepPcre}), -E's a raw CR then `?`.
-        $args = fn (string $regex, string $at): array => [
+        $args = static fn (string $regex): array => [
             ...$flags,
             $options->regex ? $regex : '-F',
             '--',
             match (true) {
                 !$options->regex => $query,
-                '-P' === $regex => GrepPcre::of($query, $this->answers->takes(self::POSSESS.$at)),
+                '-P' === $regex => GrepPcre::of($query),
                 default => EreReading::crlfEnded($query),
             },
             ...$grepPaths,
@@ -338,7 +338,7 @@ final class ProjectSearch
         // other goes to the built-in engine before this.
         $argv = fn (string $at): array => [
             ...($this->answers->takes('--null'.$at) ? ['--null'] : []),
-            ...$args($options->regex && $this->pcre($query, $at) ? '-P' : '-E', $at),
+            ...$args($options->regex && $this->pcre($query, $at) ? '-P' : '-E'),
         ];
         $command = '' === $where ? null : $this->remote?->remoteCommand(['grep', ...$argv('@server')]);
         // Run here: a local project, or a remote one's copy, which holds only

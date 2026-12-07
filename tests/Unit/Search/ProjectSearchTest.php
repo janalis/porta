@@ -1229,8 +1229,9 @@ final class ProjectSearchTest extends TestCase
 
     /**
      * A regex that wants `(*NO_AUTO_POSSESS)` (PCRE2Project/pcre2#1100) asks
-     * grep whether it takes it, and is handed it only where it does: a PCRE
-     * before 8.34 refuses it, and has no auto-possessification to turn off.
+     * grep whether it takes it, and is handed only where it does: one that
+     * refuses it (a PCRE before 8.34) may read it wrong, as one that never
+     * answered — the built-in engine reads it.
      */
     public function testARegexWantingNoAutoPossessAsksGrepForIt(): void
     {
@@ -1256,8 +1257,9 @@ final class ProjectSearchTest extends TestCase
         $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)(*NO_AUTO_POSSESS)x?(?:y)?+xa .'], \array_map($tail, $asked()), 'taken: handed it');
 
         $grep(2);
-        $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);
-        $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)x?(?:y)?+xa .'], \array_map($tail, $asked()), 'refused: handed the regex as typed');
+        $found = $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);
+        $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x'], \array_map($tail, $asked()), 'refused: not grep -P, which may read it wrong');
+        $this->assertCount(1, $found, 'the built-in engine');
 
         $grep(3);
         $found = $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);

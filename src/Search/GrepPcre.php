@@ -16,7 +16,8 @@ namespace Porta\Search;
  * text, and `\c\` is one atom.
  *
  * Behind `(*NO_AUTO_POSSESS)` too where the find bar reads it so ({@see
- * SearchPattern::noAutoPossess()}), if this grep takes it.
+ * SearchPattern::noAutoPossess()}): a grep that does not take it is not
+ * handed such a regex.
  *
  * A CRLF line's CR is its ending, which the panel leaves out of the line it
  * matches: grep reads `$` as end-only, so `$`, `\z` and `\Z` are handed as
@@ -45,13 +46,14 @@ namespace Porta\Search;
  */
 final class GrepPcre
 {
-    /** What grep is asked whether it takes -P with: one that refuses the verb takes no -P. */
+    /** What grep is asked whether it takes -P with. */
     public const string ASKED = '(*UCP)x';
 
     /**
      * What grep is asked whether it takes `(*NO_AUTO_POSSESS)` with — only
-     * for a regex that wants it: a PCRE before 8.34 refuses it, and has no
-     * auto-possessification to turn off.
+     * for a regex that wants it, which a grep refusing it (a PCRE before
+     * 8.34) is never handed: it may read it wrong, and the verb would not
+     * say otherwise.
      */
     public const string POSSESS_ASKED = SearchPattern::NO_AUTO_POSSESS.'x';
 
@@ -67,10 +69,9 @@ final class GrepPcre
         return '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
     }
 
-    // @mago-expect lint:no-boolean-flag-parameter -- whether this grep took the verb is the one fact the call carries
-    public static function of(string $regex, bool $possessTaken): string
+    public static function of(string $regex): string
     {
-        $handed = '(*UCP)'.($possessTaken ? SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8')) : '');
+        $handed = '(*UCP)'.SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
         $at = 0;
         $groups = 0; // the captures opened so far, or more: a number past them is octal
         foreach (PcreReading::pieces($regex) as [$piece, $layout, , $ahead]) {
