@@ -294,7 +294,20 @@ final class SearchPatternTest extends TestCase
         }
         $this->assertSame("/(?<=(*THEN)(?>a)\n|(*THEN)(?>a){$crlf})b/u", $files("(?<=(*THEN)(?>a)\n)b"), 'the `?` of `(?>` is no quantifier');
         $this->assertSame("/(?<=(*THEN)\\x41\\d\n|(*THEN)\\x41\\d{$crlf})b/u", $files("(?<=(*THEN)\\x41\\d\n)b"), 'an escape of one character is of one length');
-        $this->assertSame("/(*CRLF)(?-s)(?<=(x)\n.)c/u", $files("(*CRLF)(?-s)(?<=(x)\n.)c"), 'where `(?s)` is on is not followed: a `.` reads on');
+        foreach (["(*CRLF)(?s)(?<=(x)\n.)c", "(*CRLF)(?is)(?<=(x)\n.)c"] as $dotAll) { // a `(?s)` on throughout: a `.` takes a CR, reading nothing past it
+            $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $dotAll).'/u' : '/'.$dotAll.'/u', $files($dotAll), $dotAll);
+        }
+        foreach ([
+            "(*CRLF)(?-s)(?<=(x)\n.)c",
+            "(*CRLF)(?s:z)(?<=(x)\n.)c",
+            "(*CRLF)\\Q(?s)\\E(?<=(x)\n.)c",
+            "(*CRLF)(?s)(?<=(x)\n.)c(?-s)",
+            "(*CRLF)(?s)(?<=(x)\n.)c(?^)",
+            "(*CRLF)a(?s)(?<=(x)\n.)c",
+            "(*CRLF)(?s)(?<=(x)\n\\N)c",
+        ] as $dotReads) { // elsewhere, not followed: a `.` reads on
+            $this->assertSame('/'.$dotReads.'/u', $files($dotReads), $dotReads);
+        }
         $this->assertSame("/(?<=(*THEN)\n(?|a)|(*THEN){$crlf}(?|a))b/u", $files("(?<=(*THEN)\n(?|a))b"), 'the `|` of `(?|` opens a group: of one length');
         $this->assertSame("/(?<=(?:x(?=y\n)|z)c|(?:x(?=y{$crlf})|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a break in an assertion is of no length either');
         $this->assertSame("/(?<=(?<=b\n|c)x(?=y)|(?<=b{$crlf}|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'nor in a lookbehind');

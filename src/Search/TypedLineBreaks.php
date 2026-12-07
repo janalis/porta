@@ -91,8 +91,9 @@ final class TypedLineBreaks
         $readers = [
             ...self::READS_PAST,
             ...(1 === \preg_match('/\(\?[\^a-zA-Z-]*m/', $pattern) ? ['^'] : []),
-            // Under (*CRLF) a `.` at a CR reads on: it takes none followed by a `\n`. Under `(?s)` it would not; where that is on is not followed.
-            ...("\r\n" === PcreReading::lineBreak($pattern) ? ['.', '\N'] : []),
+            // Under (*CRLF) a `.` at a CR reads on: it takes none followed by a `\n` — but not under a `(?s)` set at the
+            // top, first, that nothing turns off or resets: where else `(?s)` is on is not followed.
+            ...("\r\n" === PcreReading::lineBreak($pattern) ? ['\N', ...(self::dotAllEverywhere($pattern) ? [] : ['.'])] : []),
         ];
         foreach ([...PcreReading::pieces($pattern), ['', PcreReading::TEXT, false]] as [$piece, $layout, $inBehind]) {
             if ($inBehind) {
@@ -121,6 +122,16 @@ final class TypedLineBreaks
         }
 
         return self::joined($outside, $chosen);
+    }
+
+    /**
+     * Whether `(?s)` is on throughout $pattern: set at its top, after its
+     * delimiter and leading verbs, and nowhere turned off (`-s`) or reset
+     * (`(?^`) — read anywhere, in a quote too, the safe way.
+     */
+    private static function dotAllEverywhere(string $pattern): bool
+    {
+        return 1 === \preg_match('/^.(?:\(\*[A-Z_]+(?:=\d+)?\))*\(\?[a-zA-Z]*s[a-zA-Z]*\)/', $pattern) && 1 !== \preg_match('/\(\?[a-zA-Z]*(?:-[a-zA-Z]*s|\^)/', $pattern);
     }
 
     /**
