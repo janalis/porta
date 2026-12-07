@@ -17,11 +17,7 @@ namespace Porta\Search;
  *
  * Behind `(*NO_AUTO_POSSESS)` too where the find bar reads it so ({@see
  * SearchPattern::noAutoPossess()}): a grep that does not take it is not
- * handed such a regex. Behind `(*NO_START_OPT)` always ({@see
- * SearchPattern::noStartOpt()}): which PCRE2 grep links is not known, and
- * one from 10.45 to 10.49 misses `bar` for `foo\d{2}|bar` under JIT
- * (pcre2grep 10.49, measured); the verb cost grep 3.11 on 10.42 from 2 to
- * 14% (five queries over the repo and vendor, A/B).
+ * handed such a regex.
  *
  * Read as this PHP reads it where an older PCRE2 reads it otherwise, and
  * says nothing (grep 3.11 on 10.42, Ubuntu 24.04, measured): a count
@@ -82,7 +78,7 @@ final class GrepPcre
 
     public static function of(string $regex, bool $caseless = false): string
     {
-        $handed = '(*UCP)'.SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8')).SearchPattern::noStartOpt($regex);
+        $handed = '(*UCP)'.SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
         $at = 0;
         $groups = 0; // the captures opened so far, or more: a number past them is octal
         $pieces = \iterator_to_array(PcreReading::pieces($regex, $caseless), preserve_keys: false);

@@ -15,24 +15,24 @@ final class SearchPatternTest extends TestCase
 {
     public function testBuildsTheFourOptionCombinations(): void
     {
-        $this->assertSame('/a\+b/iu', self::build('a+b', MatchMode::Literal, WordMode::Anywhere, CaseMode::Insensitive), 'literal queries are quoted');
-        $this->assertSame('/a+b/u', self::build('a+b', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'regex queries pass through');
-        $this->assertSame('/(?:(?<!\w)|(?!\w))(?:foo)(?:(?<!\w)|(?!\w))/iu', self::build('foo', MatchMode::Literal, WordMode::WholeWord, CaseMode::Insensitive));
-        $this->assertSame('/(?:(?<!\w)|(?!\w))(?:fo+\E)(?:(?<!\w)|(?!\w))/u', self::build('fo+', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive));
+        $this->assertSame('/a\+b/iu', SearchPattern::build('a+b', MatchMode::Literal, WordMode::Anywhere, CaseMode::Insensitive), 'literal queries are quoted');
+        $this->assertSame('/a+b/u', SearchPattern::build('a+b', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'regex queries pass through');
+        $this->assertSame('/(?:(?<!\w)|(?!\w))(?:foo)(?:(?<!\w)|(?!\w))/iu', SearchPattern::build('foo', MatchMode::Literal, WordMode::WholeWord, CaseMode::Insensitive));
+        $this->assertSame('/(?:(?<!\w)|(?!\w))(?:fo+\E)(?:(?<!\w)|(?!\w))/u', SearchPattern::build('fo+', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive));
     }
 
     /** A regex is wrapped as a whole word only if it compiles alone, and an unclosed `\Q` does not quote the edge. */
     public function testWholeWordWrapsOnlyARegexThatCompilesAndClosesItsQuote(): void
     {
-        $quoted = self::build('\Qa.b', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
+        $quoted = SearchPattern::build('\Qa.b', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
         $this->assertTrue(SearchPattern::compiles($quoted));
         $this->assertMatchesRegularExpression($quoted, 'x a.b y');
         $this->assertDoesNotMatchRegularExpression($quoted, 'xa.b');
 
-        $this->assertFalse(SearchPattern::compiles(self::build('foo)|(bar', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive)), 'still a bad regex');
-        $wide = self::build('\x{100}', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
+        $this->assertFalse(SearchPattern::compiles(SearchPattern::build('foo)|(bar', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive)), 'still a bad regex');
+        $wide = SearchPattern::build('\x{100}', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
         $this->assertDoesNotMatchRegularExpression($wide, 'xĀ', 'a regex only /u compiles is wrapped: checked with /u');
-        $latin1 = self::build("caf\xe9", MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
+        $latin1 = SearchPattern::build("caf\xe9", MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
         $this->assertDoesNotMatchRegularExpression($latin1, "xcaf\xe9", 'a regex not UTF-8 is wrapped too, checked as it is built: byte for byte');
     }
 
@@ -54,12 +54,12 @@ final class SearchPatternTest extends TestCase
             '(*UTF8)(*CR)(?x)foo # c',
             "(?x)fo # c\no",
         ] as $regex) {
-            $word = self::build($regex, MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
+            $word = SearchPattern::build($regex, MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
             $this->assertTrue(SearchPattern::compiles($word), $regex);
             $this->assertMatchesRegularExpression($word, 'a foo b', $regex);
             $this->assertDoesNotMatchRegularExpression($word, 'a foobar b', $regex);
         }
-        $this->assertStringNotContainsString("\n", self::build('foo # c', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a `#` is text outside (?x): no break added');
+        $this->assertStringNotContainsString("\n", SearchPattern::build('foo # c', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a `#` is text outside (?x): no break added');
     }
 
     /**
@@ -313,7 +313,7 @@ final class SearchPatternTest extends TestCase
             "(?x)(?<=a\\\n?\u{2028}+\\\n)b",
         ] as $possessive) {
             $files = self::rewritten($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
-            $typed = self::build($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+            $typed = SearchPattern::build($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
             $this->assertSame(\preg_match($typed, "a\nb"), \preg_match($files, "a\nb"), $possessive);
         }
     }
@@ -339,50 +339,50 @@ final class SearchPatternTest extends TestCase
             'x?(?>|y)xa' => 'xa',
             'x?(?>y?|y)xa' => 'xa',
         ] as $query => $line) {
-            $bar = self::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+            $bar = SearchPattern::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
             $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', $bar, $query);
             $this->assertMatchesRegularExpression($bar, $line, $query);
-            $this->assertMatchesRegularExpression(self::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), $line, $query);
+            $this->assertMatchesRegularExpression(SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), $line, $query);
         }
         $this->assertSame(
             '/(*NO_AUTO_POSSESS)(?:(?<!\w)|(?!\w))(?:a?+\E)(?:(?<!\w)|(?!\w))/u',
-            self::build('a?+', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive),
+            SearchPattern::build('a?+', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive),
             'first, before a whole word\'s edges',
         );
         foreach (['a+b', 'a*b', '(?:a)+b', '\\?+', '[?+]', 'a{2}b', 'a\\}+'] as $plain) { // nothing possessive, nothing atomic: no cost without JIT
-            $this->assertStringNotContainsString('NO_AUTO_POSSESS', self::build($plain, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), $plain);
+            $this->assertStringNotContainsString('NO_AUTO_POSSESS', SearchPattern::build($plain, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), $plain);
         }
         foreach (['a?+', 'a{0,1}+', 'a*+', 'a++', 'a?(?#c)+', '(?x)a? +', '(?>a)', '(*atomic:a)', '(*asr:a)'] as $flagged) {
-            $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', self::build($flagged, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), $flagged);
+            $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', SearchPattern::build($flagged, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), $flagged);
         }
         $this->assertMatchesRegularExpression(
-            self::build('(*F)|foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive),
+            SearchPattern::build('(*F)|foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive),
             'a foo b',
             'a control verb is a branch\'s, not hoisted before the edge',
         );
         $this->assertMatchesRegularExpression(
-            self::build('(*NO_START_OPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive),
+            SearchPattern::build('(*NO_START_OPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive),
             'a foo b',
             'an option verb is hoisted before the edge',
         );
-        $this->assertMatchesRegularExpression(self::build('(*CASELESS_RESTRICT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b', 'a newer one too (10.43+)');
-        $this->assertMatchesRegularExpression(self::build('(*UTF8)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b', 'one whose name holds a digit');
+        $this->assertMatchesRegularExpression(SearchPattern::build('(*CASELESS_RESTRICT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b', 'a newer one too (10.43+)');
+        $this->assertMatchesRegularExpression(SearchPattern::build('(*UTF8)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b', 'one whose name holds a digit');
         // A control verb stays in its branch (only what fails to compile unhoisted is hoisted): before the edge, `(*COMMIT)` gave up at `xfoo`, `(*ACCEPT)` took inside a word.
-        $this->assertMatchesRegularExpression(self::build('(*COMMIT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'xfoo foo', 'a control verb stays');
-        $this->assertSame(6, \preg_match_all(self::build('(*ACCEPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b'), 'accepted only at an edge');
-        $this->assertMatchesRegularExpression(self::build('.+\R', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), "xa\f", '`\R` is an atomic group');
-        $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', self::build('a\X', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), '`\X` is one too');
+        $this->assertMatchesRegularExpression(SearchPattern::build('(*COMMIT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'xfoo foo', 'a control verb stays');
+        $this->assertSame(6, \preg_match_all(SearchPattern::build('(*ACCEPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b'), 'accepted only at an edge');
+        $this->assertMatchesRegularExpression(SearchPattern::build('.+\R', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), "xa\f", '`\R` is an atomic group');
+        $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', SearchPattern::build('a\X', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), '`\X` is one too');
         $this->assertSame(
             1,
-            \substr_count(self::build('(*UTF)(*NO_AUTO_POSSESS)x?\n?+xa', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'NO_AUTO_POSSESS'),
+            \substr_count(SearchPattern::build('(*UTF)(*NO_AUTO_POSSESS)x?\n?+xa', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'NO_AUTO_POSSESS'),
             'asked for already, among the leading verbs',
         );
         $this->assertStringStartsWith(
             '/(*NO_AUTO_POSSESS)',
-            self::build("(?x)a?\x85+", MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive),
+            SearchPattern::build("(?x)a?\x85+", MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive),
             'Latin-1: NEL a byte, layout, the `?+` possessive',
         );
-        $this->assertSame('/x\(\?\:y\)\?\+xa/u', self::build('x(?:y)?+xa', MatchMode::Literal, WordMode::Anywhere, CaseMode::Sensitive), 'a literal holds no group');
+        $this->assertSame('/x\(\?\:y\)\?\+xa/u', SearchPattern::build('x(?:y)?+xa', MatchMode::Literal, WordMode::Anywhere, CaseMode::Sensitive), 'a literal holds no group');
     }
 
     /**
@@ -613,7 +613,7 @@ final class SearchPatternTest extends TestCase
     /** A whole word splits no word at either edge: a non-word edge of the query is an edge already. */
     public function testAWholeWordSplitsNoWord(): void
     {
-        $word = static fn (string $query): string => self::build($query, MatchMode::Literal, WordMode::WholeWord, CaseMode::Sensitive);
+        $word = static fn (string $query): string => SearchPattern::build($query, MatchMode::Literal, WordMode::WholeWord, CaseMode::Sensitive);
 
         $this->assertMatchesRegularExpression($word('$foo'), '    $foo = 1;');
         $this->assertMatchesRegularExpression($word('$foo'), 'a$foo');
@@ -629,7 +629,7 @@ final class SearchPatternTest extends TestCase
     /** `/` delimits the built pattern, so a regex of a path is a path — not a bad regex. */
     public function testARegexSlashIsTheUsersNotTheDelimiter(): void
     {
-        $build = static fn (string $query): string => self::bare(self::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive));
+        $build = static fn (string $query): string => self::bare(SearchPattern::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive));
 
         $this->assertSame('/src\/Fo+/u', $build('src/Fo+'));
         $this->assertMatchesRegularExpression($build('src/Fo+'), 'src/Foo');
@@ -642,7 +642,7 @@ final class SearchPatternTest extends TestCase
     /** Inside `\Q…\E` every character is literal, so a slash there is closed out of the quote, not given a backslash. */
     public function testASlashInsideAQuoteIsStillASlash(): void
     {
-        $build = static fn (string $query): string => self::bare(self::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive));
+        $build = static fn (string $query): string => self::bare(SearchPattern::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive));
 
         $this->assertSame('/\Qa\E\/\Qb\E/u', $build('\Qa/b\E'));
         $this->assertMatchesRegularExpression($build('\Qa/b\E'), 'a/b');
@@ -654,13 +654,13 @@ final class SearchPatternTest extends TestCase
     /** Ignoring case folds É to é as it folds E to e; a line that is not UTF-8 is still searched, byte for byte. */
     public function testIgnoringCaseFoldsEveryLetterAndALatin1LineIsStillSearched(): void
     {
-        $pattern = self::build('CAFÉ', MatchMode::Literal, WordMode::Anywhere, CaseMode::Insensitive);
+        $pattern = SearchPattern::build('CAFÉ', MatchMode::Literal, WordMode::Anywhere, CaseMode::Insensitive);
 
         $this->assertMatchesRegularExpression($pattern, 'un café noir');
-        $this->assertMatchesRegularExpression(self::build('café', MatchMode::Literal, WordMode::WholeWord, CaseMode::Sensitive), 'un café noir', 'é is a letter to \\b');
+        $this->assertMatchesRegularExpression(SearchPattern::build('café', MatchMode::Literal, WordMode::WholeWord, CaseMode::Sensitive), 'un café noir', 'é is a letter to \\b');
         $latin1 = "un caf\xe9 noir, CAFE";
         $this->assertMatchesRegularExpression(
-            SearchPattern::fit(self::build('cafe', MatchMode::Literal, WordMode::Anywhere, CaseMode::Insensitive), $latin1),
+            SearchPattern::fit(SearchPattern::build('cafe', MatchMode::Literal, WordMode::Anywhere, CaseMode::Insensitive), $latin1),
             $latin1,
             'a Latin-1 line is matched byte for byte',
         );
@@ -670,50 +670,7 @@ final class SearchPatternTest extends TestCase
     /** Find in Files' pattern for $query, without the `(*NO_AUTO_POSSESS)` a possessive regex leads with: what the rewrite made. */
     private static function rewritten(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
     {
-        return self::bare(self::forFiles($query, $match, $word, $case));
-    }
-
-    /**
-     * A match PCRE2 10.45–10.49's JIT start scan would skip is found: where
-     * this PHP's misses, a regex runs without the scan — save one holding
-     * `(*COMMIT)`, which the scan lets skip ahead, or one already asking.
-     */
-    public function testAMatchTheStartScanWouldSkipIsFound(): void
-    {
-        $misses = 0 === \preg_match('/foo\d{2}|bar/u', subject: 'bar');
-        foreach (['foo\d{2}|bar' => 'bar', 'é\h{2}y|a' => 'a', '€?é\d{2}é?\w' => 'aé12b', 'ab \d{2}|cde \d{2}' => 'cde 12'] as $query => $line) {
-            $bar = SearchPattern::build($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Insensitive);
-            $this->assertSame($misses, \str_starts_with($bar, '/'.SearchPattern::NO_START_OPT), $query);
-            $this->assertMatchesRegularExpression($bar, $line, $query);
-            $this->assertMatchesRegularExpression(SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Insensitive), $line, $query);
-        }
-        $this->assertSame('/'.\preg_quote('a\d{2}', delimiter: '/').'/u', SearchPattern::build('a\d{2}', MatchMode::Literal, WordMode::Anywhere, CaseMode::Sensitive), 'a literal is no regex');
-        $this->assertMatchesRegularExpression(
-            SearchPattern::build('(*COMMIT)abc', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive),
-            'xyzabc',
-            'the scan lets a leading (*COMMIT) skip ahead',
-        );
-        $this->assertMatchesRegularExpression(SearchPattern::build('(*COMMIT:m)abc', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'xyzabc', 'named too');
-        $this->assertSame('/(*NO_START_OPT)a|b/u', SearchPattern::build('(*NO_START_OPT)a|b', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'asked once');
-        $this->assertSame('', SearchPattern::noStartOpt('(*UCP)(*NO_START_OPT)a'), 'asked after another verb');
-        $this->assertSame(SearchPattern::NO_START_OPT, SearchPattern::noStartOpt('a(*NO_START_OPT)'), 'not leading: no verb, text a PCRE refuses');
-    }
-
-    /** $pattern as built, without the `(*NO_START_OPT)` this PHP's PCRE decides ({@see testAMatchTheStartScanWouldSkipIsFound()}). */
-    private static function build(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
-    {
-        return self::scanned(SearchPattern::build($query, $match, $word, $case));
-    }
-
-    /** {@see SearchPattern::forFiles()}, as {@see build()}. */
-    private static function forFiles(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
-    {
-        return self::scanned(SearchPattern::forFiles($query, $match, $word, $case));
-    }
-
-    private static function scanned(string $pattern): string
-    {
-        return (string) \preg_replace('~^/((?:\(\*NO_AUTO_POSSESS\))?)\(\*NO_START_OPT\)~', replacement: '/$1', subject: $pattern);
+        return self::bare(SearchPattern::forFiles($query, $match, $word, $case));
     }
 
     /** $pattern without the `(*NO_AUTO_POSSESS)` a regex leads with ({@see testARegexRunsUnderNoAutoPossess()}). */

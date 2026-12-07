@@ -1255,7 +1255,7 @@ final class ProjectSearchTest extends TestCase
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);
         $this->assertEqualsCanonicalizing(
-            ['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)(*NO_AUTO_POSSESS)(*NO_START_OPT)x?(?:y)?+xa .'],
+            ['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)(*NO_AUTO_POSSESS)x?(?:y)?+xa .'],
             \array_map($tail, $asked()),
             'taken: handed it',
         );
@@ -1287,7 +1287,7 @@ final class ProjectSearchTest extends TestCase
         $this->awaitSearch($taken, query: '[0-9]', options: $regex);
         $this->awaitSearch($taken, query: 'x?(?:y)?+xa', options: $regex);
         $this->assertSame(
-            ['probe (*UCP)x', '-P -- (*UCP)(*NO_START_OPT)[0-9] .', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)(*NO_AUTO_POSSESS)(*NO_START_OPT)x?(?:y)?+xa .'],
+            ['probe (*UCP)x', '-P -- (*UCP)[0-9] .', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)(*NO_AUTO_POSSESS)x?(?:y)?+xa .'],
             \array_map($tail, $asked()),
             '-P taken before: the verb is asked for still',
         );
@@ -1313,7 +1313,7 @@ final class ProjectSearchTest extends TestCase
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?y+xa', options: $regex);
-        $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)(*NO_START_OPT)x?y+xa .'], \array_map($tail, $asked()), 'a regex that wants none asks nothing more');
+        $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)x?y+xa .'], \array_map($tail, $asked()), 'a regex that wants none asks nothing more');
     }
 
     /**
@@ -1346,13 +1346,13 @@ final class ProjectSearchTest extends TestCase
         $this->awaitSearch($search, query: '\d+', options: $regex);
         $this->awaitSearch($search, query: '\d+', options: $regex);
         $this->assertSame(
-            ['probe (*UCP)x', '-P -- (*UCP)(*NO_START_OPT)\p{Nd}+ .', '-P -- (*UCP)(*NO_START_OPT)\p{Nd}+ .'],
+            ['probe (*UCP)x', '-P -- (*UCP)\p{Nd}+ .', '-P -- (*UCP)\p{Nd}+ .'],
             [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))],
             'PCRE, and grep asked once',
         );
         $this->awaitSearch($search, query: '\p{Lu}', options: new SearchOptions(regex: true));
         $anyCased = 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a'); // this PHP's reading, which a PHP on PCRE2 10.42 shares with that grep
-        $this->assertSame('-P -- (*UCP)(*NO_START_OPT)'.($anyCased ? '\p{L&}' : '\p{Lu}').' .', $tail($asked()[3] ?? ''), 'run caseless (-i): a cased letter as this PHP reads it');
+        $this->assertSame('-P -- (*UCP)'.($anyCased ? '\p{L&}' : '\p{Lu}').' .', $tail($asked()[3] ?? ''), 'run caseless (-i): a cased letter as this PHP reads it');
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'needle');
@@ -1373,7 +1373,7 @@ final class ProjectSearchTest extends TestCase
         $cache = new TempProject([]);
         $this->awaitSearch(new ProjectSearch($cache->dir, new FakeRemoteTransport($project->dir)->filesystem($cache->dir)), query: '\d+', options: $regex);
         $searched = \array_values(\array_filter($asked(), static fn (string $line): bool => !\str_starts_with($line, 'probe ')));
-        $this->assertSame(['-P -- (*UCP)(*NO_START_OPT)\p{Nd}+ .'], \array_map($tail, $searched), "the server's grep was asked about -P itself, said it takes it, and reads it as PCRE");
+        $this->assertSame(['-P -- (*UCP)\p{Nd}+ .'], \array_map($tail, $searched), "the server's grep was asked about -P itself, said it takes it, and reads it as PCRE");
 
         // A remote project whose server is not reached yet is searched here,
         // by this machine's grep: -P is asked for, and taken.
@@ -1395,7 +1395,7 @@ final class ProjectSearchTest extends TestCase
             new EventDispatcher(),
         );
         $this->awaitSearch(new ProjectSearch($unreached->dir, $remote), query: '\d+', options: $regex);
-        $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)(*NO_START_OPT)\p{Nd}+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'searched here: as PCRE');
+        $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)\p{Nd}+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'searched here: as PCRE');
     }
 
     /**
