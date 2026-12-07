@@ -37,6 +37,9 @@ await() { # await <tries of half a second> <what> <command…>
     done
 }
 
+# PCRE's JIT, which the hardened runtime refuses without the allow-jit entitlement.
+jit=$("$app/Contents/Resources/runtime/php" -r 'preg_match("/a/", "a");' 2>&1)
+[ -z "$jit" ] || fail "PHP's regexes run without JIT: $jit"
 "$app/Contents/Resources/runtime/porta-cli" --version
 # A first launch shows what Porta may ask macOS for, once.
 introduced=$(defaults read io.github.janalis.porta permissionsIntroduced 2>/dev/null || echo 0)

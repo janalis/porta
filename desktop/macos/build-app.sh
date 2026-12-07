@@ -49,9 +49,11 @@ identity=${PORTA_SIGN_IDENTITY:--}
 # Notarization insists on a secure timestamp; an ad hoc signature cannot have one.
 stamp=--timestamp
 [ "$identity" != - ] || stamp=--timestamp=none
-for code in "$runtime/php" "$app/Contents/MacOS/Porta"; do
-    codesign --force --options runtime "$stamp" --sign "$identity" "$code"
-done
+# PHP's PCRE compiles each regex to machine code; under the hardened runtime that needs
+# allow-jit, or PHP warns "Allocation of JIT memory failed" and every regex runs interpreted
+# (3.2x slower over the repo's own src/, measured on the 2026-12 app).
+codesign --force --options runtime "$stamp" --entitlements "$here/php.entitlements" --sign "$identity" "$runtime/php"
+codesign --force --options runtime "$stamp" --sign "$identity" "$app/Contents/MacOS/Porta"
 codesign --force --options runtime "$stamp" --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 echo "$app"
