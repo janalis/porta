@@ -134,20 +134,7 @@ final class TypedLineBreaks
             }
         }
 
-        return self::possessable(self::joined($outside, $chosen), $pattern);
-    }
-
-    /**
-     * $made, where it rewrote $pattern and PCRE2's auto-possessification
-     * would read it wrong ({@see AutoPossession}), under `(*NO_AUTO_POSSESS)`
-     * — not added twice: one among the leading verbs is kept. One it left as
-     * typed is read as the find bar reads it.
-     */
-    private static function possessable(string $made, string $pattern): string
-    {
-        $asked = 1 === \preg_match('/^.(?:\(\*[A-Z_]+(?:=\d+)?\))*\(\*NO_AUTO_POSSESS\)/', $made);
-
-        return $made !== $pattern && !$asked && AutoPossession::trips($made) ? $made[0].'(*NO_AUTO_POSSESS)'.\substr($made, offset: 1) : $made;
+        return AutoPossession::escaped(self::joined($outside, $chosen));
     }
 
     /**
@@ -212,6 +199,7 @@ final class TypedLineBreaks
         $head = \implode('', \array_column(\array_slice($pieces, offset: 0, length: $opener), column_key: 0));
         $body = \array_slice($pieces, $opener);
         $text = \array_column($body, column_key: 0);
+        $atoms = PcreReading::atoms($body, utf: true); // a possessive's `+` after a comment, `\Q\E` or layout is one
         $typed = $head.\implode('', $text);
         $readsPast = self::readsPastItsEnd($text, $readers);
         $loose = self::looseThen($text);
@@ -224,7 +212,7 @@ final class TypedLineBreaks
             ($readsPast && $varies)
             || ($then && self::breakInBranches($body))
             || ($loose && $varies)
-            || CopyHazards::atomic($text, \array_map(self::holdsBreak(...), \array_column($body, column_key: 0), \array_column($body, column_key: 1)));
+            || CopyHazards::atomic(\array_column($atoms, column_key: 0), \array_map(self::holdsBreak(...), \array_column($atoms, column_key: 0), \array_column($atoms, column_key: 1)));
         $readsInNested = CopyHazards::inNestedBehind($text, static fn (string $piece, string $next): bool => self::readsPast($piece, $next, $readers));
         // A (*THEN) in a nested lookbehind: once copied into branches, the copies' `|` would hold it; of two lengths, as
         // anywhere, it fails it before its other is tried.

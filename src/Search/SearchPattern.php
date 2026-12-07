@@ -26,7 +26,9 @@ final class SearchPattern
             $body = MatchMode::Literal === $match ? self::EDGE.'(?:'.$body.')'.self::EDGE : self::wrapped($body, $unicode);
         }
 
-        return '/'.$body.'/'.(CaseMode::Sensitive === $case ? '' : 'i').$unicode;
+        $pattern = '/'.$body.'/'.(CaseMode::Sensitive === $case ? '' : 'i').$unicode;
+
+        return MatchMode::Regex === $match ? AutoPossession::escaped($pattern) : $pattern; // read as PCRE2 defines it
     }
 
     /** No word character on both sides: a whole word's edge. */

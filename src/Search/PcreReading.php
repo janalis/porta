@@ -193,6 +193,43 @@ final class PcreReading
         return self::opens($piece) && self::looks($piece, $next, opener: '/^\?<[=!*]/', names: self::BEHIND);
     }
 
+    /**
+     * $pieces read as atoms: under $utf a UTF-8 character whole (a piece is a
+     * byte), and what is no atom left out — a comment, an empty quote's ends,
+     * `(?x)` layout: PCRE2's list, U+0085, U+200E, U+200F, U+2028 and U+2029
+     * under UTF, NEL's byte without.
+     *
+     * @param list<array{string, int}> $pieces
+     *
+     * @return list<array{string, int}>
+     */
+    // @mago-expect lint:no-boolean-flag-parameter -- whether the pattern is UTF-8 is the one fact the reading takes
+    public static function atoms(array $pieces, bool $utf): array
+    {
+        $texts = [];
+        $layouts = [];
+        foreach ($pieces as [$piece, $layout]) {
+            $last = \array_key_last($texts); // null only first, where a delimiter or an opener is
+            if ($utf && null !== $last && 1 === \preg_match('/^[\x80-\xBF]$/', $piece)) {
+                $texts[$last] .= $piece;
+                continue;
+            }
+            $texts[] = $piece;
+            $layouts[] = $layout;
+        }
+        $atoms = \array_map(static fn (string $text, int $layout): array => [$text, $layout], $texts, $layouts);
+
+        return \array_values(\array_filter($atoms, static fn (array $atom): bool => !self::noAtom($atom[0], $atom[1])));
+    }
+
+    /** Whether $piece, under $layout, is no atom: a comment, an empty quote's ends, `(?x)` layout. */
+    private static function noAtom(string $piece, int $layout): bool
+    {
+        $space = 1 === \preg_match('/^(?:[ \t\n\x0B\f\r\x85]|\xC2\x85|\xE2\x80[\x8E\x8F\xA8\xA9])$/', $piece);
+
+        return \str_starts_with($piece, '(?#') || \in_array($piece, ['\Q\E', '\E'], strict: true) || (self::LAYOUT === $layout && ($space || \str_starts_with($piece, '#')));
+    }
+
     /** Whether $piece opens a group: `(`, `(?x:`, `(?:`, `(*atomic:`. */
     public static function opens(string $piece): bool
     {

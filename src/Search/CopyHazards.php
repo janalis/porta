@@ -245,7 +245,7 @@ final class CopyHazards
     private static function quantifies(array $text, int $at): bool
     {
         $from = '}' === $text[$at] ? $at - 1 : $at; // its own `}`, not one before
-        while (1 === \preg_match('/^[\d,]$/', $text[$from] ?? '')) {
+        while (1 === \preg_match('/^[\d,\s]$/', $text[$from] ?? '')) { // `{ 0,1 }`: spaces in a count (10.43+)
             --$from;
         }
 
