@@ -302,6 +302,8 @@ final class SearchPatternTest extends TestCase
             "x?(?>\n*)xa" => 'xa',
             "x?(*asr:\n?)xa" => 'xa',
             "(?x)x?\\\n?#c\n+xa" => 'xa',
+            "(?x)x?\\\n?\u{2028}+xa" => 'xa',
+            "(?x)x?\\\n\u{85}?+xa" => 'xa',
             "x?(?:y|\n)?+xa" => 'xa',
             "x?(?>\n{,1})xa" => 'xa',
             "x?(?>\n?(?#c))xa" => 'xa',
@@ -315,7 +317,8 @@ final class SearchPatternTest extends TestCase
         $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("x\n?y"), 'a break repeated, not possessively');
         $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("(?<=a\n)(?:b)?+c"), 'a possessive group holding no break');
         $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("(?<=a\n)\\r?+c"), 'a possessive CR outside a group');
-        $this->assertSame('/x?(?:\r)?+xa/u', $files('x?(?:\r)?+xa'), 'nothing rewritten: read as the find bar reads it');
+        $this->assertSame("/(*MARK:\n)x?(?:\\r)?+xa/u", $files("(*MARK:\n)x?(?:\\r)?+xa"), 'a break left as typed: read as the find bar reads it');
+        $this->assertStringNotContainsString('NO_AUTO_POSSESS', $files("x?(*asr:\n?)xa"), "a script run's atomic group trips nothing");
         $this->assertSame(1, \substr_count($files("(*NO_AUTO_POSSESS)x?\n?+xa"), 'NO_AUTO_POSSESS'), 'asked for already');
         $this->assertSame(1, \substr_count($files("(*UTF)(*NO_AUTO_POSSESS)x?\n?+xa"), 'NO_AUTO_POSSESS'), 'among the leading verbs');
     }

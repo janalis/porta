@@ -28,6 +28,10 @@ final class AutoPossession
         $text = [];
         $layouts = [];
         foreach (PcreReading::pieces($made) as [$piece, $layout]) {
+            if (1 === \preg_match('/^[\x80-\xBF]$/', $piece)) {
+                $text[\count($text) - 1] .= $piece; // a UTF-8 character read whole (the delimiter comes first)
+                continue;
+            }
             $text[] = $piece;
             $layouts[] = $layout;
         }
@@ -42,7 +46,7 @@ final class AutoPossession
             }
             [$frames, $after] = match (true) {
                 self::ignored($piece, $layouts[$at] ?? PcreReading::TEXT) => [$frames, $after],
-                PcreReading::opens($piece) => [[...$frames, [CopyHazards::opensAtomic($piece, $next), false]], self::NONE],
+                PcreReading::opens($piece) => [[...$frames, [self::atomic($piece, $next), false]], self::NONE],
                 ')' === $piece => self::closed($frames),
                 '\r' === $piece => [self::holding($frames), self::NONE],
                 default => [$frames, self::quantifying($after, $piece)],
@@ -52,10 +56,22 @@ final class AutoPossession
         return $found;
     }
 
-    /** Whether $piece, under $layout, is no atom: a comment, an empty quote's ends, `(?x)` layout. */
+    /**
+     * Whether $piece, under $layout, is no atom: a comment, an empty quote's
+     * ends, `(?x)` layout — Unicode's too under UTF (U+0085, U+200E, U+200F,
+     * U+2028, U+2029: PCRE2's list).
+     */
     private static function ignored(string $piece, int $layout): bool
     {
-        return \str_starts_with($piece, '(?#') || \in_array($piece, ['\Q\E', '\E'], strict: true) || (PcreReading::LAYOUT === $layout && ('' === \trim($piece) || \str_starts_with($piece, '#')));
+        $layoutSpace = 1 === \preg_match('/^[ \t\n\x0B\f\r\x{85}\x{200E}\x{200F}\x{2028}\x{2029}]$/u', $piece);
+
+        return \str_starts_with($piece, '(?#') || \in_array($piece, ['\Q\E', '\E'], strict: true) || (PcreReading::LAYOUT === $layout && ($layoutSpace || \str_starts_with($piece, '#')));
+    }
+
+    /** Whether $piece, followed by $next, opens an atomic group that trips it: not a script run's (`(*asr:` — probed). */
+    private static function atomic(string $piece, string $next): bool
+    {
+        return CopyHazards::opensAtomic($piece, $next) && !\in_array($piece, ['(*asr:', '(*atomic_script_run:'], strict: true);
     }
 
     /**
@@ -69,7 +85,7 @@ final class AutoPossession
     private static function closed(array $frames): array
     {
         $held = $frames[\count($frames) - 1][1] ?? false;
-        $enclosing = \array_slice($frames, offset: 0, length: -1);
+        $enclosing = \array_slice($frames, offset: 0, length: -1); // a stray `)` would not compile: Find in Files says so
 
         return [$held ? self::holding($enclosing) : $enclosing, $held ? self::GROUP : self::NONE];
     }

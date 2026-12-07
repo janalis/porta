@@ -134,19 +134,20 @@ final class TypedLineBreaks
             }
         }
 
-        return self::possessable(self::joined($outside, $chosen));
+        return self::possessable(self::joined($outside, $chosen), $pattern);
     }
 
     /**
-     * $made, where PCRE2's auto-possessification would read it wrong ({@see
-     * AutoPossession}), under `(*NO_AUTO_POSSESS)` — not added twice: one
-     * among the leading verbs is kept.
+     * $made, where it rewrote $pattern and PCRE2's auto-possessification
+     * would read it wrong ({@see AutoPossession}), under `(*NO_AUTO_POSSESS)`
+     * — not added twice: one among the leading verbs is kept. One it left as
+     * typed is read as the find bar reads it.
      */
-    private static function possessable(string $made): string
+    private static function possessable(string $made, string $pattern): string
     {
         $asked = 1 === \preg_match('/^.(?:\(\*[A-Z_]+(?:=\d+)?\))*\(\*NO_AUTO_POSSESS\)/', $made);
 
-        return !$asked && AutoPossession::trips($made) ? $made[0].'(*NO_AUTO_POSSESS)'.\substr($made, offset: 1) : $made;
+        return $made !== $pattern && !$asked && AutoPossession::trips($made) ? $made[0].'(*NO_AUTO_POSSESS)'.\substr($made, offset: 1) : $made;
     }
 
     /**
