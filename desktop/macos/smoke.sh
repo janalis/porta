@@ -39,7 +39,7 @@ await() { # await <tries of half a second> <what> <command…>
 
 # PCRE's JIT, which the hardened runtime refuses without the allow-jit entitlement.
 # Run as Porta runs it (porta-cli): no ini, so none on this machine hides the warning.
-jit=$(env -u PHPRC -u PHP_INI_SCAN_DIR "$app/Contents/Resources/runtime/php" -n -d display_errors=stderr -d pcre.jit=1 -r 'preg_match("/a/", "a");' 2>&1) || fail "PHP did not run: $jit"
+jit=$(env -u PHPRC -u PHP_INI_SCAN_DIR "$app/Contents/Resources/runtime/php" -n -d display_errors=stderr -d pcre.jit=1 -r 'echo PCRE_JIT_SUPPORT ? "" : "PHP is built without it"; preg_match("/a/", "a");' 2>&1) || fail "PHP did not run: $jit"
 [ -z "$jit" ] || fail "PHP's regexes run without JIT: $jit"
 "$app/Contents/Resources/runtime/porta-cli" --version
 # A first launch shows what Porta may ask macOS for, once.

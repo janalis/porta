@@ -49,6 +49,12 @@ final class GrepAnswers
         return $this->takes[$flag] ?? false;
     }
 
+    /** Whether grep has said it does not take $flag. */
+    public function refuses(string $flag): bool
+    {
+        return \array_key_exists($flag, $this->takes) && !$this->takes[$flag];
+    }
+
     /** Whether grep has said, either way, whether it takes $flag. */
     public function answered(string $flag): bool
     {

@@ -221,10 +221,10 @@ final class ProjectSearch
         if (null !== $regex) {
             $this->answers->ask('-P'.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::ASKED, '/dev/null']));
             $questions[] = '-P'.$where;
-        }
-        if (null !== $regex && GrepPcre::wantsNoAutoPossess($regex)) {
-            $this->answers->ask(self::POSSESS.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::POSSESS_ASKED, '/dev/null']));
-            $questions[] = self::POSSESS.$where;
+            if (!$this->answers->refuses('-P'.$where) && GrepPcre::wantsNoAutoPossess($regex)) { // no -P: the answer would never count
+                $this->answers->ask(self::POSSESS.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::POSSESS_ASKED, '/dev/null']));
+                $questions[] = self::POSSESS.$where;
+            }
         }
         // Parked till the answers it needs land; a cancel drops it.
         $this->answers->whenAnswered($this, $questions, $search);

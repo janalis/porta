@@ -1228,11 +1228,6 @@ final class ProjectSearchTest extends TestCase
     }
 
     /**
-     * grep picks the lines, so it reads a regex as the find bar does: PCRE
-     * (`-P`) where this grep takes it — GNU's ERE reads `\d` as a `d` — asked
-     * once; ERE where it does not, and on a server, whose grep nobody asked.
-     */
-    /**
      * A regex that wants `(*NO_AUTO_POSSESS)` (PCRE2Project/pcre2#1100) asks
      * grep whether it takes it, and is handed it only where it does: a PCRE
      * before 8.34 refuses it, and has no auto-possessification to turn off.
@@ -1242,11 +1237,11 @@ final class ProjectSearchTest extends TestCase
         $project = new TempProject(['src/A.php' => "<?php\n// xa\n"]);
         $tools = new TempProject([], 'porta-possessgrep-');
         $log = $tools->path('argv.log');
-        $grep = static function (int $possess) use ($tools, $log): void {
-            // -P is taken (no match: 1); the verb as $possess says; a search says what it was asked.
+        $grep = static function (int $possess, int $pcre = 1) use ($tools, $log): void {
+            // -P as $pcre says (1, taken: no match), the verb as $possess; a search says what it was asked.
             $tools->write(
                 'grep',
-                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; [ \"\$2\" = '(*NO_AUTO_POSSESS)x' ] && exit {$possess}; exit 1; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
+                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; [ \"\$2\" = '(*NO_AUTO_POSSESS)x' ] && exit {$possess}; exit {$pcre}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
             );
             \chmod($tools->path('grep'), permissions: 0o755);
             \file_put_contents($log, data: '');
@@ -1270,10 +1265,31 @@ final class ProjectSearchTest extends TestCase
         $this->assertCount(1, $found, 'the built-in engine, which reads it right');
 
         $grep(1);
+        $taken = new ProjectSearch($project->dir);
+        $this->awaitSearch($taken, query: '[0-9]', options: $regex);
+        $this->awaitSearch($taken, query: 'x?(?:y)?+xa', options: $regex);
+        $this->assertSame(
+            ['probe (*UCP)x', '-P -- (*UCP)[0-9] .', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)(*NO_AUTO_POSSESS)x?(?:y)?+xa .'],
+            \array_map($tail, $asked()),
+            '-P taken before: the verb is asked for still',
+        );
+
+        $grep(1, pcre: 2);
+        $refused = new ProjectSearch($project->dir);
+        $this->awaitSearch($refused, query: '[0-9]', options: $regex);
+        $this->awaitSearch($refused, query: 'x?(?:y)?+xa', options: $regex);
+        $this->assertSame(['probe (*UCP)x', '-E -- [0-9] .'], \array_map($tail, $asked()), 'no -P: the verb is never asked for');
+
+        $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?y+xa', options: $regex);
         $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)x?y+xa .'], \array_map($tail, $asked()), 'a regex that wants none asks nothing more');
     }
 
+    /**
+     * grep picks the lines, so it reads a regex as the find bar does: PCRE
+     * (`-P`) where this grep takes it — GNU's ERE reads `\d` as a `d` — asked
+     * once; ERE where it does not, and on a server, whose grep nobody asked.
+     */
     public function testARegexIsReadAsPcreWhereGrepCanReadIt(): void
     {
         $project = new TempProject(['src/A.php' => "<?php\n// needle\n"]); // no history: grep is handed `.`

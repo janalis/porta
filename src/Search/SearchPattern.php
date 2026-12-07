@@ -39,8 +39,9 @@ final class SearchPattern
      * auto-possessification makes an `x?` before a group repeated
      * possessively, or in an atomic group, possessive too, so `x?(?:y)?+xa`
      * misses `xa` (PCRE2 10.49; PCRE2Project/pcre2#1100, open). Any
-     * possessive quantifier or atomic group asks for it, a group's shape not
-     * read: every rule for those shapes leaked one. Not for every regex: the
+     * possessive quantifier or atomic group — `\R` and `\X` are ones — asks
+     * for it, a group's shape not read: every rule for those shapes leaked
+     * one. A $regex leading with the verb already gets none. Not for every regex: the
      * verb costs about 1.4x without JIT (the repo's 248,063 lines, ten
      * queries, A/B; nothing measured with it).
      */
