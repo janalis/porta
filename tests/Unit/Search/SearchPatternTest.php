@@ -272,10 +272,32 @@ final class SearchPatternTest extends TestCase
             $files("(*ANYCRLF)(?<=(a)\n.)c"),
             'under (*ANYCRLF) it takes no CR, reading nothing past it',
         );
-        foreach (["(?<!(*THEN)\na?)b", "(?<=(*THEN)a{1,2}\n)b", "(?<=a(*THEN)(?:x\n|y))b"] as $varies) { // a loose (*THEN) the copies' `|` would hold, the lookbehind of more than one length as typed
+        foreach ([
+            "(?<!(*THEN)\na?)b",
+            "(?<=(*THEN)a{1,2}\n)b",
+            "(?<=a(*THEN)(?:x\n|y))b",
+            "(?<!(*THEN)\n\\R)b",
+            "(?<!(*THEN)\n\\X)b",
+            "(a?)(?<!(*THEN)\n\\1)b",
+            "(?<n>a?)(?<!(*THEN)\n\\k<n>)b",
+            "(a?)(?<!(*THEN)\n\\g{1})b",
+            "(?<=(*THEN)\n(?1))b(a|bc)",
+            "(?<=(*THEN)\n(?&n))b(?<n>a|bc)",
+            "(?<=(*THEN)\n(?P>n))b(?P<n>a|bc)",
+            "(?<=(*THEN)\n(?+1))b(a|bc)",
+            "(?<=(*THEN)\n\\g<1>)b(a|bc)",
+            "(a)?(?<!(*THEN)\n(?(1)a))b",
+        ] as $varies) { // a loose (*THEN) the copies' `|` would hold, the lookbehind of more than one length as typed
             $this->assertSame('/'.$varies.'/u', $files($varies), $varies);
         }
         $this->assertSame("/(?<=(*THEN)(?>a)\n|(*THEN)(?>a){$crlf})b/u", $files("(?<=(*THEN)(?>a)\n)b"), 'the `?` of `(?>` is no quantifier');
+        $this->assertSame("/(?<=(*THEN)\\x41\\d\n|(*THEN)\\x41\\d{$crlf})b/u", $files("(?<=(*THEN)\\x41\\d\n)b"), 'an escape of one character is of one length');
+        $this->assertSame(
+            $twoLengths ? "/(*CRLF)(?s)(?<=(x){$anywhere}.)c/u" : "/(*CRLF)(?s)(?<=(x)\n.)c/u",
+            $files("(*CRLF)(?s)(?<=(x)\n.)c"),
+            'under (?s) a `.` takes a CR, reading nothing past it',
+        );
+        $this->assertSame("/(*CRLF)(?s)(?<=(x)\n\\N)c/u", $files("(*CRLF)(?s)(?<=(x)\n\\N)c"), 'a `\\N` reads on still');
         $this->assertSame("/(?<=(?:x(?=y\n)|z)c|(?:x(?=y{$crlf})|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a break in an assertion is of no length either');
         $this->assertSame("/(?<=(?<=b\n|c)x(?=y)|(?<=b{$crlf}|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'nor in a lookbehind');
         $this->assertSame("/(?<=a\n|yz(?:c)(?=b)|a{$crlf}|yz(?:c)(?=b))b/u", $files("(?<=a\n|yz(?:c)(?=b))b"), "the lookbehind's own branches");

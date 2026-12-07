@@ -91,8 +91,8 @@ final class TypedLineBreaks
         $readers = [
             ...self::READS_PAST,
             ...(1 === \preg_match('/\(\?[\^a-zA-Z-]*m/', $pattern) ? ['^'] : []),
-            // Under (*CRLF) a `.` at a CR reads on: it takes none followed by a `\n`.
-            ...("\r\n" === PcreReading::lineBreak($pattern) ? ['.', '\N'] : []),
+            // Under (*CRLF) a `.` at a CR reads on: it takes none followed by a `\n` — unless `(?s)` may be on; `\N` always.
+            ...("\r\n" === PcreReading::lineBreak($pattern) ? ['\N', ...(1 === \preg_match('/\(\?[\^a-zA-Z-]*s/', $pattern) ? [] : ['.'])] : []),
         ];
         foreach ([...PcreReading::pieces($pattern), ['', PcreReading::TEXT, false]] as [$piece, $layout, $inBehind]) {
             if ($inBehind) {
@@ -186,14 +186,31 @@ final class TypedLineBreaks
 
     /**
      * Whether $text, a lookbehind's body, may be of more than one length as
-     * typed: it holds a quantifier (`?` but not the one of `(?`, `{`; a `*`
-     * or `+` would not compile there) or a `|`. A `{2}` counts too.
+     * typed — what PCRE lets vary there: a quantifier (`?` but not the one
+     * of `(?`, `{`, a `{2}` too), a `|`, a condition, `\R`, a backreference
+     * (`\1`, `\k`, `\g`) or a call (`(?1)`, `(?&n)`, `(?P>n)`, `\g<1>`). A
+     * `*`, `+`, `\X`, `\C` or `(?R)` would not compile there.
      *
      * @param list<string> $text
      */
     private static function mayVary(array $text): bool
     {
-        return \array_any($text, static fn (string $piece, int $at): bool => \in_array($piece, ['{', '|'], strict: true) || ('?' === $piece && '(' !== ($text[$at - 1] ?? '')));
+        return \array_any($text, static fn (string $piece, int $at): bool => self::varies(
+            $piece,
+            ($text[$at - 2] ?? '').($text[$at - 1] ?? ''),
+            \implode('', \array_slice($text, $at + 1, length: 3)),
+        ));
+    }
+
+    /** Whether $piece, after $before and followed by $next, may stand for more than one length. */
+    private static function varies(string $piece, string $before, string $next): bool
+    {
+        return (
+            \in_array($piece, ['{', '|'], strict: true)
+            || ('?' === $piece && !\str_ends_with($before, '('))
+            || ('(' === $piece && ('(?' === $before || 1 === \preg_match('/^\?(?:[\d+&-]|P>)/', $next)))
+            || 1 === \preg_match('/^\\\\(?:[Rkg]|[1-9])/', $piece)
+        );
     }
 
     /**
