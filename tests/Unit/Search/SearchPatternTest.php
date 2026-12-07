@@ -269,7 +269,14 @@ final class SearchPatternTest extends TestCase
         $this->assertDoesNotMatchRegularExpression($files("(?<=x(?!\nz)\n)z"), "x\nz", 'no copy mixes a `(?!` break with another: as typed on an LF line');
         $this->assertMatchesRegularExpression($files("(?<=x(?!\nq)\n)z"), "x\r\nz");
         $this->assertDoesNotMatchRegularExpression($files("(?<=x(?!\nq)\n)."), "x\r\nq");
-        foreach (["(?<=(?!(?<=b\n))x\n)z", "(?<=(?(?<=b\n)x|y)\n)z", "(?<=(*nlb:b\n)x)y", "(?<=(*negative_lookbehind:b\n)x)y"] as $eitherWay) { // a lookbehind nested in what holds either way: its copies would mix
+        foreach ([
+            "(?<=(?!(?<=b\n))x\n)z",
+            "(?<=(?(?<=b\n)x|y)\n)z",
+            "(?<=(*nlb:b\n)x)y",
+            "(?<=(?>(?<=b\n)x|xy))z",
+            "(?<=(?:(?<=b\n)xy|x)(*THEN)y|q)z",
+            "(?<=a(?:.){2}(?<=(?:\n\b|x\b$)))ba",
+        ] as $eitherWay) { // a break in a nested lookbehind: a copy failing there would take another way
             $this->assertStringNotContainsString($crlf, $files($eitherWay), $eitherWay);
         }
         $this->assertSame("/(?<=^(?:a\n|bc)|^(?:a{$crlf}|bc))x/u", $files("(?<=^(?:a\n|bc))x"), 'with no (?m), `^` reads no character after it');
@@ -322,7 +329,7 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(?<=(*THEN)\n(?|a)|(*THEN){$crlf}(?|a))b/u", $files("(?<=(*THEN)\n(?|a))b"), 'the `|` of `(?|` opens a group: of one length');
         $this->assertSame("/(?<=(?:x(?=y{$anywhere}))c)b/u", $files("(?<=(?:x(?=y\n))c)b"), 'a break in an assertion is of no length either: one form, in every PCRE');
         $this->assertSame("/(?<=(?:x(?=y\n)|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a `|` counts as varying, its branches of one length or not: not measured');
-        $this->assertSame("/(?<=(?<=b\n|c)x(?=y)|(?<=b{$crlf}|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'nor in a lookbehind');
+        $this->assertSame("/(?<=(?<=b\n|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'a break in a nested lookbehind is not branched; reading past its end, not read as anywhere either');
         $this->assertMatchesRegularExpression($files("(?<=(?=(?:x\n|yz))x\n)b"), "x\r\nb", "nor a group's in an assertion");
         foreach (["(?<=(?:\n|a)(*THEN)c|z)b", "(?<=a|(?:x\n|yz)(*THEN)c)b"] as $then) { // a break in branches before a held (*THEN): in the CRLF copy its branch fails early, and another is tried
             $this->assertStringNotContainsString($crlf, $files($then), $then);

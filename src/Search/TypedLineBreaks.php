@@ -28,9 +28,9 @@ namespace Porta\Search;
  *   break; each in a quote is `\E(?:\r\n)\Q`; a class is wrapped as
  *   anywhere, as is a break in a lookahead, of no length, in every branch:
  *   one that mixed `\n` outside with `(?:\r\n)` in a `(?!` would find on
- *   an LF line what as typed is refused (fuzzed, 10.49). One in a
- *   lookbehind nested in a negative assertion or a condition's leaves it
- *   unbranched, for the same reason. Branches of fixed lengths that differ are PCRE's of old, with
+ *   an LF line what as typed is refused (fuzzed, 10.49). One in a nested
+ *   lookbehind leaves it unbranched: an atomic group, a `(*THEN)` or a
+ *   negative around a copy failing there would take another way. Branches of fixed lengths that differ are PCRE's of old, with
  *   no limit, byte for byte too (probed, PCRE2 10.42 and 10.49). One not
  *   copied into branches — holding a capture (the copy would renumber the
  *   groups; even under `(?n)`, not followed), an option set at its top for
@@ -387,8 +387,10 @@ final class TypedLineBreaks
      * another — in a lookahead, of no length, read as anywhere in each: a
      * copy that mixed them would find, on an LF line, what a `(?!\n…)`
      * refused. Null where it holds a capture, sets an option at its top,
-     * has more than four breaks, or one in a lookbehind nested where an
-     * assertion holds either way — negative, or a condition's.
+     * has more than four breaks, or one in a nested lookbehind: its CRLF
+     * copy failing there, an atomic group, a `(*THEN)`, a negative or a
+     * condition around it would take another way — or, of two lengths, it
+     * would read `$` or `\b` past its end (fuzzed, 10.49).
      *
      * @param list<array{string, int}> $body
      */
@@ -396,17 +398,17 @@ final class TypedLineBreaks
     {
         $variants = [''];
         $branches = 1;
-        $frames = [[false, false, false]]; // per group open: in a lookahead, in a lookbehind, in an assertion holding either way
+        $frames = [[false, false]]; // per group open: in a lookahead, in a lookbehind — the innermost
         foreach ($body as $at => [$piece, $layout]) {
-            [$ahead, $behind, $eitherWay] = $frames[\count($frames) - 1] ?? [false, false, false];
+            [$ahead, $behind] = $frames[\count($frames) - 1] ?? [false, false];
             $ways = $ahead ? [self::spelled($piece, $layout)] : self::ways($piece, $layout, \intdiv(16, $branches));
             $branches *= \count($ways);
-            if ($branches > 16 || ($behind && $eitherWay && 1 < \count($ways)) || self::uncopied($body, $at, \count($frames) - 1)) {
+            if ($branches > 16 || ($behind && 1 < \count($ways)) || self::uncopied($body, $at, \count($frames) - 1)) {
                 return null;
             }
             $variants = self::crossed($variants, $ways);
             $frames = match (true) {
-                \str_starts_with($piece, '(') && !\str_ends_with($piece, ')') => [...$frames, self::frame($body, $at, [$ahead, $behind, $eitherWay])],
+                \str_starts_with($piece, '(') && !\str_ends_with($piece, ')') => [...$frames, self::frame($body, $at, [$ahead, $behind])],
                 ')' === $piece => \array_slice($frames, offset: 0, length: -1),
                 default => $frames,
             };
@@ -416,14 +418,13 @@ final class TypedLineBreaks
     }
 
     /**
-     * The frame of the group the piece at $at in $body opens, in $outer: a
-     * lookahead or a lookbehind opened (the innermost counts), and whether
-     * it or one around it holds either way — negative, or a condition's.
+     * The frame of the group the piece at $at in $body opens, in $outer: in
+     * a lookahead or in a lookbehind, the innermost assertion counting.
      *
      * @param list<array{string, int}> $body
-     * @param array{bool, bool, bool} $outer
+     * @param array{bool, bool} $outer
      *
-     * @return array{bool, bool, bool}
+     * @return array{bool, bool}
      */
     private static function frame(array $body, int $at, array $outer): array
     {
@@ -432,11 +433,9 @@ final class TypedLineBreaks
         if (!PcreReading::opensAssertion($piece, $next)) {
             return $outer;
         }
-        $negative = 1 === \preg_match('/^\?<?!/', $next) || 1 === \preg_match('/^\(\*(?:nl[ab]|negative_look(?:ahead|behind)):$/', $piece);
-        $condition = '?' === ($body[$at - 1][0] ?? '') && '(' === ($body[$at - 2][0] ?? '');
         $ahead = PcreReading::opensLookahead($piece, $next);
 
-        return [$ahead, !$ahead, $outer[2] || $negative || $condition];
+        return [$ahead, !$ahead];
     }
 
     /**
