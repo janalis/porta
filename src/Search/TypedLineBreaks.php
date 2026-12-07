@@ -531,8 +531,8 @@ final class TypedLineBreaks
      * copy would change: a capture ({@see PcreReading::opensCapture()}),
      * but not a condition's `(?(` — or, at the top, an option set for the
      * rest, `(?i)`, which the next branch would start under (not a callout,
-     * `(?C)`). (A verb in it is read whole: only a leading one, such as
-     * `(*LIMIT_MATCH=9)`, is not.)
+     * `(?C)`). (A verb in it is read whole, a counted one too:
+     * `(*LIMIT_MATCH=9)`.)
      *
      * @param list<array{string, int}> $body
      */

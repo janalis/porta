@@ -1264,6 +1264,13 @@ final class ProjectSearchTest extends TestCase
         $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x'], \array_map($tail, $asked()), 'unanswered: not grep -P, which would read it wrong');
         $this->assertCount(1, $found, 'the built-in engine, which reads it right');
 
+        $grep(1, pcre: 3);
+        $unanswered = new ProjectSearch($project->dir);
+        $this->awaitSearch($unanswered, query: '[0-9]', options: $regex);
+        $this->awaitSearch($unanswered, query: 'x?(?:y)?+xa', options: $regex);
+        $this->await(static fn (): bool => 2 === \count($asked()), what: '-P asked again, not waited on');
+        $this->assertSame(['probe (*UCP)x', 'probe (*UCP)x'], \array_map($tail, $asked()), '-P unanswered: nor is the verb asked for, held up for');
+
         $grep(1);
         $taken = new ProjectSearch($project->dir);
         $this->awaitSearch($taken, query: '[0-9]', options: $regex);

@@ -49,10 +49,13 @@ final class GrepAnswers
         return $this->takes[$flag] ?? false;
     }
 
-    /** Whether grep has said it does not take $flag. */
-    public function refuses(string $flag): bool
+    /**
+     * Whether grep may yet say it takes $flag: it said so, or has not said —
+     * nor ever left the question unanswered, which no search waits on again.
+     */
+    public function mayTake(string $flag): bool
     {
-        return \array_key_exists($flag, $this->takes) && !$this->takes[$flag];
+        return $this->takes[$flag] ?? !($this->unreliable[$flag] ?? false);
     }
 
     /** Whether grep has said, either way, whether it takes $flag. */
