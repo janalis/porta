@@ -47,7 +47,9 @@ final class SearchPattern
     // @mago-expect lint:no-boolean-flag-parameter -- whether the query is UTF-8 is the one fact the reading takes
     public static function noAutoPossess(string $regex, bool $utf): string
     {
-        return PcreReading::possessive($regex, $utf) ? self::NO_AUTO_POSSESS : '';
+        $asked = \str_contains(PcreReading::leadingOptions($regex), self::NO_AUTO_POSSESS);
+
+        return !$asked && PcreReading::possessive($regex, $utf) ? self::NO_AUTO_POSSESS : '';
     }
 
     /** No word character on both sides: a whole word's edge. */

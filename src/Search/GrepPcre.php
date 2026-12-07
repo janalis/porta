@@ -16,7 +16,7 @@ namespace Porta\Search;
  * text, and `\c\` is one atom.
  *
  * Behind `(*NO_AUTO_POSSESS)` too where the find bar reads it so ({@see
- * SearchPattern::noAutoPossess()}).
+ * SearchPattern::noAutoPossess()}), if this grep takes it.
  *
  * A CRLF line's CR is its ending, which the panel leaves out of the line it
  * matches: grep reads `$` as end-only, so `$`, `\z` and `\Z` are handed as
@@ -46,7 +46,14 @@ namespace Porta\Search;
 final class GrepPcre
 {
     /** What grep is asked whether it takes -P with: one that refuses the verb takes no -P. */
-    public const string ASKED = '(*UCP)'.SearchPattern::NO_AUTO_POSSESS.'x'; // PCRE before 8.34 refuses the second
+    public const string ASKED = '(*UCP)x';
+
+    /**
+     * What grep is asked whether it takes `(*NO_AUTO_POSSESS)` with — only
+     * for a regex that wants it: a PCRE before 8.34 refuses it, and has no
+     * auto-possessification to turn off.
+     */
+    public const string POSSESS_ASKED = SearchPattern::NO_AUTO_POSSESS.'x';
 
     /** How an escape that is one character given by an argument begins: a property or a code. */
     private const array ONE_BY_ARGUMENT = ['\p', '\P', '\x', '\o', '\0', '\N'];
@@ -54,9 +61,16 @@ final class GrepPcre
     /** The atoms without an argument that can take a CR. */
     private const array TAKE_A_CR = ['.', '\s', '\W', '\v', '\R', '\H', '\X', '\C', '\D', '\r', '\cM', '\cm'];
 
-    public static function of(string $regex): string
+    /** Whether $regex wants `(*NO_AUTO_POSSESS)`: grep is asked {@see POSSESS_ASKED} first. */
+    public static function wantsNoAutoPossess(string $regex): bool
     {
-        $handed = '(*UCP)'.SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
+        return '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
+    }
+
+    // @mago-expect lint:no-boolean-flag-parameter -- whether this grep took the verb is the one fact the call carries
+    public static function of(string $regex, bool $possessTaken): string
+    {
+        $handed = '(*UCP)'.($possessTaken ? SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8')) : '');
         $at = 0;
         $groups = 0; // the captures opened so far, or more: a number past them is octal
         foreach (PcreReading::pieces($regex) as [$piece, $layout, , $ahead]) {

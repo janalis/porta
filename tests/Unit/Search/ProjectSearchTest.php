@@ -1232,6 +1232,43 @@ final class ProjectSearchTest extends TestCase
      * (`-P`) where this grep takes it — GNU's ERE reads `\d` as a `d` — asked
      * once; ERE where it does not, and on a server, whose grep nobody asked.
      */
+    /**
+     * A regex that wants `(*NO_AUTO_POSSESS)` (PCRE2Project/pcre2#1100) asks
+     * grep whether it takes it, and is handed it only where it does: a PCRE
+     * before 8.34 refuses it, and has no auto-possessification to turn off.
+     */
+    public function testARegexWantingNoAutoPossessAsksGrepForIt(): void
+    {
+        $project = new TempProject(['src/A.php' => "<?php\n// needle\n"]);
+        $tools = new TempProject([], 'porta-possessgrep-');
+        $log = $tools->path('argv.log');
+        $grep = static function (int $possess) use ($tools, $log): void {
+            // -P is taken (no match: 1); the verb as $possess says; a search says what it was asked.
+            $tools->write(
+                'grep',
+                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; [ \"\$2\" = '(*NO_AUTO_POSSESS)x' ] && exit {$possess}; exit 1; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
+            );
+            \chmod($tools->path('grep'), permissions: 0o755);
+            \file_put_contents($log, data: '');
+        };
+        $asked = static fn (): array => \array_values(\array_filter(\explode("\n", (string) \file_get_contents($log))));
+        $tail = static fn (string $line): string => \str_starts_with($line, 'probe ') ? $line : \substr($line, (int) \strrpos($line, needle: ' -- ') - 2);
+        $regex = new SearchOptions(regex: true, caseSensitive: true);
+        \putenv('PATH='.$tools->dir.':/bin');
+
+        $grep(1);
+        $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);
+        $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)(*NO_AUTO_POSSESS)x?(?:y)?+xa .'], \array_map($tail, $asked()), 'taken: handed it');
+
+        $grep(2);
+        $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);
+        $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)x?(?:y)?+xa .'], \array_map($tail, $asked()), 'refused: handed the regex as typed');
+
+        $grep(1);
+        $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?y+xa', options: $regex);
+        $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)x?y+xa .'], \array_map($tail, $asked()), 'a regex that wants none asks nothing more');
+    }
+
     public function testARegexIsReadAsPcreWhereGrepCanReadIt(): void
     {
         $project = new TempProject(['src/A.php' => "<?php\n// needle\n"]); // no history: grep is handed `.`
@@ -1257,7 +1294,7 @@ final class ProjectSearchTest extends TestCase
         $this->awaitSearch($search, query: '\d+', options: $regex);
         $this->awaitSearch($search, query: '\d+', options: $regex);
         $this->assertSame(
-            ['probe (*UCP)(*NO_AUTO_POSSESS)x', '-P -- (*UCP)\p{Nd}+ .', '-P -- (*UCP)\p{Nd}+ .'],
+            ['probe (*UCP)x', '-P -- (*UCP)\p{Nd}+ .', '-P -- (*UCP)\p{Nd}+ .'],
             [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))],
             'PCRE, and grep asked once',
         );
@@ -1268,11 +1305,11 @@ final class ProjectSearchTest extends TestCase
 
         $grep(2);
         $this->awaitSearch(new ProjectSearch($project->dir), query: '\d+', options: $regex);
-        $this->assertSame(['probe (*UCP)(*NO_AUTO_POSSESS)x'], $asked(), 'no -P, and a regex only PCRE reads: the built-in engine, not ERE');
+        $this->assertSame(['probe (*UCP)x'], $asked(), 'no -P, and a regex only PCRE reads: the built-in engine, not ERE');
         $grep(2);
         $this->awaitSearch(new ProjectSearch($project->dir), query: '[0-9]+', options: $regex);
         $this->assertSame(
-            ['probe (*UCP)(*NO_AUTO_POSSESS)x', '-E -- [0-9]+ .'],
+            ['probe (*UCP)x', '-E -- [0-9]+ .'],
             [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))],
             'no -P, and one ERE reads the same: ERE',
         );
@@ -1303,7 +1340,7 @@ final class ProjectSearchTest extends TestCase
             new EventDispatcher(),
         );
         $this->awaitSearch(new ProjectSearch($unreached->dir, $remote), query: '\d+', options: $regex);
-        $this->assertSame(['probe (*UCP)(*NO_AUTO_POSSESS)x', '-P -- (*UCP)\p{Nd}+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'searched here: as PCRE');
+        $this->assertSame(['probe (*UCP)x', '-P -- (*UCP)\p{Nd}+ .'], [$asked()[0] ?? null, ...\array_map($tail, \array_slice($asked(), offset: 1))], 'searched here: as PCRE');
     }
 
     /**

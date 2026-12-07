@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\Tests\Unit\Widget;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Porta\Editor\Document;
 use Porta\Editor\FindMode;
@@ -685,7 +686,7 @@ final class FindBarWidgetTest extends TestCase
         $this->assertSame("alpha!\nbeta!\n", $doc->getText());
     }
 
-    /** A verb the query leads with — and the `(*NO_AUTO_POSSESS)` every regex does — stays first in the pinned pattern. */
+    /** A verb the query leads with — and the `(*NO_AUTO_POSSESS)` a possessive regex gets — stays first in the pinned pattern. */
     public function testARegexReplaceKeepsLeadingVerbsFirst(): void
     {
         $doc = new Document("x name: alpha\n");
@@ -693,7 +694,7 @@ final class FindBarWidgetTest extends TestCase
         $bar->setFocused(true);
         $bar->open(new FakeFindTarget($doc), mode: FindMode::Replace);
         $bar->handleInput("\x1bx"); // regex mode
-        $this->type($bar, text: '(*LIMIT_MATCH=100000)(*UCP)name: (\w+)');
+        $this->type($bar, text: '(*LIMIT_MATCH=100000)(*UCP)name: (\w++)');
         $bar->handleInput("\t");
         $this->type($bar, text: '$1!');
 
@@ -702,15 +703,21 @@ final class FindBarWidgetTest extends TestCase
         $this->assertSame("x alpha!\n", $doc->getText(), 'expanded: the verb before the pin, not inside it');
     }
 
-    /** A control verb a query leads with is its first branch's: not hoisted out of the pin. */
-    public function testARegexReplaceKeepsAControlVerbInItsBranch(): void
+    /**
+     * A control verb a query leads with is its first branch's: not hoisted out
+     * of the pin, however spelled. (The pin is anchored: hoisted, `(*COMMIT)`,
+     * `(*PRUNE)`, `(*SKIP)`, `(*THEN)` and `(*ACCEPT)` inserted the same.)
+     */
+    #[TestWith(['(*F)|foo(\d)'])]
+    #[TestWith(['(*FAIL)|foo(\d)'])]
+    public function testARegexReplaceKeepsAControlVerbInItsBranch(string $query): void
     {
         $doc = new Document("x foo1 y\n");
         $bar = new FindBarWidget(new Translator('en'));
         $bar->setFocused(true);
         $bar->open(new FakeFindTarget($doc), mode: FindMode::Replace);
         $bar->handleInput("\x1bx"); // regex mode
-        $this->type($bar, text: '(*F)|foo(\d)');
+        $this->type($bar, text: $query);
         $bar->handleInput("\t");
         $this->type($bar, text: '[$1]');
 

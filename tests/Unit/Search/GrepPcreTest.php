@@ -26,7 +26,7 @@ final class GrepPcreTest extends TestCase
             '(*LF)a$' => '(*UCP)(*LF)a(?=\r?\z)', // whatever the newline verb
             '.*\d' => '(*UCP).*\p{Nd}', // `.` unwrapped: kept off the last CR, `.*` was quadratic on a long line
             'foo(?!.)' => '(*UCP)foo(?!(?:(?!\r\z).))', // in a lookahead an atom is kept off the last CR: grep finds foo\r as the panel finds foo
-            '(?=.\s\W\v\R\H\X\C\D\r\cM\cm)' => '(*UCP)(?=(?:(?!\r\z).)(?:(?!\r\z)\s)(?:(?!\r\z)\W)(?:(?!\r\z)\v)(?:(?!\r\z)\R)(?:(?!\r\z)\H)(?:(?!\r\z)\X)(?:(?!\r\z)\C)(?:(?!\r\z)\P{Nd})(?:(?!\r\z)\r)(?:(?!\r\z)\cM)(?:(?!\r\z)\cm))',
+            '(?=.\s\W\v\R\H\X\C\D\r\cM\cm)' => '(*UCP)(*NO_AUTO_POSSESS)(?=(?:(?!\r\z).)(?:(?!\r\z)\s)(?:(?!\r\z)\W)(?:(?!\r\z)\v)(?:(?!\r\z)\R)(?:(?!\r\z)\H)(?:(?!\r\z)\X)(?:(?!\r\z)\C)(?:(?!\r\z)\P{Nd})(?:(?!\r\z)\r)(?:(?!\r\z)\cM)(?:(?!\r\z)\cm))',
             'a(?=[^x])b' => '(*UCP)a(?=(?:(?!\r\z)[^x]))b',
             '(*nla:\r)x' => '(*UCP)(*nla:(?:(?!\r\z)\r))x',
             '(*positive_lookahead:.)' => '(*UCP)(*positive_lookahead:(?:(?!\r\z).))',
@@ -82,7 +82,7 @@ final class GrepPcreTest extends TestCase
     #[DataProvider('handed')]
     public function testADigitIsUnicodesWhateverPcreGrepLinked(string $regex, string $handed): void
     {
-        $this->assertSame($handed, GrepPcre::of($regex));
+        $this->assertSame($handed, GrepPcre::of($regex, true));
     }
 
     /**
@@ -121,7 +121,7 @@ final class GrepPcreTest extends TestCase
             foreach (['foo', 'fooab', 'foo b', 'foox', 'foo;', "fooa\rX", "foo\rX"] as $line) { // a CR mid-line is still text
                 $this->assertSame(
                     \preg_match('/'.$query.'/u', $line),
-                    \preg_match('/'.GrepPcre::of($query).'/u', $line."\r"),
+                    \preg_match('/'.GrepPcre::of($query, true).'/u', $line."\r"),
                     \json_encode([$query, $line], \JSON_THROW_ON_ERROR),
                 );
             }

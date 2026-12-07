@@ -232,13 +232,14 @@ final class PcreReading
 
     /**
      * The verbs $pattern leads with that set an option — `(*UTF)`, `(*UCP)`,
-     * a newline or `\R` verb, `(*LIMIT_MATCH=n)`, `(*NO_…)` — which hold only
-     * at its start; a control verb such as `(*F)` is a branch's first atom.
+     * a newline or `\R` verb, `(*LIMIT_MATCH=n)`, `(*NO_…)`, and any newer
+     * one (`(*CASELESS_RESTRICT)`) — which hold only at its start; a control
+     * verb, `(*F)`, `(*COMMIT)`, `(*MARK:n)`, is a branch's first atom.
      */
     public static function leadingOptions(string $pattern): string
     {
         $m = [];
-        \preg_match('/^(?:\(\*(?:UTF(?:8|16|32)?|UCP|NOTEMPTY(?:_ATSTART)?|NO_[A-Z_]+|LIMIT_[A-Z]+=\d+|CR|LF|CRLF|ANYCRLF|ANY|NUL|BSR_ANYCRLF|BSR_UNICODE)\))*/', $pattern, $m);
+        \preg_match('/^(?:\(\*(?!(?:ACCEPT|F|FAIL|COMMIT|PRUNE|SKIP|THEN)\))[A-Z_]+(?:=\d+)?\))*/', $pattern, $m);
 
         return $m[0] ?? '';
     }
@@ -247,7 +248,8 @@ final class PcreReading
      * Whether $pattern holds what PCRE2's auto-possessification can read
      * wrong (PCRE2Project/pcre2#1100): a possessive quantifier — a `+` after
      * a `?`, `}`, `*` or `+`, comments and layout between — or an atomic
-     * group. Read under $utf as {@see atoms()}; loose on purpose.
+     * group, `\R` and `\X` among them. Read under $utf as {@see atoms()};
+     * loose on purpose.
      */
     public static function possessive(string $pattern, bool $utf): bool
     {
@@ -264,6 +266,7 @@ final class PcreReading
                 || ('(' === $piece && '?' === ($text[$at + 1] ?? '') && '>' === ($text[$at + 2] ?? ''))
                 || \str_starts_with($piece, '(*atomic')
                 || \str_starts_with($piece, '(*asr')
+                || \in_array($piece, ['\R', '\X'], strict: true) // each an atomic group: `.+\R` missed `xa` and a form feed
             ),
         );
     }

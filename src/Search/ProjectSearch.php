@@ -48,6 +48,9 @@ final class ProjectSearch
     }
 
     /** Asks a grep whether it takes --null: 1, no `x` in nothing; 2, a usage error. */
+    /** The question whether a grep takes `(*NO_AUTO_POSSESS)`, per where it runs. */
+    private const string POSSESS = 'possess';
+
     private const array ASK_NULL = ['--null', '-q', 'x', '/dev/null'];
 
     /** The largest file the PHP walk reads: 1 MiB. */
@@ -186,7 +189,7 @@ final class ProjectSearch
 
             return;
         }
-        $this->whenAnswered($grep, $options->regex, $where, $serverAsk, function () use ($grep, $query, $pattern, $onDone, $options, $paths, $mask, $where): void {
+        $this->whenAnswered($grep, $options->regex ? $query : null, $where, $serverAsk, function () use ($grep, $query, $pattern, $onDone, $options, $paths, $mask, $where): void {
             // A regex goes to the built-in engine rather than to a grep that
             // would misread it: here when -P went unanswered (it reads the
             // whole project here), and wherever it would run as ERE while
@@ -204,17 +207,25 @@ final class ProjectSearch
      * and -P for a regex — asked in the background: the search waits, never
      * the loop. The two greps' answers are kept apart.
      *
+     * $regex is the query when it is one — and wants `(*NO_AUTO_POSSESS)`,
+     * grep is asked whether it takes it ({@see GrepPcre::POSSESS_ASKED}).
+     *
      * @param list<string>|null $serverAsk the server's --null question, built: null when the search runs here
      */
-    // @mago-expect lint:no-boolean-flag-parameter -- whether the query is a regex is the one fact deciding which questions it waits on
-    private function whenAnswered(string $grep, bool $regex, string $where, ?array $serverAsk, \Closure $search): void
+    private function whenAnswered(string $grep, ?string $regex, string $where, ?array $serverAsk, \Closure $search): void
     {
         $this->answers->ask('--null'.$where, static fn (): ?array => $serverAsk ?? [$grep, ...self::ASK_NULL]);
-        if ($regex) {
+        $questions = ['--null'.$where];
+        if (null !== $regex) {
             $this->answers->ask('-P'.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::ASKED, '/dev/null']));
+            $questions[] = '-P'.$where;
+        }
+        if (null !== $regex && GrepPcre::wantsNoAutoPossess($regex)) {
+            $this->answers->ask(self::POSSESS.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::POSSESS_ASKED, '/dev/null']));
+            $questions[] = self::POSSESS.$where;
         }
         // Parked till the answers it needs land; a cancel drops it.
-        $this->answers->whenAnswered($this, $regex ? ['--null'.$where, '-P'.$where] : ['--null'.$where], $search);
+        $this->answers->whenAnswered($this, $questions, $search);
     }
 
     /**
@@ -287,13 +298,13 @@ final class ProjectSearch
         // A CRLF line's CR is its ending, not its text: grep reads it as
         // text — BSD and GNU grep both missed `foo$` on `foo\r\n` (measured)
         // — so -P's `$` is a lookahead taking it ({@see GrepPcre}), -E's a raw CR then `?`.
-        $args = static fn (string $regex): array => [
+        $args = fn (string $regex, string $at): array => [
             ...$flags,
             $options->regex ? $regex : '-F',
             '--',
             match (true) {
                 !$options->regex => $query,
-                '-P' === $regex => GrepPcre::of($query),
+                '-P' === $regex => GrepPcre::of($query, $this->answers->takes(self::POSSESS.$at)),
                 default => EreReading::crlfEnded($query),
             },
             ...$grepPaths,
@@ -311,7 +322,7 @@ final class ProjectSearch
         // other goes to the built-in engine before this.
         $argv = fn (string $at): array => [
             ...($this->answers->takes('--null'.$at) ? ['--null'] : []),
-            ...$args($options->regex && $this->answers->takes('-P'.$at) ? '-P' : '-E'),
+            ...$args($options->regex && $this->answers->takes('-P'.$at) ? '-P' : '-E', $at),
         ];
         $command = '' === $where ? null : $this->remote?->remoteCommand(['grep', ...$argv('@server')]);
         // Run here: a local project, or a remote one's copy, which holds only

@@ -309,7 +309,8 @@ final class SearchPatternTest extends TestCase
     }
 
     /**
-     * A regex runs under `(*NO_AUTO_POSSESS)`, as typed and rewritten: PCRE2's
+     * A regex holding a possessive or an atomic group runs under
+     * `(*NO_AUTO_POSSESS)`, as typed and rewritten: PCRE2's
      * auto-possessification makes an `x?` possessive before a group repeated
      * possessively or in an atomic group (PCRE2Project/pcre2#1100), and the
      * rewrite wraps a break in such a group.
@@ -353,6 +354,17 @@ final class SearchPatternTest extends TestCase
             SearchPattern::build('(*NO_START_OPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive),
             'a foo b',
             'an option verb is hoisted before the edge',
+        );
+        $this->assertMatchesRegularExpression(SearchPattern::build('(*CASELESS_RESTRICT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b', 'a newer one too (10.43+)');
+        // A control verb stays in its branch (only what fails to compile unhoisted is hoisted): before the edge, `(*COMMIT)` gave up at `xfoo`, `(*ACCEPT)` took inside a word.
+        $this->assertMatchesRegularExpression(SearchPattern::build('(*COMMIT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'xfoo foo', 'a control verb stays');
+        $this->assertSame(6, \preg_match_all(SearchPattern::build('(*ACCEPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b'), 'accepted only at an edge');
+        $this->assertMatchesRegularExpression(SearchPattern::build('.+\R', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), "xa\f", '`\R` is an atomic group');
+        $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', SearchPattern::build('a\X', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), '`\X` is one too');
+        $this->assertSame(
+            1,
+            \substr_count(SearchPattern::build('(*UTF)(*NO_AUTO_POSSESS)x?\n?+xa', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'NO_AUTO_POSSESS'),
+            'asked for already, among the leading verbs',
         );
         $this->assertStringStartsWith(
             '/(*NO_AUTO_POSSESS)',
@@ -644,7 +656,7 @@ final class SearchPatternTest extends TestCase
         $this->assertSame($pattern, SearchPattern::fit($pattern, subject: 'café'), 'a UTF-8 line keeps the Unicode pattern');
     }
 
-    /** Find in Files' pattern for $query, without the `(*NO_AUTO_POSSESS)` every regex leads with: what the rewrite made. */
+    /** Find in Files' pattern for $query, without the `(*NO_AUTO_POSSESS)` a possessive regex leads with: what the rewrite made. */
     private static function rewritten(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
     {
         return self::bare(SearchPattern::forFiles($query, $match, $word, $case));
