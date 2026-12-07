@@ -134,7 +134,8 @@ final class GrepPcreTest extends TestCase
             '(?C"x")#\d' => '(*UCP)(?C"x")#\p{Nd}', // and turns on no (?x)
             '(?C{a}}b})\d' => '(*UCP)(?C{a}}b})\p{Nd}', // a doubled `}` is in it
         ] as $regex => $handed) {
-            yield $regex => [$regex, $handed];
+            // A name not UTF-8 breaks the JUnit log paratest reads back (composer mutate's).
+            yield \mb_check_encoding($regex, encoding: 'UTF-8') ? $regex : \bin2hex($regex) => [$regex, $handed];
         }
     }
 
