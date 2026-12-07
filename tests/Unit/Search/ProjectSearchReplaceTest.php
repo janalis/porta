@@ -65,6 +65,11 @@ final class ProjectSearchReplaceTest extends TestCase
         );
         // A mixed-case match keeps the replacement verbatim.
         $this->assertSame('newName', $search->applyReplacement('oLdNaMe', query: 'oldname', replacement: 'newName', options: $preserve));
+        // A match without letters has no case to map: the replacement stays as typed.
+        $this->assertSame(
+            'newName v2 newName',
+            $search->applyReplacement('2024 v2', query: '2024', replacement: 'newName', options: $preserve).' '.$search->applyReplacement('_', query: '_', replacement: 'newName', options: $preserve),
+        );
         // An empty replacement deletes the match (nothing to recase).
         $this->assertSame('', $search->applyReplacement('oldname', query: 'oldname', replacement: '', options: $preserve));
         // Multibyte title-case (case-sensitive match; PCRE `i` is not UTF-8-aware here).

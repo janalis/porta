@@ -21,6 +21,7 @@ final class CasePattern
 
         return match (true) {
             $match === $upper && $match !== $lower => \mb_strtoupper($replacement), // ALL CAPS (and has letters)
+            $lower === $upper => $replacement, // no case to map (no letters)
             $match === $lower => \mb_strtolower($replacement), // all lowercase
             $match === self::titleCase($match) => self::titleCase($replacement), // Titlecase
             default => $replacement, // mixed / unknown → leave the replacement as typed
