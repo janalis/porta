@@ -243,7 +243,6 @@ final class SearchPatternTest extends TestCase
             "(?m)(?<=(a)\n^)b",
             "(?<=(?:x\n|yz)(?=b))b",
             "(?<=(?:x\\Q\n\\E|yz)$)b",
-            "(?<=(?|x\n)\\b)b",
             "(?<=(?:(?:x\n)|yz)(?=b))b",
         ] as $ahead) { // what reads past a lookbehind of two lengths sees its end as the subject's
             $this->assertSame('/'.$ahead.'/u', $files($ahead), $ahead);
@@ -260,6 +259,13 @@ final class SearchPatternTest extends TestCase
         }
         $this->assertSame("/(?<=(?:x\n|yz)c|(?:x{$crlf}|yz)c)b/u", $files("(?<=(?:x\n|yz)c)b"), 'nothing reads past it: branched');
         $this->assertSame("/(?<=(?:x|yz)\n(?=b)|(?:x|yz){$crlf}(?=b))b/u", $files("(?<=(?:x|yz)\n(?=b))b"), 'branches with no break in them');
+        $this->assertSame("/(?<=(?|x\n)\\b|(?|x{$crlf})\\b)b/u", $files("(?<=(?|x\n)\\b)b"), 'the `|` of `(?|` opens a group: no branch');
+        $this->assertSame("/(?<=a\n(?=b\n|c)|a\n(?=b{$crlf}|c)|a{$crlf}(?=b\n|c)|a{$crlf}(?=b{$crlf}|c))b/u", $files("(?<=a\n(?=b\n|c))b"), "an assertion's branches are of no length");
+        $this->assertSame("/(?<=^(?:a\n|bc)|^(?:a{$crlf}|bc))x/u", $files("(?<=^(?:a\n|bc))x"), 'with no (?m), `^` reads no character after it');
+        $this->assertSame($twoLengths ? "/(?<=^(a){$anywhere})x/u" : "/(?<=^(a)\n)x/u", $files("(?<=^(a)\n)x"));
+        $this->assertSame("/(?<=^(?:a\n|bc))x(?m)/u", $files("(?<=^(?:a\n|bc))x(?m)"), 'with one anywhere, it may');
+        $this->assertSame("/(?<=(?:x(?=y\n)|z)c|(?:x(?=y{$crlf})|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a break in an assertion is of no length either');
+        $this->assertSame("/(?<=(?<=b\n|c)x(?=y)|(?<=b{$crlf}|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'nor in a lookbehind');
         $this->assertSame("/(?<=a\n|yz(?:c)(?=b)|a{$crlf}|yz(?:c)(?=b))b/u", $files("(?<=a\n|yz(?:c)(?=b))b"), "the lookbehind's own branches");
         foreach (["(?=(?<=(a)\n)b)", "(?<=(a)\n\\G)b", "(?<=(a)\n[$])b", "(?<=(a)\n\\\\b)b", "(?<=(a)\n\\g{1})b", "(?<=(a)\n\\Q$\\E)b", "(?<=(a)\nx?+)b", "(?<=(a)\nx?-)b"] as $inside) { // in a lookahead, or reading nothing past it
             $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $inside).'/u' : '/'.$inside.'/u', $files($inside), $inside);

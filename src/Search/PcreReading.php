@@ -96,7 +96,7 @@ final class PcreReading
                 $behinds[] = $behind;
                 $aheads[] = $ahead;
                 $next = \substr($pattern, $at, length: 3);
-                $behind = $behind || self::looks($piece, $next, opener: '/^\?<[=!*]/', names: self::BEHIND);
+                $behind = $behind || self::opensLookbehind($piece, $next);
                 $ahead = $ahead || self::opensLookahead($piece, $next);
             }
             if (')' === $piece) {
@@ -179,6 +179,18 @@ final class PcreReading
     public static function opensLookahead(string $piece, string $next): bool
     {
         return self::opens($piece) && self::looks($piece, $next, opener: '/^\?[=!*]/', names: self::AHEAD);
+    }
+
+    /** Whether $piece, followed by $next, opens an assertion: a lookahead or a lookbehind, either way. */
+    public static function opensAssertion(string $piece, string $next): bool
+    {
+        return self::opensLookahead($piece, $next) || self::opensLookbehind($piece, $next);
+    }
+
+    /** Whether $piece, followed by $next, opens a lookbehind: `(?<=`, `(?<!`, `(?<*`, or one of their alpha names. */
+    private static function opensLookbehind(string $piece, string $next): bool
+    {
+        return self::opens($piece) && self::looks($piece, $next, opener: '/^\?<[=!*]/', names: self::BEHIND);
     }
 
     /** Whether $piece opens a group: `(`, `(?x:`, `(?:`, `(*atomic:`. */
