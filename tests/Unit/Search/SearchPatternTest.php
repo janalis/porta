@@ -258,9 +258,20 @@ final class SearchPatternTest extends TestCase
             }
         }
         $this->assertSame("/(?<=(?:x\n|yz)c|(?:x{$crlf}|yz)c)b/u", $files("(?<=(?:x\n|yz)c)b"), 'nothing reads past it: branched');
-        $this->assertSame("/(?<=(?:x|yz)\n(?=b)|(?:x|yz){$crlf}(?=b))b/u", $files("(?<=(?:x|yz)\n(?=b))b"), 'branches with no break in them');
+        $this->assertSame("/(?<=(?:x|yz)\n(?=b))b/u", $files("(?<=(?:x|yz)\n(?=b))b"), 'branches of their own lengths: it may vary as typed');
+        $this->assertSame("/(?<=(?:a\n){2}(?=b)|(?:a{$crlf}){2}(?=b))b/u", $files("(?<=(?:a\n){2}(?=b))b"), 'a `{2}` repeats a fixed count');
         $this->assertSame("/(?<=(?|x\n)\\b|(?|x{$crlf})\\b)b/u", $files("(?<=(?|x\n)\\b)b"), 'the `|` of `(?|` opens a group: no branch');
-        $this->assertSame("/(?<=a\n(?=b\n|c)|a\n(?=b{$crlf}|c)|a{$crlf}(?=b\n|c)|a{$crlf}(?=b{$crlf}|c))b/u", $files("(?<=a\n(?=b\n|c))b"), "an assertion's branches are of no length");
+        $this->assertSame(
+            "/(?<=a\n(?=b{$anywhere}|c)|a{$crlf}(?=b{$anywhere}|c))b/u",
+            $files("(?<=a\n(?=b\n|c))b"),
+            "an assertion's branches are of no length; in a lookahead a break is read as anywhere",
+        );
+        $this->assertDoesNotMatchRegularExpression($files("(?<=x(?!\nz)\n)z"), "x\nz", 'no copy mixes a `(?!` break with another: as typed on an LF line');
+        $this->assertMatchesRegularExpression($files("(?<=x(?!\nq)\n)z"), "x\r\nz");
+        $this->assertDoesNotMatchRegularExpression($files("(?<=x(?!\nq)\n)."), "x\r\nq");
+        foreach (["(?<=(?!(?<=b\n))x\n)z", "(?<=(?(?<=b\n)x|y)\n)z", "(?<=(*nlb:b\n)x)y", "(?<=(*negative_lookbehind:b\n)x)y"] as $eitherWay) { // a lookbehind nested in what holds either way: its copies would mix
+            $this->assertStringNotContainsString($crlf, $files($eitherWay), $eitherWay);
+        }
         $this->assertSame("/(?<=^(?:a\n|bc)|^(?:a{$crlf}|bc))x/u", $files("(?<=^(?:a\n|bc))x"), 'with no (?m), `^` reads no character after it');
         $this->assertSame($twoLengths ? "/(?<=^(a){$anywhere})x/u" : "/(?<=^(a)\n)x/u", $files("(?<=^(a)\n)x"));
         $this->assertSame("/(?<=^(?:a\n|bc))x(?m)/u", $files("(?<=^(?:a\n|bc))x(?m)"), 'with one anywhere, it may');
@@ -309,13 +320,18 @@ final class SearchPatternTest extends TestCase
             $this->assertSame('/'.$dotReads.'/u', $files($dotReads), $dotReads);
         }
         $this->assertSame("/(?<=(*THEN)\n(?|a)|(*THEN){$crlf}(?|a))b/u", $files("(?<=(*THEN)\n(?|a))b"), 'the `|` of `(?|` opens a group: of one length');
-        $this->assertSame("/(?<=(?:x(?=y\n)|z)c|(?:x(?=y{$crlf})|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a break in an assertion is of no length either');
+        $this->assertSame("/(?<=(?:x(?=y{$anywhere}))c)b/u", $files("(?<=(?:x(?=y\n))c)b"), 'a break in an assertion is of no length either: one form, in every PCRE');
+        $this->assertSame("/(?<=(?:x(?=y\n)|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a `|` counts as varying, its branches of one length or not: not measured');
         $this->assertSame("/(?<=(?<=b\n|c)x(?=y)|(?<=b{$crlf}|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'nor in a lookbehind');
         $this->assertMatchesRegularExpression($files("(?<=(?=(?:x\n|yz))x\n)b"), "x\r\nb", "nor a group's in an assertion");
-        foreach (["(?<=(?:\n|a)(*THEN)c|z)b", "(?<=(?:x\n|yz)(*THEN)c)b"] as $then) { // a break in branches before a held (*THEN): in the CRLF copy its branch fails early, and another is tried
+        foreach (["(?<=(?:\n|a)(*THEN)c|z)b", "(?<=a|(?:x\n|yz)(*THEN)c)b"] as $then) { // a break in branches before a held (*THEN): in the CRLF copy its branch fails early, and another is tried
             $this->assertStringNotContainsString($crlf, $files($then), $then);
         }
         $this->assertSame("/(?<=(*THEN)\n(?(*pla:a)bc))x/u", $files("(?<=(*THEN)\n(?(*pla:a)bc))x"), 'a condition spelled alpha varies too');
+        foreach (["(?<=(?(?=a)a\n)(?=b))z", "(?<=ca?(?!\\b\n)\n|(?=b))z", "(?<=(?(?=a)a\n)(?=(?:b\n|a)))z"] as $varies) { // what reads past the end of one that may vary as typed: its copies would read it otherwise
+            $this->assertSame('/'.$varies.'/u', $files($varies), $varies);
+        }
+        $this->assertDoesNotMatchRegularExpression($files("(?<=(?(?=a)a\n)(?=(?:b\n|a)))z"), "\ncb\nbzzz");
         $this->assertSame("/(?<=a\n|yz(?:c)(?=b)|a{$crlf}|yz(?:c)(?=b))b/u", $files("(?<=a\n|yz(?:c)(?=b))b"), "the lookbehind's own branches");
         foreach (["(?=(?<=(a)\n)b)", "(?<=(a)\n\\G)b", "(?<=(a)\n[$])b", "(?<=(a)\n\\\\b)b", "(?<=(a)\n\\g{1})b", "(?<=(a)\n\\Q$\\E)b", "(?<=(a)\nx?+)b", "(?<=(a)\nx?-)b"] as $inside) { // in a lookahead, or reading nothing past it
             $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $inside).'/u' : '/'.$inside.'/u', $files($inside), $inside);

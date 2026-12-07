@@ -26,7 +26,11 @@ namespace Porta\Search;
  *   is `\n` in a branch and `(?:\r\n)` in another: `(?<=a` break `)` is
  *   `(?<=a` break `|a(?:\r\n))` — a group, so `{2}` repeats the whole
  *   break; each in a quote is `\E(?:\r\n)\Q`; a class is wrapped as
- *   anywhere. Branches of fixed lengths that differ are PCRE's of old, with
+ *   anywhere, as is a break in a lookahead, of no length, in every branch:
+ *   one that mixed `\n` outside with `(?:\r\n)` in a `(?!` would find on
+ *   an LF line what as typed is refused (fuzzed, 10.49). One in a
+ *   lookbehind nested in a negative assertion or a condition's leaves it
+ *   unbranched, for the same reason. Branches of fixed lengths that differ are PCRE's of old, with
  *   no limit, byte for byte too (probed, PCRE2 10.42 and 10.49). One not
  *   copied into branches — holding a capture (the copy would renumber the
  *   groups; even under `(?n)`, not followed), an option set at its top for
@@ -40,15 +44,18 @@ namespace Porta\Search;
  *   verb (`(*COMMIT)`, `(*PRUNE)`, `(*SKIP)`) is as typed: a second way
  *   to match lets the match backtrack into the verb, which aborts it at
  *   that start. `(*THEN)` moves on to the next branch, so one holding it
- *   is branched — and read as anywhere only where branches hold it, a
- *   group's or the lookbehind's own (`(?:x(*THEN)y|z)`; not a condition's
- *   `|`, nor the one of `(?|`): loose, it fails the lookbehind before its
- *   other length is tried (fuzzed, 10.49). Nor is one holding what reads
- *   past its end — a lookahead, `\b`, `$`… — read as anywhere, nor
- *   branched where a break sits in branches (`(?:x` break `|yz)`, whose
- *   copy has two lengths): a lookbehind of more than one length ends the
- *   subject where it ends, so `(?=b)` and `\b` never hold there, `(?!b)`
- *   and `\B` always do (probed, 10.49). A verb in an assertion nested in
+ *   is branched — but not where a break sits in branches (in the CRLF
+ *   copy that branch fails early, and another is tried), nor, loose, where
+ *   it may vary as typed (the copies' `|` would hold it) — and read as
+ *   anywhere only where branches hold it, a group's or the lookbehind's
+ *   own (`(?:x(*THEN)y|z)`; not a condition's `|`, nor the one of `(?|`):
+ *   loose, it fails the lookbehind before its other length is tried
+ *   (fuzzed, 10.49). Nor is one holding what reads past its end — a
+ *   lookahead, `\b`, `$`… — read as anywhere, nor branched where it may be
+ *   of more than one length as typed or once branched (`(?:x` break
+ *   `|yz)`): a lookbehind of more than one length ends the subject where
+ *   it ends, so `(?=b)` and `\b` never hold there, `(?!b)` and `\B` always
+ *   do (probed, 10.49). A verb in an assertion nested in
  *   it counts too: a `(*COMMIT)` in a lookahead aborts the whole match,
  *   and the CRLF branch, starting a character earlier, can reach it where
  *   as typed nothing does (`(?<=(?=a(*COMMIT)b)a.` break `)c|z` finds the
@@ -167,9 +174,10 @@ final class TypedLineBreaks
      * A lookbehind's forms — its opener, then its pieces up to its `)` —
      * the best first, branched and read as anywhere, each unlike as typed
      * (none where it holds a backtracking verb; no anywhere one where it
-     * holds a `(*THEN)` no branches hold, or reads past its end, nor a
-     * branched one there where a break in branches would give a copy two
-     * lengths); then it as typed.
+     * holds a `(*THEN)` no branches hold, or reads past its end; no
+     * branched one where it reads past its end and may vary, where it holds
+     * a `(*THEN)` and a break in branches, or a loose `(*THEN)` and may
+     * vary); then it as typed.
      *
      * @param list<array{string, int}> $pieces
      * @param list<string> $readers what reads past where it stands, in this pattern
@@ -186,9 +194,11 @@ final class TypedLineBreaks
         $readsPast = self::readsPastItsEnd($text, $readers);
         $loose = self::looseThen($text);
         // Copies joined by a `|` hold a loose (*THEN): where the lookbehind as typed may be of more than one length, its others are tried.
-        // A break in branches before a held (*THEN) fails its branch early, in the CRLF copy, where the typed one went on: another is tried.
+        // A break in branches before a held (*THEN) fails its branch early, in the CRLF copy, where the typed one went on:
+        // another is tried. Any (*THEN) counts — where it sits is not followed.
         $then = [] !== \preg_grep('/^\(\*THEN/', $text);
-        $branched = (($readsPast || $then) && self::breakInBranches($body)) || ($loose && self::mayVary($text)) ? null : self::branched($body);
+        $varies = self::mayVary($text);
+        $branched = ($readsPast && $varies) || ($then && self::breakInBranches($body)) || ($loose && $varies) ? null : self::branched($body);
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
         $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) // by its verb, not a mark's name
             ? []
@@ -200,19 +210,33 @@ final class TypedLineBreaks
     /**
      * Whether $text, a lookbehind's body, may be of more than one length as
      * typed — what PCRE lets vary there: a quantifier (`?` but not the one
-     * of `(?`, `{`, a `{2}` too), a `|`, a condition, `\R`, a backreference
-     * (`\1`, `\k`, `\g`, `(?P=n)`) or a call (`(?1)`, `(?&n)`, `(?P>n)`, `\g<1>`). A
+     * of `(?`, `{n,m}`; a `{2}` is fixed), a `|`, a condition, `\R`, a
+     * backreference (`\1`, `\k`, `\g`, `(?P=n)`) or a call (`(?1)`,
+     * `(?&n)`, `(?P>n)`, `\g<1>`) — not in an assertion, of no length. A
+     * group's `|` counts whatever its branches' lengths, which are not
+     * measured; the lookbehind's own does not, each branch of its own. A
      * `*`, `+`, `\X`, `\C` or `(?R)` would not compile there.
      *
      * @param list<string> $text
      */
     private static function mayVary(array $text): bool
     {
-        return \array_any($text, static fn (string $piece, int $at): bool => self::varies(
-            $piece,
-            $text[$at - 1] ?? '',
-            \implode('', \array_slice($text, $at + 1, length: 3)),
-        ));
+        $inAssertion = [false]; // the body, then each group open in it: whether it is in an assertion
+        foreach ($text as $at => $piece) {
+            $next = \implode('', \array_slice($text, $at + 1, length: 3));
+            $inside = $inAssertion[\count($inAssertion) - 1] ?? false;
+            $own = 1 === \count($inAssertion) && '|' === $piece; // the lookbehind's own: each branch is of its own length
+            if (!$inside && !$own && self::varies($piece, $text[$at - 1] ?? '', $next)) {
+                return true;
+            }
+            $inAssertion = match (true) {
+                PcreReading::opens($piece) => [...$inAssertion, $inside || PcreReading::opensAssertion($piece, $next)],
+                ')' === $piece => \array_slice($inAssertion, offset: 0, length: -1),
+                default => $inAssertion,
+            };
+        }
+
+        return false;
     }
 
     /**
@@ -224,7 +248,7 @@ final class TypedLineBreaks
     private static function varies(string $piece, string $previous, string $next): bool
     {
         return (
-            '{' === $piece
+            ('{' === $piece && 1 !== \preg_match('/^\d{1,2}\}/', $next)) // not `{2}`, which repeats a fixed count
             || ('|' === $piece && '?' !== $previous) // not the one of `(?|`, which opens a group
             || ('?' === $piece && '(' !== $previous) // after a bare `(`, not `\(`, it opens a group
             || ('?' === $previous && PcreReading::opens($piece)) // a condition: `(?(`, `(?(*pla:`
@@ -240,9 +264,10 @@ final class TypedLineBreaks
      * hold one. A lookbehind of more than one length ends the subject where
      * it ends (probed, PCRE2 10.49): there `(?=b)` and `\b` never hold, `(?!b)`,
      * `\B` and `$` always do. A lookahead that stays inside it would be read
-     * right (`(?<=(?=a)(a)…)`), but how far one reaches is not followed;
-     * nor whether the lookbehind is of more than one length as typed
-     * (`(?:a` break `|a?a)$`), where its other forms would do no worse.
+     * right (`(?<=(?=a)(a)…)`), but how far one reaches is not followed.
+     * Nor is it branched where it may be of more than one length as typed
+     * (a quantifier, a `|`, a condition…): its copies, the CRLF one longer,
+     * would read it differently — LF lines too (probed, 10.49).
      *
      * @param list<string> $text
      * @param list<string> $readers
@@ -359,8 +384,11 @@ final class TypedLineBreaks
 
     /**
      * $body with each typed break `\n` in a branch and `(?:\r\n)` in
-     * another; null where it holds a capture, sets an option at its top, or
-     * has more than four breaks.
+     * another — in a lookahead, of no length, read as anywhere in each: a
+     * copy that mixed them would find, on an LF line, what a `(?!\n…)`
+     * refused. Null where it holds a capture, sets an option at its top,
+     * has more than four breaks, or one in a lookbehind nested where an
+     * assertion holds either way — negative, or a condition's.
      *
      * @param list<array{string, int}> $body
      */
@@ -368,22 +396,47 @@ final class TypedLineBreaks
     {
         $variants = [''];
         $branches = 1;
-        $depth = 0;
+        $frames = [[false, false, false]]; // per group open: in a lookahead, in a lookbehind, in an assertion holding either way
         foreach ($body as $at => [$piece, $layout]) {
-            $ways = self::ways($piece, $layout, \intdiv(16, $branches));
+            [$ahead, $behind, $eitherWay] = $frames[\count($frames) - 1] ?? [false, false, false];
+            $ways = $ahead ? [self::spelled($piece, $layout)] : self::ways($piece, $layout, \intdiv(16, $branches));
             $branches *= \count($ways);
-            if ($branches > 16 || self::uncopied($body, $at, $depth)) {
+            if ($branches > 16 || ($behind && $eitherWay && 1 < \count($ways)) || self::uncopied($body, $at, \count($frames) - 1)) {
                 return null;
             }
             $variants = self::crossed($variants, $ways);
-            $depth += match (true) {
-                \str_starts_with($piece, '(') && !\str_ends_with($piece, ')') => 1,
-                ')' === $piece => -1,
-                default => 0,
+            $frames = match (true) {
+                \str_starts_with($piece, '(') && !\str_ends_with($piece, ')') => [...$frames, self::frame($body, $at, [$ahead, $behind, $eitherWay])],
+                ')' === $piece => \array_slice($frames, offset: 0, length: -1),
+                default => $frames,
             };
         }
 
         return \implode('|', $variants);
+    }
+
+    /**
+     * The frame of the group the piece at $at in $body opens, in $outer: a
+     * lookahead or a lookbehind opened (the innermost counts), and whether
+     * it or one around it holds either way — negative, or a condition's.
+     *
+     * @param list<array{string, int}> $body
+     * @param array{bool, bool, bool} $outer
+     *
+     * @return array{bool, bool, bool}
+     */
+    private static function frame(array $body, int $at, array $outer): array
+    {
+        $piece = $body[$at][0];
+        $next = ($body[$at + 1][0] ?? '').($body[$at + 2][0] ?? '').($body[$at + 3][0] ?? '');
+        if (!PcreReading::opensAssertion($piece, $next)) {
+            return $outer;
+        }
+        $negative = 1 === \preg_match('/^\?<?!/', $next) || 1 === \preg_match('/^\(\*(?:nl[ab]|negative_look(?:ahead|behind)):$/', $piece);
+        $condition = '?' === ($body[$at - 1][0] ?? '') && '(' === ($body[$at - 2][0] ?? '');
+        $ahead = PcreReading::opensLookahead($piece, $next);
+
+        return [$ahead, !$ahead, $outer[2] || $negative || $condition];
     }
 
     /**
