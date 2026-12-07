@@ -43,13 +43,13 @@ namespace Porta\Search;
  *   is branched — and read as anywhere only where branches hold it, a
  *   group's or the lookbehind's own (`(?:x(*THEN)y|z)`; not a condition's
  *   `|`, nor the one of `(?|`): loose, it fails the lookbehind before its
- *   other length is tried (fuzzed, 10.49). Nor is one holding a lookahead
- *   read as anywhere: in a lookbehind of more than one length a lookahead
- *   sees nothing past the lookbehind's end (`(?<=ax?(?=b))b` finds no
- *   `xab`, probed 10.49), so it would match nothing at all. A verb in an assertion nested in it counts too: a
- *   `(*COMMIT)` in a lookahead aborts the whole match, and the CRLF
- *   branch, starting a character earlier, can reach it where as typed
- *   nothing does (`(?<=(?=a(*COMMIT)b)a.` break `)c|z` finds the `z` of
+ *   other length is tried (fuzzed, 10.49). Nor is one holding what reads
+ *   past its end — a lookahead, `\b`, `$`… — read as anywhere: a lookbehind
+ *   of more than one length ends the subject where it ends, so `(?=b)` and
+ *   `\b` never hold there, `(?!b)` and `\B` always do (probed, 10.49). A
+ *   verb in an assertion nested in it counts too: a `(*COMMIT)` in a
+ *   lookahead aborts the whole match, and the CRLF branch, starting a
+ *   character earlier, can reach it where as typed nothing does (`(?<=(?=a(*COMMIT)b)a.` break `)c|z` finds the `z` of
  *   `aqx` break `cz` as typed only — probed, 10.49).
  *
  * A regex's own `\n` is its own.
@@ -75,19 +75,16 @@ final class TypedLineBreaks
         $forms = []; // each lookbehind's forms better than as typed, the best first
         $chosen = []; // each lookbehind as typed, until a better form is kept
         $behind = []; // the open lookbehind's pieces and their layouts
-        $looksAhead = false; // whether a lookahead is in it
-        foreach ([...PcreReading::pieces($pattern), ['', PcreReading::TEXT, false, false]] as [$piece, $layout, $inBehind, $ahead]) {
+        foreach ([...PcreReading::pieces($pattern), ['', PcreReading::TEXT, false]] as [$piece, $layout, $inBehind]) {
             if ($inBehind) {
                 $behind[] = [$piece, $layout];
-                $looksAhead = $looksAhead || $ahead;
 
                 continue;
             }
             if ([] !== $behind) {
-                [$forms[], $chosen[]] = self::forms($behind, $looksAhead);
+                [$forms[], $chosen[]] = self::forms($behind);
                 $outside[] = '';
                 $behind = [];
-                $looksAhead = false;
             }
             $outside[\array_key_last($outside)] .= self::spelled($piece, $layout);
         }
@@ -140,16 +137,14 @@ final class TypedLineBreaks
      * A lookbehind's forms — its opener, then its pieces up to its `)` —
      * the best first, branched and read as anywhere, each unlike as typed
      * (none where it holds a backtracking verb; no anywhere one where it
-     * holds a `(*THEN)` no branches hold, or where $looksAhead: a lookahead
-     * in a lookbehind of more than one length sees nothing past its end —
-     * `(?<=ax?(?=b))b` finds no `xab`, probed 10.49); then it as typed.
+     * holds a `(*THEN)` no branches hold, or reads past its end); then it
+     * as typed.
      *
      * @param list<array{string, int}> $pieces
      *
      * @return array{list<string>, string}
      */
-    // @mago-expect lint:no-boolean-flag-parameter -- whether a lookahead is in it is the one fact the reading had and the pieces do not carry
-    private static function forms(array $pieces, bool $looksAhead): array
+    private static function forms(array $pieces): array
     {
         $opener = '(' === $pieces[0][0] ? 4 : 1; // `(` `?` `<` `=`, or `(*plb:`
         $head = \implode('', \array_column(\array_slice($pieces, offset: 0, length: $opener), column_key: 0));
@@ -160,9 +155,35 @@ final class TypedLineBreaks
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
         $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) // by its verb, not a mark's name
             ? []
-            : [...(null === $branched ? [] : [$head.$branched]), ...($looksAhead || self::looseThen($text) ? [] : [$anywhere])];
+            : [...(null === $branched ? [] : [$head.$branched]), ...(self::readsPastItsEnd($text) || self::looseThen($text) ? [] : [$anywhere])];
 
         return [\array_values(\array_diff($better, [$typed])), $typed];
+    }
+
+    /**
+     * Whether $text, a lookbehind's body, holds what reads past where it
+     * ends: a lookahead, `\b`, `\B`, `$`, `\z`, `\Z` — or a call, which may
+     * hold one. A lookbehind of more than one length ends the subject where
+     * it ends (probed, PCRE2 10.49): there `(?=b)` and `\b` never hold, `(?!b)`,
+     * `\B` and `$` always do. A lookahead that stays inside it would be read
+     * right (`(?<=(?=a)(a)…)`), but how far one reaches is not followed.
+     *
+     * @param list<string> $text
+     */
+    private static function readsPastItsEnd(array $text): bool
+    {
+        return \array_any($text, static fn (string $piece, int $at): bool => self::readsPast($piece, \implode('', \array_slice($text, $at + 1, length: 3))));
+    }
+
+    /** Whether $piece, followed by $next, reads past where it stands, or calls what may. */
+    private static function readsPast(string $piece, string $next): bool
+    {
+        return (
+            \in_array($piece, ['\b', '\B', '$', '\z', '\Z'], strict: true)
+            || PcreReading::opensLookahead($piece, $next)
+            || ('(' === $piece && 1 === \preg_match('/^\?(?:[\d+&-]|P>)/', $next)) // `(?1)`, `(?+1)`, `(?-1)`, `(?&n)`, `(?P>n)`
+            || ('\g' === $piece && 1 === \preg_match('/^[<\']/', $next))
+        ); // `\g<n>`, `\g'n'`
     }
 
     /**

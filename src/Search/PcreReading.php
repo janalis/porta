@@ -97,7 +97,7 @@ final class PcreReading
                 $aheads[] = $ahead;
                 $next = \substr($pattern, $at, length: 3);
                 $behind = $behind || self::looks($piece, $next, opener: '/^\?<[=!*]/', names: self::BEHIND);
-                $ahead = $ahead || self::looks($piece, $next, opener: '/^\?[=!*]/', names: self::AHEAD);
+                $ahead = $ahead || self::opensLookahead($piece, $next);
             }
             if (')' === $piece) {
                 $behind = \array_pop($behinds) ?? $behind;
@@ -173,6 +173,12 @@ final class PcreReading
     public static function opensCapture(string $piece, string $next): bool
     {
         return '(' === $piece && 1 !== \preg_match('/^(?:\?(?!<[^=!*]|\'|P<)|\*)/', $next);
+    }
+
+    /** Whether $piece, followed by $next, opens a lookahead: `(?=`, `(?!`, `(?*`, or one of their alpha names. */
+    public static function opensLookahead(string $piece, string $next): bool
+    {
+        return self::opens($piece) && self::looks($piece, $next, opener: '/^\?[=!*]/', names: self::AHEAD);
     }
 
     /** Whether $piece opens a group: `(`, `(?x:`, `(?:`, `(*atomic:`. */

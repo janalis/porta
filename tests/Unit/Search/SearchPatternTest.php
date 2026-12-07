@@ -198,11 +198,6 @@ final class SearchPatternTest extends TestCase
             $this->assertSame($twoLengths ? "/(?<=(a){$held}{$anywhere})b/u" : "/(?<=(a){$held}\n)b/u", $files("(?<=(a){$held}\n)b"), $held);
         }
         $this->assertSame($twoLengths ? "/(?<=(a)x(*THEN){$anywhere}|y)b/u" : "/(?<=(a)x(*THEN)\n|y)b/u", $files("(?<=(a)x(*THEN)\n|y)b"), "held by the lookbehind's own branches");
-        foreach (["(?<=(a)\n(?=b))b", "(?<=(a)\n(?=x(*THEN)|b))b", "(?<=(a)(*pla:\n)\n)b"] as $ahead) { // a lookahead in a lookbehind of two lengths sees nothing past its end
-            $this->assertSame('/'.$ahead.'/u', $files($ahead), $ahead);
-        }
-        $this->assertMatchesRegularExpression($files("(?<=(a)\n(?=b))b"), "a\nb");
-        $this->assertSame($twoLengths ? "/(?<=(a)\n(?=b))b(?<=(b){$anywhere})c/u" : "/(?<=(a)\n(?=b))b(?<=(b)\n)c/u", $files("(?<=(a)\n(?=b))b(?<=(b)\n)c"), 'each lookbehind its own');
         foreach (['(?(1)x(*THEN)|z)', '(?|x(*THEN))', '(?:x|y)(*THEN)', '(?:x(*THEN)(?:y|z))'] as $loose) { // a condition's `|` is no branch, nor the `|` of `(?|`
             $this->assertSame("/(?<=(a){$loose}\n)b/u", $files("(?<=(a){$loose}\n)b"), $loose);
         }
@@ -217,6 +212,43 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(?<=(?C1)a\n|(?C1)a{$crlf})c/u", $files("(?<=(?C1)a\n)c"), 'a callout sets no option');
         $this->assertSame("/(?<=(?C)a\n|(?C)a{$crlf})c/u", $files("(?<=(?C)a\n)c"));
         $this->assertSame($twoLengths ? "/(?<=a{2}?(b){$anywhere})c/u" : "/(?<=a{2}?(b)\n)c/u", $files("(?<=a{2}?(b)\n)c"), 'after a lazy `?` it is a capture');
+    }
+
+    /**
+     * A lookbehind holding what reads past its end is never read as
+     * anywhere: of more than one length, it ends the subject where it ends.
+     */
+    public function testWhatReadsPastALookbehindsEndKeepsItAsTyped(): void
+    {
+        $files = static fn (string $query): string => SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
+        $twoLengths = SearchPattern::compiles('/(?<=a(?:\r?\n))b/u');
+        $anywhere = '(?:\r?\n)';
+
+        foreach ([
+            "(?<=(a)\n(?=b))b",
+            "(?<=(a)\n(?=x(*THEN)|b))b",
+            "(?<=(a)(*pla:\n)\n)b",
+            "(?<=(a)\n(?!c))b",
+            "(?<=(a)\n\\b)b",
+            "(?<=(a)\n\\B)b",
+            "(?<=(a)\n$)b",
+            "(?<=(a)\n\\z)b",
+            "(?<=(a)\n\\Z)b",
+            "(?<=(a)\n(?1))b",
+            "(?<=(a)\n(?-1))b",
+            "(?<=(?<n>a)\n(?&n))b",
+            "(?<=(?P<n>a)\n(?P>n))b",
+            "(?<=(a)\n\\g<1>)b",
+            "(?<=(a)\n\\g'1')b",
+        ] as $ahead) { // what reads past a lookbehind of two lengths sees its end as the subject's
+            $this->assertSame('/'.$ahead.'/u', $files($ahead), $ahead);
+        }
+        $this->assertMatchesRegularExpression($files("(?<=(a)\n(?=b))b"), "a\nb");
+        $this->assertMatchesRegularExpression($files("(?<=(a)\n\\b)b"), "a\nb");
+        foreach (["(?=(?<=(a)\n)b)", "(?<=(a)\n\\G)b", "(?<=(a)\n[$])b", "(?<=(a)\n\\\\b)b", "(?<=(a)\n\\g{1})b", "(?<=(a)\n\\Q$\\E)b", "(?<=(a)\nx?+)b", "(?<=(a)\nx?-)b"] as $inside) { // in a lookahead, or reading nothing past it
+            $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $inside).'/u' : '/'.$inside.'/u', $files($inside), $inside);
+        }
+        $this->assertSame($twoLengths ? "/(?<=(a)\n(?=b))b(?<=(b){$anywhere})c/u" : "/(?<=(a)\n(?=b))b(?<=(b)\n)c/u", $files("(?<=(a)\n(?=b))b(?<=(b)\n)c"), 'each lookbehind its own');
     }
 
     /**
