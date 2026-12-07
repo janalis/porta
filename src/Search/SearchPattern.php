@@ -29,15 +29,25 @@ final class SearchPattern
             $body = MatchMode::Literal === $match ? self::EDGE.'(?:'.$body.')'.self::EDGE : self::wrapped($body, $unicode);
         }
 
-        // A regex is read as PCRE2 defines it: its auto-possessification makes
-        // an `x?` before a group repeated possessively, or in an atomic group,
-        // possessive too, so `x?(?:y)?+xa` misses `xa` (PCRE2 10.49;
-        // PCRE2Project/pcre2#1100, open). Turned off for every regex — no cost
-        // measured over the repo's 248,063 lines, ten queries, A/B — not for
-        // the shapes it trips on: every rule for those leaked one.
-        $verb = MatchMode::Regex === $match ? self::NO_AUTO_POSSESS : '';
+        $verb = MatchMode::Regex === $match ? self::noAutoPossess($query, '' !== $unicode) : '';
 
         return '/'.$verb.$body.'/'.(CaseMode::Sensitive === $case ? '' : 'i').$unicode;
+    }
+
+    /**
+     * `(*NO_AUTO_POSSESS)` for a $regex PCRE2 might read wrong: its
+     * auto-possessification makes an `x?` before a group repeated
+     * possessively, or in an atomic group, possessive too, so `x?(?:y)?+xa`
+     * misses `xa` (PCRE2 10.49; PCRE2Project/pcre2#1100, open). Any
+     * possessive quantifier or atomic group asks for it, a group's shape not
+     * read: every rule for those shapes leaked one. Not for every regex: the
+     * verb costs about 1.4x without JIT (the repo's 248,063 lines, ten
+     * queries, A/B; nothing measured with it).
+     */
+    // @mago-expect lint:no-boolean-flag-parameter -- whether the query is UTF-8 is the one fact the reading takes
+    public static function noAutoPossess(string $regex, bool $utf): string
+    {
+        return PcreReading::possessive($regex, $utf) ? self::NO_AUTO_POSSESS : '';
     }
 
     /** No word character on both sides: a whole word's edge. */
@@ -48,15 +58,14 @@ final class SearchPattern
      * does where it can. Its group ends with `\E`, so an unclosed `\Q` does
      * not quote the edge (a lone `\E` is nothing). Two valid regexes break
      * inside a group: a leading `(*UCP)`, `(*CRLF)`… opens the pattern or is
-     * no verb, so it is put before the edge; an `(?x)` comment running to the
+     * no verb, so it is put before the edge (a control verb, `(*F)`, stays: a branch's); an `(?x)` comment running to the
      * end would swallow the group's close, so a line break — whitespace in
      * that mode, the one its newline verb names — ends it. Each is tried only where the plain wrap fails;
      * one that compiles no way is wrapped plainly, and said to be a bad regex.
      */
     private static function wrapped(string $body, string $flags): string
     {
-        $m = [];
-        $verbs = 1 === \preg_match('/^(?:\(\*[A-Z_]+(?:=\d+)?\))+/', $body, $m) ? $m[0] : '';
+        $verbs = PcreReading::leadingOptions($body);
         $tried = [];
         foreach (['', $verbs] as $before) {
             foreach (['', PcreReading::lineBreak($body)] as $end) {

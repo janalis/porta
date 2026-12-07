@@ -15,8 +15,8 @@ namespace Porta\Search;
  * ({@see PcreReading}): a `\d` in a quote, a comment or a verb's name is
  * text, and `\c\` is one atom.
  *
- * Behind `(*NO_AUTO_POSSESS)` too, as the find bar reads it ({@see
- * SearchPattern::NO_AUTO_POSSESS}).
+ * Behind `(*NO_AUTO_POSSESS)` too where the find bar reads it so ({@see
+ * SearchPattern::noAutoPossess()}).
  *
  * A CRLF line's CR is its ending, which the panel leaves out of the line it
  * matches: grep reads `$` as end-only, so `$`, `\z` and `\Z` are handed as
@@ -46,7 +46,7 @@ namespace Porta\Search;
 final class GrepPcre
 {
     /** What grep is asked whether it takes -P with: one that refuses the verb takes no -P. */
-    public const string ASKED = '(*UCP)x';
+    public const string ASKED = '(*UCP)'.SearchPattern::NO_AUTO_POSSESS.'x'; // PCRE before 8.34 refuses the second
 
     /** How an escape that is one character given by an argument begins: a property or a code. */
     private const array ONE_BY_ARGUMENT = ['\p', '\P', '\x', '\o', '\0', '\N'];
@@ -56,7 +56,7 @@ final class GrepPcre
 
     public static function of(string $regex): string
     {
-        $handed = '(*UCP)'.SearchPattern::NO_AUTO_POSSESS;
+        $handed = '(*UCP)'.SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
         $at = 0;
         $groups = 0; // the captures opened so far, or more: a number past them is octal
         foreach (PcreReading::pieces($regex) as [$piece, $layout, , $ahead]) {

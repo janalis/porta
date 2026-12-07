@@ -16,6 +16,7 @@ use Porta\I18n\Translator;
 use Porta\Search\CaseMode;
 use Porta\Search\FindTarget;
 use Porta\Search\MatchMode;
+use Porta\Search\PcreReading;
 use Porta\Search\SearchPattern;
 use Porta\Search\WordMode;
 use Porta\Support\AnsiText;
@@ -725,8 +726,7 @@ final class FindBarWidget extends OverlayWidget implements FocusableInterface, M
         $runs = \intdiv($chars, self::MOST_COUNTED);
         $skip = (0 === $runs ? '' : '(?:.{'.self::MOST_COUNTED.'}){'.$runs.'}').'.{'.($chars % self::MOST_COUNTED).'}';
         $body = \substr($fitted, offset: 1, length: $close - 1);
-        $leading = [];
-        $verbs = \preg_match('/^(?:\(\*[A-Z_]+(?:=\d+)?\))*/', $body, $leading) ? $leading[0] : ''; // a verb holds only at the start
+        $verbs = PcreReading::leadingOptions($body); // an option holds only at the start
         $pinned = '/'.$verbs.'^'.$skip.'\K(?:'.\substr($body, \strlen($verbs)).')/s'.\substr($fitted, $close + 1);
         \set_error_handler(static fn (): bool => true);
         $count = 0;

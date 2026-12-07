@@ -230,6 +230,44 @@ final class PcreReading
         return \str_starts_with($piece, '(?#') || \in_array($piece, ['\Q\E', '\E'], strict: true) || (self::LAYOUT === $layout && ($space || \str_starts_with($piece, '#')));
     }
 
+    /**
+     * The verbs $pattern leads with that set an option — `(*UTF)`, `(*UCP)`,
+     * a newline or `\R` verb, `(*LIMIT_MATCH=n)`, `(*NO_…)` — which hold only
+     * at its start; a control verb such as `(*F)` is a branch's first atom.
+     */
+    public static function leadingOptions(string $pattern): string
+    {
+        $m = [];
+        \preg_match('/^(?:\(\*(?:UTF(?:8|16|32)?|UCP|NOTEMPTY(?:_ATSTART)?|NO_[A-Z_]+|LIMIT_[A-Z]+=\d+|CR|LF|CRLF|ANYCRLF|ANY|NUL|BSR_ANYCRLF|BSR_UNICODE)\))*/', $pattern, $m);
+
+        return $m[0] ?? '';
+    }
+
+    /**
+     * Whether $pattern holds what PCRE2's auto-possessification can read
+     * wrong (PCRE2Project/pcre2#1100): a possessive quantifier — a `+` after
+     * a `?`, `}`, `*` or `+`, comments and layout between — or an atomic
+     * group. Read under $utf as {@see atoms()}; loose on purpose.
+     */
+    public static function possessive(string $pattern, bool $utf): bool
+    {
+        $pieces = [];
+        foreach (self::pieces($pattern) as [$piece, $layout]) {
+            $pieces[] = [$piece, $layout];
+        }
+        $text = \array_column(self::atoms($pieces, $utf), column_key: 0);
+
+        return \array_any(
+            $text,
+            static fn (string $piece, int $at): bool => (
+                ('+' === $piece && \in_array($text[$at - 1] ?? '', ['?', '}', '*', '+'], strict: true))
+                || ('(' === $piece && '?' === ($text[$at + 1] ?? '') && '>' === ($text[$at + 2] ?? ''))
+                || \str_starts_with($piece, '(*atomic')
+                || \str_starts_with($piece, '(*asr')
+            ),
+        );
+    }
+
     /** Whether $piece opens a group: `(`, `(?x:`, `(?:`, `(*atomic:`. */
     public static function opens(string $piece): bool
     {

@@ -702,6 +702,23 @@ final class FindBarWidgetTest extends TestCase
         $this->assertSame("x alpha!\n", $doc->getText(), 'expanded: the verb before the pin, not inside it');
     }
 
+    /** A control verb a query leads with is its first branch's: not hoisted out of the pin. */
+    public function testARegexReplaceKeepsAControlVerbInItsBranch(): void
+    {
+        $doc = new Document("x foo1 y\n");
+        $bar = new FindBarWidget(new Translator('en'));
+        $bar->setFocused(true);
+        $bar->open(new FakeFindTarget($doc), mode: FindMode::Replace);
+        $bar->handleInput("\x1bx"); // regex mode
+        $this->type($bar, text: '(*F)|foo(\d)');
+        $bar->handleInput("\t");
+        $this->type($bar, text: '[$1]');
+
+        $bar->handleInput("\x1br");
+
+        $this->assertSame("x [1] y\n", $doc->getText());
+    }
+
     /** A lookaround needs the line around the match: run over the match alone, it matched nothing. */
     public function testARegexReplaceWithALookaroundReplaces(): void
     {
