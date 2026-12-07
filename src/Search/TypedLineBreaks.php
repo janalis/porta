@@ -28,9 +28,12 @@ namespace Porta\Search;
  *   break; each in a quote is `\E(?:\r\n)\Q`; a class is wrapped as
  *   anywhere, as is a break in a lookahead, of no length, in every branch:
  *   one that mixed `\n` outside with `(?:\r\n)` in a `(?!` would find on
- *   an LF line what as typed is refused (fuzzed, 10.49). One in a nested
- *   lookbehind leaves it unbranched: an atomic group, a `(*THEN)` or a
- *   negative around a copy failing there would take another way. Branches of fixed lengths that differ are PCRE's of old, with
+ *   an LF line what as typed is refused (fuzzed, 10.49). One holding an
+ *   atomic group or a possessive is not branched: a branch of it failing in
+ *   the CRLF copy, it takes another. Nor is one with a break in a nested
+ *   lookbehind that holds what reads past its end (a copy of two lengths
+ *   reads it otherwise), or sits where a `(*THEN)`, a negative or a
+ *   condition would take another way where a copy fails there. Branches of fixed lengths that differ are PCRE's of old, with
  *   no limit, byte for byte too (probed, PCRE2 10.42 and 10.49). One not
  *   copied into branches — holding a capture (the copy would renumber the
  *   groups; even under `(?n)`, not followed), an option set at its top for
@@ -174,10 +177,12 @@ final class TypedLineBreaks
      * A lookbehind's forms — its opener, then its pieces up to its `)` —
      * the best first, branched and read as anywhere, each unlike as typed
      * (none where it holds a backtracking verb; no anywhere one where it
-     * holds a `(*THEN)` no branches hold, or reads past its end; no
-     * branched one where it reads past its end and may vary, where it holds
-     * a `(*THEN)` and a break in branches, or a loose `(*THEN)` and may
-     * vary); then it as typed.
+     * holds a `(*THEN)` no branches hold, one in a nested lookbehind, or
+     * reads past its end; no branched one where it reads past its end and
+     * may vary, where it holds a `(*THEN)` and a break in branches, a loose
+     * `(*THEN)` and may vary, or a break in an atomic group or a possessive
+     * — nor its break in a nested lookbehind copied, see branched()); then
+     * it as typed.
      *
      * @param list<array{string, int}> $pieces
      * @param list<string> $readers what reads past where it stands, in this pattern
@@ -198,13 +203,95 @@ final class TypedLineBreaks
         // another is tried. Any (*THEN) counts — where it sits is not followed.
         $then = [] !== \preg_grep('/^\(\*THEN/', $text);
         $varies = self::mayVary($text);
-        $branched = ($readsPast && $varies) || ($then && self::breakInBranches($body)) || ($loose && $varies) ? null : self::branched($body);
+        $refused = ($readsPast && $varies) || ($then && self::breakInBranches($body)) || ($loose && $varies) || self::atomic($body);
+        $readsInNested = self::inNestedBehind($text, static fn (string $piece, string $next): bool => self::readsPast($piece, $next, $readers));
+        $branched = $refused ? null : self::branched($body, !self::reacts($text) && !$readsInNested);
+        $thenInNested = self::inNestedBehind($text, static fn (string $piece): bool => \str_starts_with($piece, '(*THEN'));
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
         $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) // by its verb, not a mark's name
             ? []
-            : [...(null === $branched ? [] : [$head.$branched]), ...($readsPast || $loose ? [] : [$anywhere])];
+            : [...(null === $branched ? [] : [$head.$branched]), ...($readsPast || $loose || $thenInNested ? [] : [$anywhere])];
 
         return [\array_values(\array_diff($better, [$typed])), $typed];
+    }
+
+    /**
+     * Whether $body holds a break in an atomic group (`(?>`, `(*atomic:`),
+     * or a possessive quantifier (`?+`, `{2}+`) anywhere — what it repeats is
+     * not followed: in the CRLF copy a branch failing at the break, it takes
+     * another where as typed it kept the first and failed (`(?>` break `|`
+     * break `x)y`, probed 10.49).
+     *
+     * @param list<array{string, int}> $body
+     */
+    private static function atomic(array $body): bool
+    {
+        $atomic = [false]; // the body, then each group open in it: whether it is in an atomic group
+        foreach ($body as $at => [$piece, $layout]) {
+            $previous = $body[$at - 1][0] ?? '';
+            $inside = $atomic[\count($atomic) - 1] ?? false;
+            $break = self::typedBreak($piece, $layout) || (\str_starts_with($piece, '\\Q') && \str_contains($piece, "\n"));
+            if (($inside && $break) || ('+' === $piece && \in_array($previous, ['?', '}'], strict: true))) {
+                return true;
+            }
+            $opens = '(*atomic:' === $piece || ('(' === $piece && \str_starts_with(($body[$at + 1][0] ?? '').($body[$at + 2][0] ?? ''), '?>'));
+            $atomic = match (true) {
+                PcreReading::opens($piece) => [...$atomic, $inside || $opens],
+                ')' === $piece => \array_slice($atomic, offset: 0, length: -1),
+                default => $atomic,
+            };
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether, in $text, what is around an assertion that fails may take
+     * another way — a `(*THEN)`, a negative assertion, a condition — so a
+     * nested lookbehind's copy failing at a break finds what as typed is
+     * refused. Without them, it fails one copy only: fewer matches, none new.
+     *
+     * @param list<string> $text
+     */
+    private static function reacts(array $text): bool
+    {
+        return \array_any(
+            $text,
+            static fn (string $piece, int $at): bool => (
+                \str_starts_with($piece, '(*THEN')
+                || ('?' === ($text[$at - 1] ?? '') && PcreReading::opens($piece))
+                || ('(' === $piece && 1 === \preg_match('/^\?<?!/', \implode('', \array_slice($text, $at + 1, length: 3))))
+                || 1 === \preg_match('/^\(\*(?:nl[ab]|negative_look(?:ahead|behind)):$/', $piece)
+            ),
+        );
+    }
+
+    /**
+     * Whether a nested lookbehind in $text holds a piece $holds says yes to,
+     * given what follows it: what reads past its end ({@see readsPast()}),
+     * which of two lengths it would read otherwise; a `(*THEN)`, which of
+     * two lengths, as anywhere, fails it before its other is tried.
+     *
+     * @param list<string> $text
+     * @param \Closure(string, string): bool $holds
+     */
+    private static function inNestedBehind(array $text, \Closure $holds): bool
+    {
+        $behind = [false]; // the body, then each group open in it: whether it is in a nested lookbehind
+        foreach ($text as $at => $piece) {
+            $next = \implode('', \array_slice($text, $at + 1, length: 3));
+            $inside = $behind[\count($behind) - 1] ?? false;
+            if ($inside && $holds($piece, $next)) {
+                return true;
+            }
+            $behind = match (true) {
+                PcreReading::opens($piece) => [...$behind, $inside || (PcreReading::opensAssertion($piece, $next) && !PcreReading::opensLookahead($piece, $next))],
+                ')' === $piece => \array_slice($behind, offset: 0, length: -1),
+                default => $behind,
+            };
+        }
+
+        return false;
     }
 
     /**
@@ -387,14 +474,15 @@ final class TypedLineBreaks
      * another — in a lookahead, of no length, read as anywhere in each: a
      * copy that mixed them would find, on an LF line, what a `(?!\n…)`
      * refused. Null where it holds a capture, sets an option at its top,
-     * has more than four breaks, or one in a nested lookbehind: its CRLF
-     * copy failing there, an atomic group, a `(*THEN)`, a negative or a
-     * condition around it would take another way — or, of two lengths, it
-     * would read `$` or `\b` past its end (fuzzed, 10.49).
+     * has more than four breaks, or one in a nested lookbehind where not
+     * $nestedCopied: its CRLF copy failing there, a `(*THEN)`, a negative or
+     * a condition around it would take another way ({@see reacts()}) — or,
+     * of two lengths, it would read `$` or `\b` past its end (fuzzed, 10.49).
      *
      * @param list<array{string, int}> $body
      */
-    private static function branched(array $body): ?string
+    // @mago-expect lint:no-boolean-flag-parameter -- whether a nested lookbehind's break may be copied IS the one fact forms() hands in
+    private static function branched(array $body, bool $nestedCopied): ?string
     {
         $variants = [''];
         $branches = 1;
@@ -403,7 +491,7 @@ final class TypedLineBreaks
             [$ahead, $behind] = $frames[\count($frames) - 1] ?? [false, false];
             $ways = $ahead ? [self::spelled($piece, $layout)] : self::ways($piece, $layout, \intdiv(16, $branches));
             $branches *= \count($ways);
-            if ($branches > 16 || ($behind && 1 < \count($ways)) || self::uncopied($body, $at, \count($frames) - 1)) {
+            if ($branches > 16 || ($behind && !$nestedCopied && 1 < \count($ways)) || self::uncopied($body, $at, \count($frames) - 1)) {
                 return null;
             }
             $variants = self::crossed($variants, $ways);
