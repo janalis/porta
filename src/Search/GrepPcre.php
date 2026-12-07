@@ -25,7 +25,8 @@ namespace Porta\Search;
  * says nothing (grep 3.11 on 10.42, Ubuntu 24.04, measured): a count
  * 10.43 took, `{,2}` or `{ 1, 2 }`, is spelled `{0,2}`, `{1,2}`; run
  * caseless, `\p{Lu}`, `\p{Ll}` and `\p{Lt}` — any cased letter since
- * 10.45 — are `\p{L&}`. What 10.42 refuses outright (a lookbehind of two
+ * 10.45 — are `\p{L&}` (where this PHP reads the one case, the built-in
+ * engine reads them: {@see holdsOneCase()}). What 10.42 refuses outright (a lookbehind of two
  * lengths, `\x{ 41 }`) makes grep fail: the built-in engine reads it.
  *
  * A CRLF line's CR is its ending, which the panel leaves out of the line it
@@ -69,6 +70,9 @@ final class GrepPcre
     /** How an escape that is one character given by an argument begins: a property or a code. */
     private const array ONE_BY_ARGUMENT = ['\p', '\P', '\x', '\o', '\0', '\N'];
 
+    /** An escape in brackets, read whole: a quote, a control character, a property, any other. */
+    private const string BRACKET_ESCAPE = '/\\\\Q.*?(?:\\\\E|\z)|\\\\c.|\\\\[pP]\{[^}]*\}|\\\\./s';
+
     /** The atoms without an argument that can take a CR. */
     private const array TAKE_A_CR = ['.', '\s', '\W', '\v', '\R', '\H', '\X', '\C', '\D', '\r', '\cM', '\cm'];
 
@@ -76,6 +80,29 @@ final class GrepPcre
     public static function wantsNoAutoPossess(string $regex): bool
     {
         return '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
+    }
+
+    /**
+     * Whether $regex, run caseless, holds a `\p{Lu}`, `\p{Ll}` or `\p{Lt}`
+     * this PHP reads as the one case (PCRE2 10.44 or before: the desktop
+     * app's): a grep on 10.45+ reads any cased letter, and misses the `a` a
+     * caseless `\P{Lu}` finds. Held to the one case it is no longer one
+     * character class — `(?-i:\P{Lu})*\d` failing on 20,000 characters took
+     * 420 ms, `\P{Lu}*\d` 0.05 ms (10.49, JIT; a bracket expression split
+     * the same way, 490 ms, or JIT's stack ran out) — so such a regex goes to
+     * the built-in engine instead, which reads it as typed.
+     */
+    public static function holdsOneCase(string $regex, bool $caseless): bool
+    {
+        $holds = false;
+        foreach (PcreReading::pieces($regex, $caseless) as [$piece, , , , $folds]) {
+            $escapes = [];
+            \preg_match_all(self::BRACKET_ESCAPE, \str_starts_with($piece, '[') ? $piece : '', $escapes);
+            $cased = \array_filter([$piece, ...$escapes[0]], static fn (string $escape): bool => null !== self::cased($escape));
+            $holds = $holds || ($folds && [] !== $cased);
+        }
+
+        return $holds && !self::anyCased();
     }
 
     public static function of(string $regex, bool $caseless): string
@@ -182,7 +209,7 @@ final class GrepPcre
     private static function inBrackets(string $brackets, bool $caseless): string
     {
         return (string) \preg_replace_callback(
-            '/\\\\Q.*?(?:\\\\E|\z)|\\\\c.|\\\\[pP]\{[^}]*\}|\\\\./s',
+            self::BRACKET_ESCAPE,
             static fn (array $m): string => self::letters(self::digits($m[0]), $caseless),
             $brackets,
         );
@@ -198,16 +225,31 @@ final class GrepPcre
      */
     private static function letters(string $piece, bool $caseless): string
     {
+        $cased = self::cased($piece);
+        $anyCased = $caseless && self::anyCased();
+
+        return null !== $cased && $anyCased ? '\\'.$cased[0].'{'.$cased[1].'L&}' : $piece;
+    }
+
+    /**
+     * $piece's sign and caret where it is a `\p{Lu}`, `\p{Ll}` or `\p{Lt}`,
+     * however spelled; null for anything else.
+     *
+     * @return array{string, string}|null
+     */
+    private static function cased(string $piece): ?array
+    {
         $m = [];
         $property = 1 === \preg_match('/^\\\\([pP])\{[\s_-]*(\^?)([^}]*)\}$/', $piece, $m);
-        // This PHP's reading, the find bar's: one linked to PCRE2 10.42 reads each as the one case, as that grep does.
-        $cased =
-            $caseless
-            && $property
-            && \in_array(\strtolower((string) \preg_replace('/[\s_-]/', replacement: '', subject: $m[3])), ['lu', 'll', 'lt'], strict: true)
-            && 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a');
+        $cased = $property && \in_array(\strtolower((string) \preg_replace('/[\s_-]/', replacement: '', subject: $m[3])), ['lu', 'll', 'lt'], strict: true);
 
-        return $cased ? '\\'.$m[1].'{'.$m[2].'L&}' : $piece;
+        return $cased ? [$m[1], $m[2]] : null;
+    }
+
+    /** Whether this PHP, the find bar, reads a caseless cased letter as any cased letter, as PCRE2 10.45+ does. */
+    private static function anyCased(): bool
+    {
+        return 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a');
     }
 
     /** $piece, a `\d` or `\D` spelled as /u reads it. */

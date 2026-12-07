@@ -162,6 +162,8 @@ final class ProjectSearch
             $options->regex && !SearchPattern::compiles($pattern) => $onDone([]),
             // A query spanning lines can't go through line-based grep: scan whole files.
             \str_contains($query, "\n") => $this->builtIn($this->searchMultiline($pattern, $paths, $mask), $onDone),
+            // A caseless cased letter this PHP reads as the one case: a newer grep reads any, and missed lines.
+            $options->regex && GrepPcre::holdsOneCase($query, !$options->caseSensitive) => $this->builtIn($this->searchWithPhp($pattern, $paths, $mask), $onDone),
             default => $this->viaGrep($query, $pattern, $onDone, $options, $paths, $mask),
         };
     }
@@ -927,34 +929,9 @@ final class ProjectSearch
         return match (true) {
             null !== $starts && !\in_array($whole[1] ?? null, $starts, strict: true) => $groups[0] ?? '',
             $options->regex => Backreferences::expand($replacement, $groups),
-            $options->preserveCase => $this->applyCasePattern($groups[0] ?? '', $replacement),
+            $options->preserveCase => CasePattern::applied($groups[0] ?? '', $replacement),
             default => $replacement,
         };
-    }
-
-    /**
-     * Recast $replacement to match $match's case pattern: all-lowercase → lower,
-     * ALL-UPPERCASE → upper, Titlecase → Title, anything else → verbatim.
-     */
-    private function applyCasePattern(string $match, string $replacement): string
-    {
-        if ('' === $replacement) {
-            return $replacement;
-        }
-        $lower = \mb_strtolower($match);
-        $upper = \mb_strtoupper($match);
-
-        return match (true) {
-            $match === $upper && $match !== $lower => \mb_strtoupper($replacement), // ALL CAPS (and has letters)
-            $match === $lower => \mb_strtolower($replacement), // all lowercase
-            $match === self::titleCase($match) => self::titleCase($replacement), // Titlecase
-            default => $replacement, // mixed / unknown → leave the replacement as typed
-        };
-    }
-
-    private static function titleCase(string $text): string
-    {
-        return \mb_strtoupper(\mb_substr($text, start: 0, length: 1)).\mb_strtolower(\mb_substr($text, start: 1));
     }
 
     /**

@@ -41,6 +41,36 @@ final class GrepPcreTest extends TestCase
         $this->assertSame($anyCased ? $handed : '(*UCP)'.\str_replace('\d', replace: '\p{Nd}', subject: $regex), GrepPcre::of($regex, $caseless));
     }
 
+    /** @return iterable<string, array{string, bool, bool}> a regex, whether run caseless (-i), and whether it holds a cased letter */
+    public static function oneCase(): iterable
+    {
+        yield 'caseless' => ['a\P{Lu}', true, true];
+        yield 'not' => ['\P{Lu}', false, false];
+        yield '(?i) on' => ['(?i)\p{ll}', false, true];
+        yield '(?i: before it' => ['(?i:a)\p{Lt}', false, false];
+        yield '(?-i) off' => ['(?-i)\p{Lu}', true, false];
+        yield 'in brackets' => ['[a\P{Lu}]', true, true];
+        yield 'in negated brackets' => ['[^\p{ L_t }]', true, true];
+        yield 'quoted in brackets' => ['[\Q\p{Lu}\E]', true, false];
+        yield 'quoted' => ['\Q\p{Lu}\E', true, false];
+        yield 'another property' => ['\p{L}[\p{Lm}]\p{Latin}', true, false];
+        yield 'in a comment' => ['(?#\p{Lu})a', true, false];
+        yield 'before more' => ['\P{Lu}abc', true, true];
+    }
+
+    /**
+     * A caseless cased letter this PHP reads as the one case (10.44, the
+     * desktop app's) is read by the built-in engine: a newer grep reads any
+     * cased letter, and held to the one case it is slow (GrepPcre). Where this
+     * PHP reads any, none is: each arm runs on a PHP of its own.
+     */
+    #[DataProvider('oneCase')]
+    public function testACaselessCasedLetterReadAsTheOneCaseIsSaid(string $regex, bool $caseless, bool $holds): void
+    {
+        $oneCase = 1 !== \preg_match('/^\p{Lu}$/iu', subject: 'a');
+        $this->assertSame($oneCase && $holds, GrepPcre::holdsOneCase($regex, $caseless));
+    }
+
     /** @return iterable<string, array{string, string}> a regex, and the count in it as every PCRE reads it */
     public static function counts(): iterable
     {
