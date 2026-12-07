@@ -88,7 +88,12 @@ final class TypedLineBreaks
         $behind = []; // the open lookbehind's pieces and their layouts
         // Under `(?m)` a `^` reads the character before it — after a break, the one past it. Any `m` set anywhere
         // counts; SearchPattern sets no `m` flag after the delimiter.
-        $readers = 1 === \preg_match('/\(\?[\^a-zA-Z-]*m/', $pattern) ? [...self::READS_PAST, '^'] : self::READS_PAST;
+        $readers = [
+            ...self::READS_PAST,
+            ...(1 === \preg_match('/\(\?[\^a-zA-Z-]*m/', $pattern) ? ['^'] : []),
+            // Under (*CRLF) a `.` at a CR reads on: it takes none followed by a `\n`.
+            ...("\r\n" === PcreReading::lineBreak($pattern) ? ['.', '\N'] : []),
+        ];
         foreach ([...PcreReading::pieces($pattern), ['', PcreReading::TEXT, false]] as [$piece, $layout, $inBehind]) {
             if ($inBehind) {
                 $behind[] = [$piece, $layout];
@@ -168,19 +173,33 @@ final class TypedLineBreaks
         $text = \array_column($body, column_key: 0);
         $typed = $head.\implode('', $text);
         $readsPast = self::readsPastItsEnd($text, $readers);
-        $branched = $readsPast && self::breakInBranches($body) ? null : self::branched($body);
+        $loose = self::looseThen($text);
+        // Copies joined by a `|` hold a loose (*THEN): where the lookbehind as typed may be of more than one length, its others are tried.
+        $branched = ($readsPast && self::breakInBranches($body)) || ($loose && self::mayVary($text)) ? null : self::branched($body);
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
         $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) // by its verb, not a mark's name
             ? []
-            : [...(null === $branched ? [] : [$head.$branched]), ...($readsPast || self::looseThen($text) ? [] : [$anywhere])];
+            : [...(null === $branched ? [] : [$head.$branched]), ...($readsPast || $loose ? [] : [$anywhere])];
 
         return [\array_values(\array_diff($better, [$typed])), $typed];
     }
 
     /**
+     * Whether $text, a lookbehind's body, may be of more than one length as
+     * typed: it holds a quantifier (`?` but not the one of `(?`, `{`; a `*`
+     * or `+` would not compile there) or a `|`. A `{2}` counts too.
+     *
+     * @param list<string> $text
+     */
+    private static function mayVary(array $text): bool
+    {
+        return \array_any($text, static fn (string $piece, int $at): bool => \in_array($piece, ['{', '|'], strict: true) || ('?' === $piece && '(' !== ($text[$at - 1] ?? '')));
+    }
+
+    /**
      * Whether $text, a lookbehind's body, holds what reads past where it
-     * ends: a lookahead, one of $readers (`\b`, `\B`, `$`, `\z`, `\Z`, and
-     * `^` under `(?m)`) — or a call, which may
+     * ends: a lookahead, one of $readers (`\b`, `\B`, `$`, `\z`, `\Z`; `^`
+     * under `(?m)`; `.` and `\N` under `(*CRLF)`) — or a call, which may
      * hold one. A lookbehind of more than one length ends the subject where
      * it ends (probed, PCRE2 10.49): there `(?=b)` and `\b` never hold, `(?!b)`,
      * `\B` and `$` always do. A lookahead that stays inside it would be read

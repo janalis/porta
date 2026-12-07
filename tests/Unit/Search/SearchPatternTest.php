@@ -264,6 +264,18 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(?<=^(?:a\n|bc)|^(?:a{$crlf}|bc))x/u", $files("(?<=^(?:a\n|bc))x"), 'with no (?m), `^` reads no character after it');
         $this->assertSame($twoLengths ? "/(?<=^(a){$anywhere})x/u" : "/(?<=^(a)\n)x/u", $files("(?<=^(a)\n)x"));
         $this->assertSame("/(?<=^(?:a\n|bc))x(?m)/u", $files("(?<=^(?:a\n|bc))x(?m)"), 'with one anywhere, it may');
+        foreach (["(*CRLF)(?<=(a)\n.)c", "(*CRLF)(?<=(a)\n\\N)c", "(*CRLF)(?<=(?:x\n|yz).)c"] as $crlfDot) { // under (*CRLF) a `.` at a CR reads on
+            $this->assertSame('/'.$crlfDot.'/u', $files($crlfDot), $crlfDot);
+        }
+        $this->assertSame(
+            $twoLengths ? "/(*ANYCRLF)(?<=(a){$anywhere}.)c/u" : "/(*ANYCRLF)(?<=(a)\n.)c/u",
+            $files("(*ANYCRLF)(?<=(a)\n.)c"),
+            'under (*ANYCRLF) it takes no CR, reading nothing past it',
+        );
+        foreach (["(?<!(*THEN)\na?)b", "(?<=(*THEN)a{1,2}\n)b", "(?<=a(*THEN)(?:x\n|y))b"] as $varies) { // a loose (*THEN) the copies' `|` would hold, the lookbehind of more than one length as typed
+            $this->assertSame('/'.$varies.'/u', $files($varies), $varies);
+        }
+        $this->assertSame("/(?<=(*THEN)(?>a)\n|(*THEN)(?>a){$crlf})b/u", $files("(?<=(*THEN)(?>a)\n)b"), 'the `?` of `(?>` is no quantifier');
         $this->assertSame("/(?<=(?:x(?=y\n)|z)c|(?:x(?=y{$crlf})|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a break in an assertion is of no length either');
         $this->assertSame("/(?<=(?<=b\n|c)x(?=y)|(?<=b{$crlf}|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'nor in a lookbehind');
         $this->assertSame("/(?<=a\n|yz(?:c)(?=b)|a{$crlf}|yz(?:c)(?=b))b/u", $files("(?<=a\n|yz(?:c)(?=b))b"), "the lookbehind's own branches");
