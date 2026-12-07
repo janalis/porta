@@ -35,6 +35,11 @@ final class ExactRepeatsTest extends TestCase
         yield 'quoted, an escaped backslash' => ['\Q\d{2}\E\\\\d{2}', '\Q\d{2}\E\\\\d{2}'];
         yield 'in brackets' => ['[\d{2}]', '[\d{2}]'];
         yield 'nothing between' => ["\\d(?#c){2}\\d\\Q\\E{2}\\d\\E{2}(?x)\\d #c\n {2}", "\\d\\d{1}\\d\\d{1}\\d\\d{1}(?x)\\d\\d{1}"];
+        yield 'layout past ASCII' => ["(?x)\\d\u{2028}{2}\\d\u{85}{2}\\d\u{200E}{2}", '(?x)\d\d{1}\d\d{1}\d\d{1}'];
+        yield "NEL's byte, not UTF-8" => ["(?x)\\d\x85{2}", '(?x)\d\d{1}'];
+        yield 'a byte, not UTF-8, and NEL after it' => ["(?x)\\d\xC2\x85{2}\xFF", "(?x)\\d\xC2\x85{2}\xFF"]; // the {2} is the byte's
+        yield 'the largest' => ['\d{65535}\d{2,65535}', '\d\d{65534}\d\d{1,65534}'];
+        yield 'past the largest, refused as typed' => ['\d{65536}\d{2,65536}\d{65536,}', '\d{65536}\d{2,65536}\d{65536,}'];
         yield 'something between' => ['\d(?:){2}\d\Qa\E{2}\d {2}', '\d(?:){2}\d\Qa\E{2}\d {2}'];
         yield 'no count' => ['\d{,2}\d{2\d{a}\d{', '\d{,2}\d{2\d{a}\d{'];
         yield 'no brace' => ['\d22}', '\d22}'];
@@ -53,6 +58,16 @@ final class ExactRepeatsTest extends TestCase
     public function testATypeRepeatedIsSpelledAsCopies(string $regex, string $spelled): void
     {
         $this->assertSame($spelled, ExactRepeats::spelled($regex));
+    }
+
+    /** A run of layout is walked once, from the type before it: spelling stays linear (quadratic, 20,000 spaces took about 13 s). */
+    public function testALongRunOfLayoutIsSpelledInLinearTime(): void
+    {
+        $regex = '(?x)\d'.\str_repeat(' ', times: 20_000).'{2}'.\str_repeat(' ', times: 20_000).'a';
+        $started = \hrtime(as_number: true);
+        $spelled = ExactRepeats::spelled($regex);
+        $this->assertSame('(?x)\d\d{1}'.\str_repeat(' ', times: 20_000).'a', $spelled);
+        $this->assertLessThan(2.0, (\hrtime(as_number: true) - $started) / 1e9, 'linear: a quadratic walk took seconds');
     }
 
     /** The JIT's skips: each line is found by the find bar, a file's search and grep -P as handed. */

@@ -201,8 +201,11 @@ final class GrepPcre
         $m = [];
         $property = 1 === \preg_match('/^\\\\([pP])\{[\s_-]*(\^?)([^}]*)\}$/', $piece, $m);
         // This PHP's reading, the find bar's: one linked to PCRE2 10.42 reads each as the one case, as that grep does.
-        $anyCased = 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a');
-        $cased = $caseless && $property && $anyCased && \in_array(\strtolower((string) \preg_replace('/[\s_-]/', replacement: '', subject: $m[3])), ['lu', 'll', 'lt'], strict: true);
+        $cased =
+            $caseless
+            && $property
+            && \in_array(\strtolower((string) \preg_replace('/[\s_-]/', replacement: '', subject: $m[3])), ['lu', 'll', 'lt'], strict: true)
+            && 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a');
 
         return $cased ? '\\'.$m[1].'{'.$m[2].'L&}' : $piece;
     }

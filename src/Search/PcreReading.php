@@ -233,8 +233,8 @@ final class PcreReading
         return \array_values(\array_filter($atoms, static fn (array $atom): bool => !self::noAtom($atom[0], $atom[1])));
     }
 
-    /** Whether $piece, under $layout, is no atom: a comment, an empty quote's ends, `(?x)` layout. */
-    private static function noAtom(string $piece, int $layout): bool
+    /** Whether $piece, under $layout, is no atom: a comment, an empty quote's ends, `(?x)` layout — a UTF-8 character whole. */
+    public static function noAtom(string $piece, int $layout): bool
     {
         $space = 1 === \preg_match('/^(?:[ \t\n\x0B\f\r\x85]|\xC2\x85|\xE2\x80[\x8E\x8F\xA8\xA9])$/', $piece);
 

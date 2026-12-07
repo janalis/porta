@@ -31,13 +31,17 @@ final class ExactRepeats
     /** The character types without an argument; a property (`\p{L}`, `\pL`) is one too. */
     private const array TYPES = ['\d', '\D', '\w', '\W', '\s', '\S', '\h', '\H', '\v', '\V', '\R', '\N', '\X', '\C', '.'];
 
+    /** The largest count PCRE takes: one past it is refused, and stays so. */
+    private const int LARGEST = 65_535;
+
     public static function spelled(string $regex): string
     {
         $pieces = \iterator_to_array(PcreReading::pieces($regex), preserve_keys: false);
+        $utf = \mb_check_encoding($regex, encoding: 'UTF-8');
         $spelled = '';
         $past = 0; // the first piece not yet spelled: a count is spelled whole
         foreach ($pieces as $index => [$piece]) {
-            $count = $index < $past ? null : self::count($pieces, $index);
+            $count = $index < $past ? null : self::count($pieces, $index, $utf);
             $spelled .= match (true) {
                 $index < $past => '',
                 null === $count => $piece,
@@ -58,16 +62,17 @@ final class ExactRepeats
      *
      * @return array{string, int}|null
      */
-    private static function count(array $pieces, int $index): ?array
+    private static function count(array $pieces, int $index, bool $utf): ?array
     {
         $type = $pieces[$index][0];
+        $typed = \in_array($type, self::TYPES, strict: true) || 1 === \preg_match('/^\\\\[pP]/', $type);
         $open = $index + 1;
-        while (self::nothing($pieces[$open] ?? null)) {
-            ++$open;
+        while ($typed && 0 < ($width = self::nothing($pieces, $open, $utf))) { // only after a type: a run of layout is walked once
+            $open += $width;
         }
         $at = $open + 1;
         $inside = '';
-        while (1 === \preg_match('/^(?:[\d,]|[ \t]+)$/', $pieces[$at][0] ?? '')) {
+        while ($typed && 1 === \preg_match('/^(?:[\d,]|[ \t]+)$/', $pieces[$at][0] ?? '')) {
             $inside .= $pieces[$at][0];
             ++$at;
         }
@@ -82,27 +87,33 @@ final class ExactRepeats
         // This PHP's reading, the find bar's: one linked to PCRE2 10.42 reads a spaced count as text.
         $read = 1 !== \preg_match('/[ \t]/', $inside) || 1 === \preg_match('/^a{ 1 }$/', subject: 'a');
         $spelled =
-            (\in_array($type, self::TYPES, strict: true) || 1 === \preg_match('/^\\\\[pP]/', $type))
+            $typed
             && '{' === ($pieces[$open][0] ?? '')
             && '}' === ($pieces[$at][0] ?? '')
             && $read
             && $min >= 2
-            && ('' === ($m[3] ?? '') || (int) $m[3] >= $min);
+            && $min <= self::LARGEST
+            && ('' === ($m[3] ?? '') || ((int) $m[3] >= $min && (int) $m[3] <= self::LARGEST));
 
         return $spelled ? [$type.$type.'{'.($min - 1).$max.'}', $at + 1] : null;
     }
 
     /**
-     * Whether $piece reads as nothing: a comment, an empty quote, a lone
-     * `\E`, or layout under `(?x)`.
+     * How many pieces from $at read as nothing ({@see PcreReading::noAtom()}):
+     * a comment, an empty quote, a lone `\E`, or `(?x)` layout — under $utf
+     * a character whole (U+2028 is three pieces); 0 for none.
      *
-     * @param array{string, int, bool, bool, bool}|null $piece
+     * @param list<array{string, int, bool, bool, bool}> $pieces
      */
-    private static function nothing(?array $piece): bool
+    private static function nothing(array $pieces, int $at, bool $utf): int
     {
-        return (
-            null !== $piece
-            && (\str_starts_with($piece[0], '(?#') || '\Q\E' === $piece[0] || '\E' === $piece[0] || (PcreReading::LAYOUT === $piece[1] && 1 === \preg_match('/^(?:\s+|#.*)$/s', $piece[0])))
-        );
+        $text = $pieces[$at][0] ?? '';
+        $width = 1;
+        while ($utf && 1 === \preg_match('/^[\x80-\xBF]$/', $pieces[$at + $width][0] ?? '')) {
+            $text .= $pieces[$at + $width][0];
+            ++$width;
+        }
+
+        return '' !== $text && PcreReading::noAtom($text, $pieces[$at][1]) ? $width : 0;
     }
 }
