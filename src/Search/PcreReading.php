@@ -176,7 +176,7 @@ final class PcreReading
     }
 
     /** Whether $piece opens a group: `(`, `(?x:`, `(?:`, `(*atomic:`. */
-    private static function opens(string $piece): bool
+    public static function opens(string $piece): bool
     {
         return '(' === $piece || (\str_ends_with($piece, ':') && (\str_starts_with($piece, '(?') || \str_starts_with($piece, '(*')));
     }

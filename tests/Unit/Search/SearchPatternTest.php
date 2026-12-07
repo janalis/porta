@@ -194,6 +194,12 @@ final class SearchPatternTest extends TestCase
         $this->assertSame($twoLengths ? "/(?<=(a)(*MARK:THEN){$anywhere})b/u" : "/(?<=(a)(*MARK:THEN)\n)b/u", $files("(?<=(a)(*MARK:THEN)\n)b"), 'nor one named THEN a (*THEN)');
         $this->assertSame($twoLengths ? "/(?<=(a)(*MARK:(*THEN){$anywhere})b/u" : "/(?<=(a)(*MARK:(*THEN)\n)b/u", $files("(?<=(a)(*MARK:(*THEN)\n)b"));
         $this->assertSame("/(?<=(a)(*THEN:n)\n)b/u", $files("(?<=(a)(*THEN:n)\n)b"), 'a named (*THEN) is one');
+        foreach (['(?:x(*THEN)y|z)', '(?:x(*THEN)a?|z)', '(?|x(*THEN)|y)', '(?=x(*THEN)|y)', '(?:x(?:y(*THEN)|z))'] as $held) { // a group of its own branches holds it: the other length is still tried
+            $this->assertSame($twoLengths ? "/(?<=(a){$held}{$anywhere})b/u" : "/(?<=(a){$held}\n)b/u", $files("(?<=(a){$held}\n)b"), $held);
+        }
+        foreach (['(?(1)x(*THEN)|z)', '(?|x(*THEN))', '(?:x|y)(*THEN)', '(?:x(*THEN)(?:y|z))'] as $loose) { // a condition's `|` is no branch, nor the `|` of `(?|`
+            $this->assertSame("/(?<=(a){$loose}\n)b/u", $files("(?<=(a){$loose}\n)b"), $loose);
+        }
         $this->assertMatchesRegularExpression($files("(?<=(a)(*THEN)\n)b"), "aa\nb");
         $this->assertDoesNotMatchRegularExpression($files("(?<!(a)(*THEN)\n)b"), "aa\nb");
         $this->assertSame("/(?<=\\Q(*SKIP)\\E\n|\\Q(*SKIP)\\E{$crlf})b/u", $files("(?<=\\Q(*SKIP)\\E\n)b"), 'quoted, a verb is text');

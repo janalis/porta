@@ -40,10 +40,10 @@ namespace Porta\Search;
  *   verb (`(*COMMIT)`, `(*PRUNE)`, `(*SKIP)`) is as typed: a second way
  *   to match lets the match backtrack into the verb, which aborts it at
  *   that start. `(*THEN)` moves on to the next branch, so one holding it
- *   is branched — but not read as anywhere, where it fails the lookbehind
- *   before its other length is tried (probed, 10.49): even in a group of
- *   its own branches, where it would not, such a lookbehind not branched
- *   is as typed. A verb in an assertion nested in it counts too: a
+ *   is branched — and read as anywhere only where a group with branches
+ *   of its own holds it (`(?:x(*THEN)y|z)`, not a condition's `|`): loose,
+ *   it fails the lookbehind before its other length is tried (fuzzed,
+ *   10.49). A verb in an assertion nested in it counts too: a
  *   `(*COMMIT)` in a lookahead aborts the whole match, and the CRLF
  *   branch, starting a character earlier, can reach it where as typed
  *   nothing does (`(?<=(?=a(*COMMIT)b)a.` break `)c|z` finds the `z` of
@@ -53,6 +53,15 @@ namespace Porta\Search;
  */
 final class TypedLineBreaks
 {
+    /** A group of {@see looseThen()}'s is a condition: its `|` is no branch. */
+    private const int CONDITION = 1;
+
+    /** It has a `|` of its own. */
+    private const int BRANCHES = 2;
+
+    /** It holds a (*THEN) it does not hold back: one with no branches of its own around it. */
+    private const int LOOSE_THEN = 4;
+
     /** The pattern searching files: $pattern with each typed break read where it stands. */
     public static function made(string $pattern): string
     {
@@ -125,7 +134,7 @@ final class TypedLineBreaks
      * A lookbehind's forms — its opener, then its pieces up to its `)` —
      * the best first, branched and read as anywhere, each unlike as typed
      * (none where it holds a backtracking verb, no anywhere one where it
-     * holds `(*THEN)`); then it as typed.
+     * holds a `(*THEN)` no group of its own branches holds); then it as typed.
      *
      * @param list<array{string, int}> $pieces
      *
@@ -142,9 +151,66 @@ final class TypedLineBreaks
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
         $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) // by its verb, not a mark's name
             ? []
-            : [...(null === $branched ? [] : [$head.$branched]), ...([] !== \preg_grep('/^\(\*THEN/', $text) ? [] : [$anywhere])];
+            : [...(null === $branched ? [] : [$head.$branched]), ...(self::looseThen($text) ? [] : [$anywhere])];
 
         return [\array_values(\array_diff($better, [$typed])), $typed];
+    }
+
+    /**
+     * Whether $text, a lookbehind's body, holds a `(*THEN)` that no group
+     * with branches of its own holds: one moves on to that group's next
+     * branch, and the lookbehind's other length is still tried; one loose
+     * fails the lookbehind (fuzzed, PCRE2 10.49). A condition's `|` is none
+     * (one branch is ever taken), nor the `|` of `(?|`, which opens a group.
+     *
+     * @param list<string> $text
+     */
+    private static function looseThen(array $text): bool
+    {
+        $open = [0]; // the body, then each group open in it: what it is and holds, in flags
+        foreach ($text as $at => $piece) {
+            $afterOpener = '(?' === ($text[$at - 2] ?? '').($text[$at - 1] ?? ''); // `(?(`, `(?|`
+            $open = match (true) {
+                \str_starts_with($piece, '(*THEN') => self::marked($open, self::LOOSE_THEN),
+                '|' === $piece && !$afterOpener => self::marked($open, self::BRANCHES),
+                PcreReading::opens($piece) => [...($afterOpener ? self::marked($open, self::CONDITION) : $open), 0],
+                ')' === $piece => self::closed($open), // the body's own, so a group's
+                default => $open,
+            };
+        }
+
+        return 0 !== (($open[0] ?? 0) & self::LOOSE_THEN);
+    }
+
+    /**
+     * $open with the innermost group marked $flag.
+     *
+     * @param list<int> $open
+     *
+     * @return list<int>
+     */
+    private static function marked(array $open, int $flag): array
+    {
+        $last = \count($open) - 1;
+
+        return [...\array_slice($open, offset: 0, length: $last), ($open[$last] ?? 0) | $flag];
+    }
+
+    /**
+     * $open with its innermost group closed: a (*THEN) it does not hold —
+     * no `|` of its own, or a condition's — is the enclosing one's.
+     *
+     * @param list<int> $open
+     *
+     * @return list<int>
+     */
+    private static function closed(array $open): array
+    {
+        $group = $open[\count($open) - 1] ?? 0;
+        $enclosing = \array_slice($open, offset: 0, length: -1);
+        $holds = self::BRANCHES === ($group & (self::BRANCHES | self::CONDITION));
+
+        return 0 !== ($group & self::LOOSE_THEN) && !$holds ? self::marked($enclosing, self::LOOSE_THEN) : $enclosing;
     }
 
     /**
