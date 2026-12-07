@@ -144,7 +144,7 @@ final class TypedLineBreaks
      */
     private static function dotAllEverywhere(string $pattern): bool
     {
-        return 1 === \preg_match('/^.(?:\(\*[A-Z_]+(?:=\d+)?\))*\(\?[a-zA-Z]*s[a-zA-Z]*\)/', $pattern) && 1 !== \preg_match('/\(\?[a-zA-Z]*(?:-[a-zA-Z]*s|\^)/', $pattern);
+        return 1 === \preg_match('/^.(?:\(\*[A-Z_][A-Z\d_]*(?:=\d+)?\))*\(\?[a-zA-Z]*s[a-zA-Z]*\)/', $pattern) && 1 !== \preg_match('/\(\?[a-zA-Z]*(?:-[a-zA-Z]*s|\^)/', $pattern);
     }
 
     /**

@@ -121,7 +121,7 @@ final class PcreReading
             '\\' => \preg_match(self::ESCAPE, $pattern, $m, offset: $at),
             '[' => \preg_match('/\G\[\^?\]?(?:\[([:.=])[^\]]*?\1\]|\\\\Q.*?(?:\\\\E|\z)|\\\\.|[^\]])*\]/s', $pattern, $m, offset: $at),
             '(' => \preg_match(
-                '/\G\(\?#[^)]*\)|\G\(\?C(?:\{(?:[^}]|\}\})*\}|([`\'"^%#$])(?:(?!\1).|\1\1)*\1)\)|\G\(\*[A-Z_]*(?::[^)]*)?\)|\G\(\*[a-z_]+:|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/s',
+                '/\G\(\?#[^)]*\)|\G\(\?C(?:\{(?:[^}]|\}\})*\}|([`\'"^%#$])(?:(?!\1).|\1\1)*\1)\)|\G\(\*(?:[A-Z_][A-Z\d_]*)?(?::[^)]*)?\)|\G\(\*[a-z_]+:|\G\(\?\^?[a-zA-Z]*(?:-[a-zA-Z]*)?[:)]/s',
                 $pattern,
                 $m,
                 offset: $at,
@@ -158,7 +158,7 @@ final class PcreReading
     private static function newline(string $pattern): string
     {
         $m = [];
-        \preg_match_all('/\G\/?\(\*([A-Z_]+)(?:=\d+)?\)/', $pattern, $m);
+        \preg_match_all('/\G\/?\(\*([A-Z_][A-Z\d_]*)(?:=\d+)?\)/', $pattern, $m);
         $newline = \array_values(\array_intersect($m[1], \array_keys(self::NEWLINES)));
 
         return $newline[\count($newline) - 1] ?? 'LF';

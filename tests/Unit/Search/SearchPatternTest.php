@@ -43,7 +43,17 @@ final class SearchPatternTest extends TestCase
      */
     public function testWholeWordKeepsAValidRegexValid(): void
     {
-        foreach (['(*UCP)foo', '(*CRLF)(*UTF)foo', '(*LIMIT_MATCH=1000)foo', '(?x)foo # c', '(*CR)(?x)foo # c', '(*CRLF)(?x)foo # c', '(*NUL)(?x)foo # c', "(?x)fo # c\no"] as $regex) {
+        foreach ([
+            '(*UCP)foo',
+            '(*CRLF)(*UTF)foo',
+            '(*LIMIT_MATCH=1000)foo',
+            '(?x)foo # c',
+            '(*CR)(?x)foo # c',
+            '(*CRLF)(?x)foo # c',
+            '(*NUL)(?x)foo # c',
+            '(*UTF8)(*CR)(?x)foo # c',
+            "(?x)fo # c\no",
+        ] as $regex) {
             $word = SearchPattern::build($regex, MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive);
             $this->assertTrue(SearchPattern::compiles($word), $regex);
             $this->assertMatchesRegularExpression($word, 'a foo b', $regex);
@@ -481,7 +491,7 @@ final class SearchPatternTest extends TestCase
         }
         $this->assertSame("/(?<=(*THEN)(?>a)\n|(*THEN)(?>a){$crlf})b/u", $files("(?<=(*THEN)(?>a)\n)b"), 'the `?` of `(?>` is no quantifier');
         $this->assertSame("/(?<=(*THEN)\\x41\\d\n|(*THEN)\\x41\\d{$crlf})b/u", $files("(?<=(*THEN)\\x41\\d\n)b"), 'an escape of one character is of one length');
-        foreach (["(*CRLF)(?s)(?<=(x)\n.)c", "(*CRLF)(?is)(?<=(x)\n.)c"] as $dotAll) { // a `(?s)` on throughout: a `.` takes a CR, reading nothing past it
+        foreach (["(*CRLF)(?s)(?<=(x)\n.)c", "(*CRLF)(?is)(?<=(x)\n.)c", "(*CRLF)(*UTF8)(?s)(?<=(x)\n.)c"] as $dotAll) { // a `(?s)` on throughout: a `.` takes a CR, reading nothing past it
             $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $dotAll).'/u' : '/'.$dotAll.'/u', $files($dotAll), $dotAll);
         }
         foreach ([

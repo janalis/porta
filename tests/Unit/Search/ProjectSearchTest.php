@@ -1239,7 +1239,7 @@ final class ProjectSearchTest extends TestCase
      */
     public function testARegexWantingNoAutoPossessAsksGrepForIt(): void
     {
-        $project = new TempProject(['src/A.php' => "<?php\n// needle\n"]);
+        $project = new TempProject(['src/A.php' => "<?php\n// xa\n"]);
         $tools = new TempProject([], 'porta-possessgrep-');
         $log = $tools->path('argv.log');
         $grep = static function (int $possess) use ($tools, $log): void {
@@ -1265,8 +1265,9 @@ final class ProjectSearchTest extends TestCase
         $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x', '-P -- (*UCP)x?(?:y)?+xa .'], \array_map($tail, $asked()), 'refused: handed the regex as typed');
 
         $grep(3);
-        $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);
-        $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x'], \array_map($tail, $asked()), 'unanswered: not grep -P, which would read it wrong — the built-in engine');
+        $found = $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?(?:y)?+xa', options: $regex);
+        $this->assertEqualsCanonicalizing(['probe (*UCP)x', 'probe (*NO_AUTO_POSSESS)x'], \array_map($tail, $asked()), 'unanswered: not grep -P, which would read it wrong');
+        $this->assertCount(1, $found, 'the built-in engine, which reads it right');
 
         $grep(1);
         $this->awaitSearch(new ProjectSearch($project->dir), query: 'x?y+xa', options: $regex);
