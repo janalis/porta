@@ -62,7 +62,7 @@ final class GrepPcreTest extends TestCase
     {
         $newCounts = 1 === \preg_match('/^a{,1}$/', '');
 
-        $this->assertSame($newCounts ? $respelled : '(*UCP)'.\str_replace(['\d', '$)'], ['\p{Nd}', '(?=\r?\z))'], $regex), GrepPcre::of($regex));
+        $this->assertSame($newCounts ? $respelled : '(*UCP)'.\str_replace(['\d', '$)'], ['\p{Nd}', '(?=\r?\z))'], $regex), GrepPcre::of($regex, caseless: false));
     }
 
     /** @return iterable<string, array{string, string}> a regex, and what grep -P is handed */
@@ -141,7 +141,7 @@ final class GrepPcreTest extends TestCase
     #[DataProvider('handed')]
     public function testADigitIsUnicodesWhateverPcreGrepLinked(string $regex, string $handed): void
     {
-        $this->assertSame($handed, GrepPcre::of($regex));
+        $this->assertSame($handed, GrepPcre::of($regex, caseless: false));
     }
 
     /**
@@ -180,7 +180,7 @@ final class GrepPcreTest extends TestCase
             foreach (['foo', 'fooab', 'foo b', 'foox', 'foo;', "fooa\rX", "foo\rX"] as $line) { // a CR mid-line is still text
                 $this->assertSame(
                     \preg_match('/'.$query.'/u', $line),
-                    \preg_match('/'.GrepPcre::of($query).'/u', $line."\r"),
+                    \preg_match('/'.GrepPcre::of($query, caseless: false).'/u', $line."\r"),
                     \json_encode([$query, $line], \JSON_THROW_ON_ERROR),
                 );
             }

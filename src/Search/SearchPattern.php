@@ -15,7 +15,7 @@ final class SearchPattern
 
     public static function build(string $query, MatchMode $match, WordMode $word, CaseMode $case): string
     {
-        $body = MatchMode::Regex === $match ? self::delimited($query) : \preg_quote($query, delimiter: '/');
+        $body = MatchMode::Regex === $match ? self::delimited(ExactRepeats::spelled($query)) : \preg_quote($query, delimiter: '/');
         // Unicode (`u`): ignoring case folds É to é as well as E to e, and
         // \w and \b know an accented letter — for a query that is UTF-8 at all.
         $unicode = \mb_check_encoding($query, encoding: 'UTF-8') ? 'u' : '';

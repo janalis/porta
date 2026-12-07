@@ -17,7 +17,9 @@ namespace Porta\Search;
  *
  * Behind `(*NO_AUTO_POSSESS)` too where the find bar reads it so ({@see
  * SearchPattern::noAutoPossess()}): a grep that does not take it is not
- * handed such a regex.
+ * handed such a regex. Its types repeated spelled as copies, as the find
+ * bar's are ({@see ExactRepeats}): a grep on PCRE2 10.45–10.49 skips the
+ * same matches.
  *
  * Read as this PHP reads it where an older PCRE2 reads it otherwise, and
  * says nothing (grep 3.11 on 10.42, Ubuntu 24.04, measured): a count
@@ -76,8 +78,9 @@ final class GrepPcre
         return '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
     }
 
-    public static function of(string $regex, bool $caseless = false): string
+    public static function of(string $regex, bool $caseless): string
     {
+        $regex = ExactRepeats::spelled($regex); // as the find bar runs it
         $handed = '(*UCP)'.SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
         $at = 0;
         $groups = 0; // the captures opened so far, or more: a number past them is octal
