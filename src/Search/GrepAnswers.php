@@ -33,7 +33,7 @@ final class GrepAnswers
     /** @var array<string, bool> the flags whose question ever went unanswered: never waited on again */
     private array $unreliable = [];
 
-    /** @var array<string, string> per flag, the one it counts only after: grep's answer to that may make it moot */
+    /** @var array<string, string> per flag, the one it counts only after, or '': grep's answer to that may make it moot */
     private array $after = [];
 
     /** @var array<int, array{list<string>, \Closure(): void}> by engine, the flags its search waits on, and the search */
@@ -56,7 +56,7 @@ final class GrepAnswers
      * Whether grep may yet say it takes $flag: it said so, or has not said —
      * nor ever left the question unanswered, which no search waits on again.
      */
-    private function mayTake(string $flag): bool
+    public function mayTake(string $flag): bool
     {
         return $this->takes[$flag] ?? !($this->unreliable[$flag] ?? false);
     }
@@ -89,9 +89,7 @@ final class GrepAnswers
      */
     public function ask(string $flag, \Closure $probe, string $after = ''): void
     {
-        if ('' !== $after) {
-            $this->after[$flag] = $after;
-        }
+        $this->after[$flag] = $after; // '' is no flag: one that may be taken
         if (\array_key_exists($flag, $this->takes) || ($this->asking[$flag] ?? false) || ($this->missed[$flag] ?? false)) {
             return;
         }
@@ -131,7 +129,7 @@ final class GrepAnswers
     /** Whether a search waits on $flag: still asked, never left unanswered, nor moot. */
     private function holdsUp(string $flag): bool
     {
-        return ($this->asking[$flag] ?? false) && !($this->unreliable[$flag] ?? false) && $this->mayTake($this->after[$flag] ?? $flag);
+        return ($this->asking[$flag] ?? false) && !($this->unreliable[$flag] ?? false) && $this->mayTake($this->after[$flag] ?? '');
     }
 
     private function runAnswered(): void

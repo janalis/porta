@@ -46,14 +46,14 @@ final class GrepAnswersTest extends TestCase
     /**
      * A question asked after another holds no search up once grep cannot take
      * that one: the `(*NO_AUTO_POSSESS)` question, once -P went unanswered or
-     * was refused — the search ran when -P landed, not 3 s later.
+     * was refused — the search ran when -P landed, not a second later.
      */
     public function testAQuestionAfterAnotherIsNotWaitedOnOnceThatOneCannotCount(): void
     {
         foreach ([3, 2] as $pcre) {
             $answers = new GrepAnswers(\sys_get_temp_dir());
             $answers->ask('-P', static fn (): array => ['/bin/sh', '-c', 'sleep 0.3; exit '.$pcre]);
-            $answers->ask('possess', static fn (): array => ['/bin/sh', '-c', 'sleep 3; exit 1'], after: '-P');
+            $answers->ask('possess', static fn (): array => ['/bin/sh', '-c', 'sleep 1.3; exit 1'], after: '-P');
             $ran = false;
             $answers->whenAnswered($this, ['-P', 'possess'], static function () use (&$ran): void {
                 $ran = true;
