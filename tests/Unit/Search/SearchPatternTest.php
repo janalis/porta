@@ -311,6 +311,11 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(?<=(*THEN)\n(?|a)|(*THEN){$crlf}(?|a))b/u", $files("(?<=(*THEN)\n(?|a))b"), 'the `|` of `(?|` opens a group: of one length');
         $this->assertSame("/(?<=(?:x(?=y\n)|z)c|(?:x(?=y{$crlf})|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a break in an assertion is of no length either');
         $this->assertSame("/(?<=(?<=b\n|c)x(?=y)|(?<=b{$crlf}|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'nor in a lookbehind');
+        $this->assertMatchesRegularExpression($files("(?<=(?=(?:x\n|yz))x\n)b"), "x\r\nb", "nor a group's in an assertion");
+        foreach (["(?<=(?:\n|a)(*THEN)c|z)b", "(?<=(?:x\n|yz)(*THEN)c)b"] as $then) { // a break in branches before a held (*THEN): in the CRLF copy its branch fails early, and another is tried
+            $this->assertStringNotContainsString($crlf, $files($then), $then);
+        }
+        $this->assertSame("/(?<=(*THEN)\n(?(*pla:a)bc))x/u", $files("(?<=(*THEN)\n(?(*pla:a)bc))x"), 'a condition spelled alpha varies too');
         $this->assertSame("/(?<=a\n|yz(?:c)(?=b)|a{$crlf}|yz(?:c)(?=b))b/u", $files("(?<=a\n|yz(?:c)(?=b))b"), "the lookbehind's own branches");
         foreach (["(?=(?<=(a)\n)b)", "(?<=(a)\n\\G)b", "(?<=(a)\n[$])b", "(?<=(a)\n\\\\b)b", "(?<=(a)\n\\g{1})b", "(?<=(a)\n\\Q$\\E)b", "(?<=(a)\nx?+)b", "(?<=(a)\nx?-)b"] as $inside) { // in a lookahead, or reading nothing past it
             $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $inside).'/u' : '/'.$inside.'/u', $files($inside), $inside);

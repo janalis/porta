@@ -186,7 +186,9 @@ final class TypedLineBreaks
         $readsPast = self::readsPastItsEnd($text, $readers);
         $loose = self::looseThen($text);
         // Copies joined by a `|` hold a loose (*THEN): where the lookbehind as typed may be of more than one length, its others are tried.
-        $branched = ($readsPast && self::breakInBranches($body)) || ($loose && self::mayVary($text)) ? null : self::branched($body);
+        // A break in branches before a held (*THEN) fails its branch early, in the CRLF copy, where the typed one went on: another is tried.
+        $then = [] !== \preg_grep('/^\(\*THEN/', $text);
+        $branched = (($readsPast || $then) && self::breakInBranches($body)) || ($loose && self::mayVary($text)) ? null : self::branched($body);
         $anywhere = $head.\implode('', \array_map(static fn (array $piece): string => self::spelled(...$piece), $body));
         $better = [] !== \preg_grep('/^\(\*(?:COMMIT|PRUNE|SKIP)/', $text) // by its verb, not a mark's name
             ? []
@@ -225,7 +227,8 @@ final class TypedLineBreaks
             '{' === $piece
             || ('|' === $piece && '?' !== $previous) // not the one of `(?|`, which opens a group
             || ('?' === $piece && '(' !== $previous) // after a bare `(`, not `\(`, it opens a group
-            || ('(' === $piece && ('?' === $previous || 1 === \preg_match('/^\?(?:[\d+&-]|P[>=])/', $next)))
+            || ('?' === $previous && PcreReading::opens($piece)) // a condition: `(?(`, `(?(*pla:`
+            || ('(' === $piece && 1 === \preg_match('/^\?(?:[\d+&-]|P[>=])/', $next))
             || 1 === \preg_match('/^\\\\(?:[Rkg]|[1-9])/', $piece)
         );
     }
@@ -287,7 +290,7 @@ final class TypedLineBreaks
             $open = match (true) {
                 self::typedBreak($piece, $layout), \str_starts_with($piece, '\Q') && \str_contains($piece, "\n") => self::marked($open, self::HOLDS_BREAK),
                 '|' === $piece && '(?' !== ($text[$at - 2] ?? '').($text[$at - 1] ?? '') => self::marked($open, self::BRANCHES),
-                PcreReading::opens($piece) => [...$open, PcreReading::opensAssertion($piece, $next) ? self::ASSERTION : 0],
+                PcreReading::opens($piece) => [...$open, PcreReading::opensAssertion($piece, $next) || 0 !== ($group & self::ASSERTION) ? self::ASSERTION : 0], // in one, of no length too
                 ')' === $piece => self::marked(\array_slice($open, offset: 0, length: -1), 0 !== ($group & self::ASSERTION) ? 0 : $group & self::HOLDS_BREAK),
                 default => $open,
             };
