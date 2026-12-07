@@ -138,21 +138,21 @@ final class TypedLineBreaks
     }
 
     /**
-     * $made, where it rewrote $pattern and holds a `+`, or an atomic group
-     * and a group ending optional (`?)`, `{0,1})`),
+     * $made, where it rewrote $pattern and holds a `+` or an atomic group,
      * under `(*NO_AUTO_POSSESS)`: PCRE2's auto-possessification makes an `x?`
      * before a group repeated possessively, or held atomic, possessive too,
      * so `x?(?:y)?+xa` and `x?(?>(?:y)?)xa` miss `xa` (PCRE2 10.49;
      * PCRE2Project/pcre2#1100, open). A break wrapped is such a group however
-     * it is spelled — `(?:\r?\n)`, a class's `(?:[\nz]|\r)`, a quote's
-     * `\E(?:\r?\n)\Q\E`, a count `{ 0,1 }`, a comment before its `+` — so any
-     * `+` counts: the verb only turns an optimisation off (no cost measured,
-     * A/B, 20,000-character lines: PCRE's required-character checks end such
-     * searches first). Not added twice: one among the leading verbs is kept.
+     * it is spelled and quantified — a class's `(?:[\nz]|\r)`, a quote's
+     * `\E(?:\r?\n)\Q\E`, `{ ,1}`, `*`, a comment before its `+` or `)` — so
+     * any `+` or atomic group counts, loosely on purpose: the verb only turns
+     * an optimisation off (no cost measured, A/B, 20,000-character lines:
+     * PCRE's required-character checks end such searches first). Not added
+     * twice: one among the leading verbs is kept. (`(*asr:` trips nothing: probed.)
      */
     private static function possessable(string $made, string $pattern): string
     {
-        $atomic = \str_contains($made, '+') || (1 === \preg_match('/\(\?>|\(\*(?:atomic|asr)/', $made) && 1 === \preg_match('/(?:\?|\{\s*0+\s*(?:,[\d\s]*)?\})\s*\)/', $made)); // held atomic, a group that may match nothing
+        $atomic = \str_contains($made, '+') || 1 === \preg_match('/\(\?>|\(\*atomic/', $made);
         $asked = 1 === \preg_match('/^.(?:\(\*[A-Z_]+(?:=\d+)?\))*\(\*NO_AUTO_POSSESS\)/', $made);
 
         return $made !== $pattern && $atomic && !$asked ? $made[0].'(*NO_AUTO_POSSESS)'.\substr($made, offset: 1) : $made;
