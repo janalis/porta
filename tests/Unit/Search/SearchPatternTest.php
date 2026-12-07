@@ -182,6 +182,7 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression($files("(?<=a\n)b\x{263A}"), "a\r\nb☺");
         $this->assertSame("/(?<=a(*COMMIT)x\n)y|c/u", $files("(?<=a(*COMMIT)x\n)y|c"), 'a backtracking verb: as typed, a second way would abort the match');
         $this->assertMatchesRegularExpression($files("(?<=a(*COMMIT)x\n)y|c"), 'aqqqc');
+        $this->assertMatchesRegularExpression($files("(?<=(?=a(*COMMIT)b)a.\n)c|z"), "aqx\ncz", 'one in a nested lookahead too: the CRLF branch, a character earlier, would abort the match');
         foreach (['(*PRUNE)', '(*SKIP)', '(*PRUNE:n)'] as $verb) {
             $this->assertSame("/(?<=a{$verb}\n)b/u", $files("(?<=a{$verb}\n)b"));
         }

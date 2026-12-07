@@ -57,9 +57,12 @@ final class PcreReading
     /**
      * An escape, read whole: a quote; `\cX`; one character given by an
      * argument — a property (`\pL`, `\p{…}`), a code (`\x41`, `\x{…}`,
-     * `\o{…}`, `\015`, `\N{U+…}`) — or a backslash and the character after it.
+     * `\o{…}`, `\015`, `\N{U+…}`); a number, all its digits — a
+     * backreference, or by the groups before it octal, whose code is three
+     * digits at most, the rest text ({@see GrepPcre::octal()} splits them) —
+     * or a backslash and the character after it.
      */
-    private const string ESCAPE = '/\G\\\\(?:Q.*?(?:\\\\E|\z)|c.|[pP](?:\{[^}]*\}|.)|x(?:\{[^}]*\}|[0-9a-fA-F]{1,2})|o\{[^}]*\}|0[0-7]{0,2}|N\{U\+[^}]*\}|.)/s';
+    private const string ESCAPE = '/\G\\\\(?:Q.*?(?:\\\\E|\z)|c.|[pP](?:\{[^}]*\}|.)|x(?:\{[^}]*\}|[0-9a-fA-F]{1,2})|o\{[^}]*\}|0[0-7]{0,2}|N\{U\+[^}]*\}|[1-9]\d*|.)/s';
 
     /** The alpha names of a lookbehind. */
     private const array BEHIND = ['plb', 'nlb', 'naplb', 'positive_lookbehind', 'negative_lookbehind', 'non_atomic_positive_lookbehind'];
@@ -159,6 +162,17 @@ final class PcreReading
         $newline = \array_values(\array_intersect($m[1], \array_keys(self::NEWLINES)));
 
         return $newline[\count($newline) - 1] ?? 'LF';
+    }
+
+    /**
+     * Whether $piece, followed by $next, opens a capture: `(` but not `(?`
+     * nor `(*`, save `(?<name>` (any name: /u takes `(?<é>`), `(?'name'`,
+     * `(?P<name>` — under `(?n)` too, and in `(?|…)` where it may not count
+     * one more: a count by this is never too low.
+     */
+    public static function opensCapture(string $piece, string $next): bool
+    {
+        return '(' === $piece && 1 !== \preg_match('/^(?:\?(?!<[^=!*]|\'|P<)|\*)/', $next);
     }
 
     /** Whether $piece opens a group: `(`, `(?x:`, `(?:`, `(*atomic:`. */

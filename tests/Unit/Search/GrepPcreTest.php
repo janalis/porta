@@ -45,6 +45,14 @@ final class GrepPcreTest extends TestCase
             'foo(?!\x0d)\x41' => '(*UCP)foo(?!(?:(?!\r\z)\x0d))\x41', // an escape with an argument, wrapped only in a lookahead
             'foo(?!\PL)(?!\P{L})' => '(*UCP)foo(?!(?:(?!\r\z)\PL))(?!(?:(?!\r\z)\P{L}))', // a property, one letter or braced
             '(a)(?=\1)(?=\k<n>)(?=\g{-1})' => '(*UCP)(a)(?=\1)(?=\k<n>)(?=\g{-1})', // a backreference may match nothing: as typed
+            'a(?!\15)' => '(*UCP)a(?!(?:(?!\r\z)\15))', // past the groups before it, a number is octal: one character
+            'a(?!\158)(?!\1577)(?!\19)' => '(*UCP)a(?!(?:(?!\r\z)\15)8)(?!(?:(?!\r\z)\157)7)(?!\19)', // three octal digits at most, then text
+            \str_repeat('(a)', times: 9).'(?<=a)(?<!b)(?<*c)(?!\10)' => '(*UCP)'.\str_repeat('(a)', times: 9).'(?<=a)(?<!b)(?<*c)(?!(?:(?!\r\z)\10))', // a lookbehind captures nothing
+            '(*LIMIT_MATCH=9)'.\str_repeat('(a)', times: 9).'(?!\10)' => '(*UCP)(*LIMIT_MATCH=9)'.\str_repeat('(a)', times: 9).'(?!(?:(?!\r\z)\10))', // a verb's `(` opens no group
+            '(?!\10)'.\str_repeat('(a)', times: 10) => '(*UCP)(?!(?:(?!\r\z)\10))'.\str_repeat('(a)', times: 10), // a group after it does not count
+            \str_repeat('(a)', times: 10).'(?!\10)(?!\11)' => '(*UCP)'.\str_repeat('(a)', times: 10).'(?!\10)(?!(?:(?!\r\z)\11))', // one before it does
+            \str_repeat('(a)', times: 7)."(?<a>.)(?'b'.)(?P<c>.)(?:.)(?|.)(?=.)(*atomic:.)(?!\\10)(?!\\11)" =>
+                '(*UCP)'.\str_repeat('(a)', times: 7)."(?<a>.)(?'b'.)(?P<c>.)(?:.)(?|.)(?=(?:(?!\\r\\z).))(*atomic:.)(?!\\10)(?!(?:(?!\\r\\z)\\11))", // named groups count, others do not
             'a(?*\W)' => '(*UCP)a(?*(?:(?!\r\z)\W))',
             '(?!a)(?=.)|.' => '(*UCP)(?!a)(?=(?:(?!\r\z).))|.', // the lookahead closed, outside it as typed
             '(?:.)(?<=.)(*atomic:.)' => '(*UCP)(?:.)(?<=.)(*atomic:.)', // no lookahead
@@ -90,6 +98,8 @@ final class GrepPcreTest extends TestCase
             'foo(?!\x{d})',
             'foo(?!\015)',
             'foo(?!\o{15})',
+            'foo(?!\15)',
+            '(o)(?!\15)',
             'foo(?!\p{Cc})',
             'foo(?=\x0d)',
             'foo$',

@@ -33,9 +33,12 @@ namespace Porta\Search;
  * possessive quantifier that takes the CR still sees it — as does a group
  * defined outside the lookahead and called in it (`(?&name)`, `(?1)`), or a
  * backreference, in any spelling, to a CR captured (`\1`, `\k<n>`): either
- * may match nothing, which a wrap would refuse at the line's end. And `\15`,
- * octal for a CR where the pattern has fewer than 15 groups: groups are
- * not counted here, so it is read as a backreference, as typed.
+ * may match nothing, which a wrap would refuse at the line's end. A number
+ * is read as PCRE reads it: `\15` is octal for a CR where fewer than 15
+ * groups open before it (later ones do not count — probed, PCRE2 10.42 in
+ * GNU grep 3.11 and 10.49), and wrapped; the groups are counted as
+ * captures by their opener ({@see PcreReading::opensCapture()}), so a
+ * count too high leaves it as typed, never wraps a backreference.
  */
 final class GrepPcre
 {
@@ -51,7 +54,11 @@ final class GrepPcre
     public static function of(string $regex): string
     {
         $handed = '(*UCP)';
+        $at = 0;
+        $groups = 0; // the captures opened so far, or more: a number past them is octal
         foreach (PcreReading::pieces($regex) as [$piece, $layout, , $ahead]) {
+            $at += \strlen($piece);
+            $groups += (int) PcreReading::opensCapture($piece, \substr($regex, $at, length: 3));
             $atom = match (true) {
                 '$' === $piece, '\z' === $piece, '\Z' === $piece => '(?=\r?\z)',
                 \str_starts_with($piece, '[') => self::inBrackets($piece),
@@ -61,11 +68,27 @@ final class GrepPcre
                 !$ahead => $atom,
                 \str_starts_with($piece, '\Q') => \str_replace("\r", replace: '\E(?:(?!\r\z)\r)\Q', subject: $atom),
                 self::takesACr($piece, $layout) => '(?:(?!\r\z)'.$atom.')',
-                default => $atom,
+                default => self::octal($piece, $groups) ?? $atom,
             };
         }
 
         return $handed;
+    }
+
+    /**
+     * A number past $groups captures, which PCRE reads as an octal code
+     * (`\15`, a CR), kept off the last CR as any one character is — its
+     * digits past the code's three, or past an `8` or `9`, after it, as text;
+     * null for a backreference.
+     */
+    private static function octal(string $piece, int $groups): ?string
+    {
+        $m = [];
+        if (1 !== \preg_match('/^(\\\\[1-7][0-7]{1,2})(\d*)$/', $piece, $m) || (int) \substr($piece, offset: 1) <= $groups) {
+            return null;
+        }
+
+        return '(?:(?!\r\z)'.$m[1].')'.$m[2];
     }
 
     /**

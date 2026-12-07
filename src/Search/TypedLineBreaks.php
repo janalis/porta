@@ -43,9 +43,11 @@ namespace Porta\Search;
  *   is branched — but not read as anywhere, where it fails the lookbehind
  *   before its other length is tried (probed, 10.49): even in a group of
  *   its own branches, where it would not, such a lookbehind not branched
- *   is as typed — as is one holding a verb only in an assertion nested in
- *   it, where backtracking into it ends that assertion alone: nesting is
- *   not followed.
+ *   is as typed. A verb in an assertion nested in it counts too: a
+ *   `(*COMMIT)` in a lookahead aborts the whole match, and the CRLF
+ *   branch, starting a character earlier, can reach it where as typed
+ *   nothing does (`(?<=(?=a(*COMMIT)b)a.` break `)c|z` finds the `z` of
+ *   `aqx` break `cz` as typed only — probed, 10.49).
  *
  * A regex's own `\n` is its own.
  */
@@ -237,11 +239,11 @@ final class TypedLineBreaks
 
     /**
      * Whether the piece at $at in $body, $depth groups deep, opens what a
-     * copy would change: a capture — `(` but not `(?` nor a condition's
-     * `(?(`, save `(?<name>` (any name: /u takes `(?<é>`), `(?'name'`,
-     * `(?P<name>` — or, at the top, an option set for the rest, `(?i)`,
-     * which the next branch would start under (not a callout, `(?C)`). (A verb
-     * is read whole.)
+     * copy would change: a capture ({@see PcreReading::opensCapture()}),
+     * but not a condition's `(?(` — or, at the top, an option set for the
+     * rest, `(?i)`, which the next branch would start under (not a callout,
+     * `(?C)`). (A verb in it is read whole: only a leading one, such as
+     * `(*LIMIT_MATCH=9)`, is not.)
      *
      * @param list<array{string, int}> $body
      */
@@ -251,7 +253,7 @@ final class TypedLineBreaks
         // `(?(1)`: a `(` two back opens a condition — or is a capture, uncopied already.
         $condition = '(' === ($body[$at - 2][0] ?? '');
 
-        return (0 === $depth && 1 === \preg_match('/^\(\?(?!C)[\^a-zA-Z-]*\)/', $body[$at][0])) || ('(' === $body[$at][0] && !$condition && 1 !== \preg_match('/^\?(?!<[^=!*]|\'|P<)/', $next));
+        return (0 === $depth && 1 === \preg_match('/^\(\?(?!C)[\^a-zA-Z-]*\)/', $body[$at][0])) || (!$condition && PcreReading::opensCapture($body[$at][0], $next));
     }
 
     /** $piece as it is searched for under $layout: a typed break in it made the file's. */
