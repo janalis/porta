@@ -394,21 +394,23 @@ final class ProjectSearch
             'LANGUAGE' => '', // its messages in English: GrepExit reads them
         ]);
         $started = $process->start(
-            // grep's own failure (2, or 126/127 for a binary that cannot run)
-            // with nothing printed is no answer, nor, here, is a grep that
-            // stopped short ({@see GrepExit::stoppedShort()}): the built-in
-            // engine reads every line, and grep's lines join its — a file
-            // past its size cap among them. A server's lines are all there is
-            // to read — the copy here holds only what was opened — so they
-            // stand. 1 is grep saying "no match", which is an answer.
+            // grep that failed before a line (2, or 126/127 for a binary that
+            // cannot run) is no answer, nor, here, is a grep that stopped
+            // short ({@see GrepExit::stoppedShort()}): the built-in engine
+            // reads every line, and grep's lines join its — a file past its
+            // size cap among them. A server's lines are all there is to read
+            // — the copy here holds only what was opened — so they stand.
+            // 1 is grep saying "no match", which is an answer. Either way,
+            // only whole lines: a grep killed, or an ssh dropped, mid-write
+            // cut its last one short.
             onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where): void {
+                $lines = \substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n"));
                 if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput())) {
-                    // Its whole lines: a grep killed mid-write cut its last one short.
-                    $fallback($this->parse(\substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n")), $pattern));
+                    $fallback($this->parse($lines, $pattern));
 
                     return;
                 }
-                $this->finish($out, $onDone, $pattern);
+                $this->finish($lines, $onDone, $pattern);
             },
             onChunk: function (string $chunk) use ($process, $onDone, $pattern, &$kept, &$counted, &$partial): void {
                 // A server's hits under the vendor dir it moved are dropped by

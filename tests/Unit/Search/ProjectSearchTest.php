@@ -1264,6 +1264,13 @@ final class ProjectSearchTest extends TestCase
         unset($kept);
         [$search, $kept] = $this->serverSearchWith(\str_replace('exit 2;;', replace: 'exit 255;;', subject: $dies), ['src/A.php' => "<?php\n// needle\n"]);
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), 'an ssh that dropped: the lines it brought stand');
+        unset($kept);
+        [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) '{$real}' \"\$@\"; printf './src/A.php\\0009:needle-cut'; exit 255;; esac", ['src/A.php' => "<?php\n// needle\n"]);
+        $this->assertSame(
+            [['src/A.php', 1]],
+            \array_map(static fn (array $hit): array => [$hit['path'], $hit['line']], $this->awaitSearch($search, query: 'needle')),
+            'dropped mid-line: its cut line is not one',
+        );
         $this->assertFalse($search->searchedLocalCopyOnly());
         unset($kept);
         [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) kill -9 \$\$;; esac");
