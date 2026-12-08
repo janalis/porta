@@ -368,20 +368,60 @@ final class RemoteHitsTest extends TestCase
 
     public function testAFetchAnsweredAfterASaveThereLandedDoesNotWriteOverIt(): void
     {
-        $this->files->found(['src/App.php'], $this->files->changes());
-        $this->transport->hold = true;
-        $this->transport->actNow = true; // the server reads, then takes the save; the answers wait
-        $told = [];
-        $this->files->available($this->cache->path('src/App.php'), static function () use (&$told): void {
-            $told[] = 'opens';
-        });
-        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine');
+        $told = $this->openedThenSaved();
         $this->transport->held = \array_reverse($this->transport->held); // the save's answer first
 
         $this->transport->release();
 
-        $this->assertSame(['opens'], $told);
+        $this->assertSame(['opens'], $told->getArrayCopy());
         $this->assertSame('mine', \file_get_contents($this->cache->path('src/App.php')), 'not the bytes read before the save');
+    }
+
+    public function testAFetchOvertakenWhileAListingFoundTheirsNewerAsksAgain(): void
+    {
+        $told = $this->openedThenSaved();
+        \array_pop($this->transport->held)(); // the save lands first
+        $this->server->write('src/App.php', content: "theirs, made after mine\n");
+        $this->transport->hold = false;
+        $this->files->listed($this->cache->path('src')); // finds theirs: its fetch joins the one on its way
+
+        $this->transport->release(); // the first fetch's answer: from before the save
+
+        $this->assertSame(['opens'], $told->getArrayCopy());
+        $this->assertSame("theirs, made after mine\n", \file_get_contents($this->cache->path('src/App.php')), 'theirs, asked for again — not ours over a stamp of theirs');
+    }
+
+    public function testAPlaceholderWrittenWhileItIsFetchedOpensWhatWasWritten(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $told = [];
+        $this->files->available($this->cache->path('src/App.php'), static function () use (&$told): void {
+            $told[] = 'opens';
+        });
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine'); // its upload on its way
+
+        $this->transport->release();
+
+        $this->assertSame(['opens'], $told, 'told once: ours is on its way, the server\'s is not asked for again');
+        $this->assertCount(1, \array_filter($this->transport->calls, static fn (string $call): bool => 'fetch src/App.php' === $call));
+        $this->assertSame('mine', \file_get_contents($this->server->path('src/App.php')));
+    }
+
+    public function testALateListingUnderAFolderMovedSinceIsDropped(): void
+    {
+        $this->server->write('a/b/c/f.md', content: 'f');
+        $this->files->listed($this->cache->dir);
+        $this->files->listed($this->cache->path('a'));
+        $this->files->listed($this->cache->path('a/b'));
+        $this->transport->hold = true;
+        $this->files->listed($this->cache->path('a/b/c'));
+        $this->files->rename($this->cache->path('a'), $this->cache->path('z'));
+
+        $this->transport->release();
+
+        $this->assertDirectoryDoesNotExist($this->cache->path('a'), 'not put back by an answer about where it was');
+        $this->assertFileExists($this->server->path('z/b/c/f.md'));
     }
 
     public function testACopyOfWhatWasWrittenHereIsOfItsBytesNotTheServers(): void
@@ -466,13 +506,10 @@ final class RemoteHitsTest extends TestCase
         $this->transport->release();
         $this->assertSame("<?php // again\n", \file_get_contents($this->cache->path('lib/Doomed.php')));
 
-        // Written here, then changed on the server and listed: the server's, to fetch.
+        // Written here — its upload landed under the new name — then changed on the server and listed: fetched.
         $this->server->write('lib/Moved.php', content: "<?php // theirs\n");
         $this->files->listed($this->cache->path('lib'));
-        $this->transport->hold = true;
-        $this->assertFalse($this->files->available($this->cache->path('lib/Moved.php'), static function (): void {}), 'listed anew');
-        $this->transport->release();
-        $this->assertSame("<?php // theirs\n", \file_get_contents($this->cache->path('lib/Moved.php')));
+        $this->assertSame("<?php // theirs\n", \file_get_contents($this->cache->path('lib/Moved.php')), 'listed anew');
 
         // A placeholder renamed over what was written: a placeholder, still.
         $this->files->rename($this->cache->path('lib/Over.php'), $this->cache->path('lib/Refused.php'), overwrite: true);
@@ -522,5 +559,25 @@ final class RemoteHitsTest extends TestCase
         $this->await(fn (): bool => \str_contains($this->files->statusCells()[0]->text, Glyphs::OUT_OF_TOUCH), what: 'the link to be seen down');
         $this->files->watch($this->cache->path('lib/Gone.php'), $watch);
         $this->assertSame([false, false], $answers, 'out of reach: not waited for');
+    }
+
+    /**
+     * A placeholder opened, then saved: the server reads it, then takes the
+     * save, and both answers wait.
+     *
+     * @return \ArrayObject<int, string> what the tab was told
+     */
+    private function openedThenSaved(): \ArrayObject
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $this->transport->actNow = true;
+        $told = new \ArrayObject();
+        $this->files->available($this->cache->path('src/App.php'), static function () use ($told): void {
+            $told[] = 'opens';
+        });
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine');
+
+        return $told;
     }
 }

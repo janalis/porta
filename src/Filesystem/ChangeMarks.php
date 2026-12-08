@@ -91,10 +91,10 @@ final class ChangeMarks
         return $this->touchedAt;
     }
 
-    /** Whether $relative, or the folder holding it, saw a change of ours after number $asked. */
+    /** Whether $relative, or the folder holding it, saw a change of ours after number $asked — or a folder above it moved or went. */
     public function changedSince(string $relative, int $asked): bool
     {
-        return \max($this->changedAt[$relative] ?? 0, $this->changedAt[self::parent($relative)] ?? 0) > $asked;
+        return \max($this->changedAt[$relative] ?? 0, $this->changedAt[self::parent($relative)] ?? 0) > $asked || $relative !== $this->whereNow($relative, $asked);
     }
 
     /**

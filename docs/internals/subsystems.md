@@ -281,11 +281,15 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   `UnsavedChangesGuard` makes quitting and switching ask twice on it.
 - Each change is numbered (`Filesystem/ChangeMarks`), and what is asked of
   the server carries the number it was asked at. A listing that answers after
-  a change of ours in its folder is dropped and asked again. Moves and
+  a change of ours in its folder, or a move of a folder above it, is dropped
+  and asked again. Moves and
   removes are kept as they are queued, so a late answer follows the file: a
   refusal or a conflict is kept under its new name, or only said once it
   went; a fetch is not landed at a name it no longer has, nor over a save
-  queued since. A rename over a file drops that file's upload still queued.
+  queued since — unless a listing found theirs newer meanwhile, which is
+  asked for again. A rename over a file or folder drops the uploads there
+  still queued. A save queued behind a conflict was made before it was said:
+  it is checked too, never sent over theirs.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

@@ -27,7 +27,7 @@ final class RemoteRefusalsTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->server = new TempProject(['README.md' => "# hi\n", 'empty.txt' => '', 'other.txt' => 'other']);
+        $this->server = new TempProject(['README.md' => "# hi\n", 'empty.txt' => '', 'other.txt' => 'other', '0' => 'zero', 'docs/a.md' => 'a', 'dst/keep.md' => 'keep']);
         $this->cache = new TempProject();
         $this->transport = new FakeRemoteTransport($this->server->dir);
     }
@@ -110,6 +110,19 @@ final class RemoteRefusalsTest extends TestCase
         $this->transport->release();
         $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'kept, under its new name');
         $this->assertSame('refused', \file_get_contents($this->cache->path('NOTES.md')));
+        $files->remove($this->cache->path('NOTES.md'));
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'it was kept under NOTES.md, and went with it');
+    }
+
+    public function testASaveQueuedBehindAConflictIsNotSentOverTheirs(): void
+    {
+        $files = $this->inConflict(new StatusBarWidget());
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, again'); // made before the conflict was said
+
+        $this->transport->release();
+
+        $this->assertSame("# someone else, longer\n", \file_get_contents($this->server->path('README.md')), 'theirs stays until a save made after the warning');
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
     }
 
     public function testAConflictFoundAfterAFileWasMovedOverItsFileIsNotKept(): void
@@ -120,6 +133,99 @@ final class RemoteRefusalsTest extends TestCase
         $this->transport->release();
 
         $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'what conflicted is not what is there now');
+    }
+
+    public function testAConflictAnsweredAfterARenameWasMadeIsKeptUnderTheNewName(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->server->write('README.md', content: "# someone else, longer\n");
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine'); // sent, not answered
+        $files->rename($this->cache->path('README.md'), $this->cache->path('DOC.md'));
+
+        $this->transport->release();
+
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'kept, under its new name');
+    }
+
+    public function testAConflictOnAFileNamedZeroIsKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('0'), static fn (): null => null);
+        $this->server->write('0', content: 'theirs, longer');
+        $files->dumpFile($this->cache->path('0'), content: 'mine');
+
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
+    }
+
+    public function testASaveQueuedBehindAConflictThatWasNoneIsSentAgainstWhatLanded(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->server->write('README.md', content: 'mine'); // what we are about to send, there already
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine');
+        \array_shift($this->transport->held)(); // refused: the server's copy is looked at
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, again');
+
+        $this->transport->release();
+
+        $this->assertSame('mine, again', \file_get_contents($this->server->path('README.md')), 'no false conflict');
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text);
+    }
+
+    public function testARemoveRefusedAfterItsFolderMovedKeepsNothing(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $this->transport->hold = true;
+        $this->transport->fail['docs/a.md'] = 'permission denied';
+        $files->remove($this->cache->path('docs/a.md'));
+        $files->rename($this->cache->path('docs'), $this->cache->path('guide'));
+
+        $this->transport->release();
+
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing to send again under the new name');
+    }
+
+    public function testAFolderCopiedOverAnotherSendsWhatWasRefusedInItsOwnFilesAgain(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('dst/keep.md'), static fn (): null => null);
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $this->transport->fail['dst/keep.md'] = 'permission denied';
+        $files->dumpFile($this->cache->path('dst/keep.md'), content: 'mine');
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'refused');
+
+        $files->copy($this->cache->path('docs'), $this->cache->path('dst'));
+
+        $this->assertSame('mine', \file_get_contents($this->server->path('dst/keep.md')), 'keep.md, not copied over, is sent again: its answer decides');
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text);
+    }
+
+    public function testAFolderMovedOverAnotherDropsTheSavesQueuedInIt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('dst/keep.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'first'); // what goes first, held
+        $files->dumpFile($this->cache->path('dst/keep.md'), content: 'queued');
+        $files->rename($this->cache->path('docs'), $this->cache->path('dst'), overwrite: true);
+        \unlink($this->server->path('dst/keep.md')); // the server's rename takes an empty folder only
+
+        $this->transport->release();
+
+        $this->assertNotContains('put dst/keep.md', $this->transport->calls, 'what it would send is no longer there');
     }
 
     public function testARefusalAfterAnotherChangeThereWasAnsweredIsKept(): void
