@@ -290,7 +290,9 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   asked for again. A rename over a file or folder drops the uploads there
   still queued. A save queued behind a conflict was made before it was said:
   it is checked too, never sent over theirs: a save sealed by a move is
-  checked against the stamp where the file is now.
+  checked against the stamp where the file is now. A copy of a placeholder
+  that lands late follows the file too, and is not written over a save
+  made there since — that save is checked against the copy's stamp.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change
