@@ -16,17 +16,22 @@ namespace Porta\Filesystem;
  */
 final class ChangeQueue
 {
-    /** @var list<array{path: string, run: \Closure(\Closure(): void): void}> */
+    /** @var list<array{paths: list<string>, run: \Closure(\Closure(): void): void}> */
     private array $waiting = [];
     private bool $running = false;
     /** @var array<string, int> how many queued or running changes touch each path */
     private array $touched = [];
 
-    /** @param \Closure(\Closure(): void): void $run */
-    public function add(string $relative, \Closure $run): void
+    /**
+     * @param list<string>                   $paths every path the change touches — a rename's both
+     * @param \Closure(\Closure(): void): void $run
+     */
+    public function add(array $paths, \Closure $run): void
     {
-        $this->touched[$relative] = ($this->touched[$relative] ?? 0) + 1;
-        $this->waiting[] = ['path' => $relative, 'run' => $run];
+        foreach ($paths as $path) {
+            $this->touched[$path] = ($this->touched[$path] ?? 0) + 1;
+        }
+        $this->waiting[] = ['paths' => $paths, 'run' => $run];
         $this->next();
     }
 
@@ -56,10 +61,11 @@ final class ChangeQueue
             }
             $done = true;
             $this->running = false;
-            $path = $change['path'];
-            $this->touched[$path] = ($this->touched[$path] ?? 1) - 1;
-            if (0 === $this->touched[$path]) {
-                unset($this->touched[$path]);
+            foreach ($change['paths'] as $path) {
+                $this->touched[$path] = ($this->touched[$path] ?? 1) - 1;
+                if (0 === $this->touched[$path]) {
+                    unset($this->touched[$path]);
+                }
             }
             $this->next();
         });

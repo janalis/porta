@@ -17,7 +17,7 @@ final class ChangeQueueTest extends TestCase
         /** @var list<\Closure(): void> $nexts */
         $nexts = [];
         foreach (['a', 'b', 'a'] as $i => $path) {
-            $queue->add($path, static function (\Closure $next) use (&$ran, &$nexts, $i): void {
+            $queue->add([$path], static function (\Closure $next) use (&$ran, &$nexts, $i): void {
                 $ran[] = $i;
                 $nexts[] = $next;
             });
@@ -44,16 +44,29 @@ final class ChangeQueueTest extends TestCase
         $this->assertFalse($queue->touches('a'));
     }
 
+    public function testAChangeTouchesEachOfItsPaths(): void
+    {
+        $queue = new ChangeQueue();
+        $nexts = [];
+        $queue->add(['from', 'to'], static function (\Closure $next) use (&$nexts): void {
+            $nexts[] = $next;
+        });
+
+        $this->assertSame([true, true], [$queue->touches('from'), $queue->touches('to')]);
+        $nexts[0]();
+        $this->assertSame([false, false], [$queue->touches('from'), $queue->touches('to')]);
+    }
+
     public function testAChangeAnsweredAtOnceLetsTheNextRun(): void
     {
         $queue = new ChangeQueue();
         $ran = 0;
 
-        $queue->add('a', static function (\Closure $next) use (&$ran): void {
+        $queue->add(['a'], static function (\Closure $next) use (&$ran): void {
             ++$ran;
             $next();
         });
-        $queue->add('a', static function (\Closure $next) use (&$ran): void {
+        $queue->add(['a'], static function (\Closure $next) use (&$ran): void {
             ++$ran;
             $next();
         });

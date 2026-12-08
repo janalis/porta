@@ -292,6 +292,42 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->cache->path('lib/Gone.php')));
     }
 
+    public function testAPlaceholderRenamedAwayWhileItIsFetchedDoesNotComeBack(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $told = [];
+        $this->files->available(
+            $this->cache->path('src/App.php'),
+            static function () use (&$told): void {
+                $told[] = 'opens';
+            },
+            static function () use (&$told): void {
+                $told[] = 'gives up';
+            },
+        );
+        $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/Renamed.php'));
+        $this->transport->release(); // the fetch answers first, the old name's bytes
+
+        $this->assertSame(['gives up'], $told, 'not opened at a name it no longer has');
+        $this->assertFileDoesNotExist($this->cache->path('src/App.php'), 'nor brought back there, for a save to make again');
+        $this->assertFileExists($this->server->path('src/Renamed.php'));
+    }
+
+    public function testACopyOfWhatWasWrittenHereIsOfItsBytesNotTheServers(): void
+    {
+        $this->files->found(['src/App.php', 'lib/Gone.php'], $this->files->changes());
+        $this->transport->fail['src/App.php'] = 'permission denied';
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine'); // refused: still a placeholder to the index
+        $this->files->dumpFile($this->cache->path('lib/Gone.php'), content: '');
+
+        $this->files->copy($this->cache->path('src/App.php'), $this->cache->path('src/Copy.php'));
+        $this->files->copy($this->cache->path('lib/Gone.php'), $this->cache->path('lib/Copy.php'));
+
+        $this->assertSame(['mine', 'mine'], [\file_get_contents($this->cache->path('src/Copy.php')), \file_get_contents($this->server->path('src/Copy.php'))]);
+        $this->assertSame(['', ''], [\file_get_contents($this->cache->path('lib/Copy.php')), \file_get_contents($this->server->path('lib/Copy.php'))]);
+    }
+
     public function testOneWhoAsksAgainAsAFetchEndsWaitsForTheNextOne(): void
     {
         $this->files->found(['src/App.php'], $this->files->changes());

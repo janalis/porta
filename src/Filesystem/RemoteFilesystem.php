@@ -935,7 +935,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        null !== $source && $this->index->isPlaceholder($source) ? $this->copyRemote($source, $target) : $this->upload($target, (string) \file_get_contents($path));
+        // A copy of what was written here is of those bytes — refused or not —
+        // never of the server's original ('' for none: the root is no placeholder).
+        null !== $this->placeholder($this->absolute((string) $source)) ? $this->copyRemote((string) $source, $target) : $this->upload($target, (string) \file_get_contents($path));
     }
 
     /**
@@ -1021,7 +1023,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // has made, out of date.
         $touched = null === $from ? [$relative] : [$relative, $from];
         $this->mark($touched);
-        $this->queue->add($relative, function (\Closure $next) use ($attempt, $refused, $touched): void {
+        // A rename's source too: what the server says of it is about to be stale.
+        $this->queue->add($touched, function (\Closure $next) use ($attempt, $refused, $touched): void {
             // The cell counts what is on its way: one fewer once answered.
             $done = function () use ($next, $touched): void {
                 $this->mark($touched);
