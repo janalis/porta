@@ -300,19 +300,24 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->fs->rename($from, $to, $overwrite);
         $target = $this->relative($to);
         $this->seal($source);
-        if (null !== $source && null !== $target) {
-            // Moved over: a save there still queued is of what is no longer there, and one from now on goes after the move.
+        if (null !== $target) {
+            // Moved over — from here or from outside: a save there still queued is of what is no longer
+            // there, one from now on goes after the move, and what was refused or forced there went with it.
             $this->drop($target);
             $this->seal($target);
             $this->marks->moving($target, to: null);
+            $this->unsent = self::without($this->unsent, $target);
+            $this->force = self::without($this->force, $target);
+            $this->written = self::without($this->written, $target);
+        }
+        if (null !== $source && null !== $target) {
             $this->marks->moving($source, $target);
             $this->index->move($source, $target);
             $this->index->save();
             $this->listed = self::movedKeys($this->listed, $source, $target);
-            // What was at the target is gone: what was refused or forced there is not what is there now.
-            $this->unsent = self::movedKeys(self::without($this->unsent, $target), $source, $target);
-            $this->force = self::movedKeys(self::without($this->force, $target), $source, $target);
-            $this->written = self::movedKeys(self::without($this->written, $target), $source, $target);
+            $this->unsent = self::movedKeys($this->unsent, $source, $target);
+            $this->force = self::movedKeys($this->force, $source, $target);
+            $this->written = self::movedKeys($this->written, $source, $target);
             $this->change(
                 $target,
                 // Not settled() — a rename moves the server's file, it does not
@@ -619,7 +624,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $transport->list($relative, function (array|string $answer) use ($relative, $transport, $asked): void {
             unset($this->listing[$relative]);
             if ($this->marks->changedSince($relative, $asked)) {
-                $this->wanted[$relative] = true; // out of date before it landed: the next poll asks again
+                // Out of date before it landed: the next poll asks again — where it is now, if anywhere.
+                $this->wanted += \array_fill_keys($this->where($relative, $asked), value: true);
 
                 return;
             }
@@ -713,7 +719,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // An empty file is all there is to fetch of one.
         $this->index->file($relative, $stamp, (null !== $known && !$changed) || (0 === $stamp->size && 0 === \filesize($path)));
         // One on its way already is not replaced — its asker would never be
-        // told: its answer, older than this, asks again ({@see fetch()}).
+        // told. Its answer lands, overtaken or not; the next listing asks
+        // again if it was older than this.
         if ($changed && !\array_key_exists($relative, $this->fetching)) {
             $this->fetch($relative, static function (): void {});
         }
@@ -847,6 +854,17 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
+     * Where what was at $relative when number $asked was asked is now: its
+     * name — moved since, its new one — or none once gone.
+     *
+     * @return list<string>
+     */
+    private function where(string $relative, int $asked): array
+    {
+        return \array_values(\array_filter([$this->marks->whereNow($relative, $asked)], static fn (?string $at): bool => null !== $at));
+    }
+
+    /**
      * @param array<array-key, int> $uploads path => upload
      *
      * @return array<array-key, int> without upload $id, wherever it is
@@ -885,15 +903,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function uploaded(RemoteTransport $transport, string $relative, string $bytes, ?RemoteStamp $answer, \Closure $answered, int $queuedAt): void
     {
         // Where the file is now: moved since, its new name; removed, none.
-        $where = fn (): array => \array_filter([$this->marks->whereNow($relative, $queuedAt)], static fn (?string $at): bool => null !== $at);
         if (null !== $answer) {
-            \array_map(fn (string $at) => $this->landed($at, $answer), $where());
+            \array_map(fn (string $at) => $this->landed($at, $answer), $this->where($relative, $queuedAt));
             $answered(null);
 
             return;
         }
-        $transport->fetch($relative, function (RemoteFile|string $there) use ($relative, $bytes, $answered, $where): void {
-            $now = $where();
+        $transport->fetch($relative, function (RemoteFile|string $there) use ($relative, $bytes, $answered, $queuedAt): void {
+            $now = $this->where($relative, $queuedAt);
             // Ours there: recorded before the queue moves on, so a save of it next is sent against it.
             if ($there instanceof RemoteFile && $there->bytes === $bytes) {
                 \array_map(fn (string $at) => $this->landed($at, $there->stamp), $now);
@@ -982,26 +999,27 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function copyRemote(string $source, string $target): void
     {
         $read = false;
+        $queuedAt = $this->marks->count(); // moved or removed before it lands, the copy follows it here
         $this->change(
             $target,
-            function (RemoteTransport $transport, \Closure $answered) use ($source, $target, &$read): void {
-                $transport->fetch($source, function (RemoteFile|string $answer) use ($transport, $target, $answered, &$read): void {
+            function (RemoteTransport $transport, \Closure $answered) use ($source, $target, &$read, $queuedAt): void {
+                $transport->fetch($source, function (RemoteFile|string $answer) use ($transport, $target, $answered, &$read, $queuedAt): void {
                     $read = !\is_string($answer);
                     if (\is_string($answer)) {
                         $answered($answer);
 
                         return;
                     }
-                    $this->fs->dumpFile($this->absolute($target), $answer->bytes);
+                    \array_map(fn (string $at) => $this->fs->dumpFile($this->absolute($at), $answer->bytes), $this->where($target, $queuedAt));
                     // Sent with no stamp to check, so never refused as a conflict.
-                    $transport->put($target, $answer->bytes, expected: null, done: function (RemoteStamp|string|null $stamp) use ($target, $answered): void {
+                    $transport->put($target, $answer->bytes, expected: null, done: function (RemoteStamp|string|null $stamp) use ($target, $answered, $queuedAt): void {
                         if (\is_string($stamp)) {
                             $answered($stamp);
 
                             return;
                         }
                         if (null !== $stamp) {
-                            $this->landed($target, $stamp);
+                            \array_map(fn (string $at) => $this->landed($at, $stamp), $this->where($target, $queuedAt));
                         }
                         $answered(null);
                     });

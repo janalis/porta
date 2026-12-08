@@ -228,6 +228,42 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertNotContains('put dst/keep.md', $this->transport->calls, 'what it would send is no longer there');
     }
 
+    public function testAFolderMovedInFromOutsideOverAnotherTakesWhatWasRefusedThereAway(): void
+    {
+        $outside = new TempProject(['docs/new.md' => 'new']);
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('dst/keep.md'), static fn (): null => null);
+        $this->transport->fail['dst/keep.md'] = 'permission denied';
+        $files->dumpFile($this->cache->path('dst/keep.md'), content: 'mine');
+
+        $files->rename($outside->path('docs'), $this->cache->path('dst'), overwrite: true);
+
+        $this->assertFileDoesNotExist($this->cache->path('dst/keep.md'));
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'what was refused there went with it');
+    }
+
+    public function testACopyOfAPlaceholderMovedBeforeItsTurnLandsWhereItIsNow(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'first'); // what goes first, held
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('copy.txt'));
+        $files->rename($this->cache->path('copy.txt'), $this->cache->path('moved.txt'));
+
+        $this->transport->release();
+
+        $this->assertFileDoesNotExist($this->cache->path('copy.txt'), 'not put back at the name it had');
+        $this->assertSame('other', \file_get_contents($this->cache->path('moved.txt')));
+        $this->assertSame('other', \file_get_contents($this->server->path('moved.txt')));
+
+        $this->server->write('moved.txt', content: 'theirs, longer');
+        $files->dumpFile($this->cache->path('moved.txt'), content: 'mine');
+        $this->assertSame('theirs, longer', \file_get_contents($this->server->path('moved.txt')), 'its stamp is known there: a save is checked against it');
+    }
+
     public function testARefusalAfterAnotherChangeThereWasAnsweredIsKept(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);

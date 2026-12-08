@@ -422,6 +422,11 @@ final class RemoteHitsTest extends TestCase
 
         $this->assertDirectoryDoesNotExist($this->cache->path('a'), 'not put back by an answer about where it was');
         $this->assertFileExists($this->server->path('z/b/c/f.md'));
+
+        $this->transport->calls = [];
+        $this->files->poll();
+        $this->assertContains('list z/b/c', $this->transport->calls, 'asked again where it is now');
+        $this->assertNotContains('list a/b/c', $this->transport->calls, 'not where it was');
     }
 
     public function testACopyOfWhatWasWrittenHereIsOfItsBytesNotTheServers(): void

@@ -105,7 +105,9 @@ final class ChangeMarks
     public function whereNow(string $relative, int $asked): ?string
     {
         $now = $relative;
-        foreach ($this->moves as [$at, $from, $to]) {
+        // Most answers come back with no move since: none of them is walked.
+        $since = $asked >= ($this->moves[\array_key_last($this->moves) ?? 0][0] ?? 0) ? [] : $this->moves;
+        foreach ($since as [$at, $from, $to]) {
             $moved = null === $now || $at <= $asked ? null : RemoteIndex::moved($now, $from, $to ?? $from);
             $now = match (true) {
                 null === $moved => $now,
