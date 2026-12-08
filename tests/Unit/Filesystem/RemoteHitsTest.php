@@ -313,23 +313,52 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame("<?php // server\n", \file_get_contents($this->cache->path('src/App.php')));
     }
 
-    public function testAPlaceholderEmptiedHereIsNoPlaceholderWhileItsUploadWaits(): void
+    public function testAPlaceholderWrittenEmptyHereIsNoPlaceholder(): void
     {
-        $this->server->write('lib/Refused.php', content: "<?php\n");
-        $this->files->found(['src/App.php', 'lib/Gone.php', 'lib/Refused.php'], $this->files->changes());
+        foreach (['lib/Refused.php', 'lib/Moving.php', 'lib/Renamed.php', 'lib/Doomed.php'] as $file) {
+            $this->server->write($file, content: "<?php\n");
+        }
+        $this->files->found(['src/App.php', 'lib/Gone.php', 'lib/Refused.php', 'lib/Moving.php', 'lib/Renamed.php', 'lib/Doomed.php'], $this->files->changes());
         $this->transport->hold = true;
         $this->files->dumpFile($this->cache->path('lib/Gone.php'), content: 'first in line');
         $this->files->dumpFile($this->cache->path('src/App.php'), content: ''); // queued behind it
+        $this->files->dumpFile($this->cache->path('lib/Moving.php'), content: '');
+        $this->files->rename($this->cache->path('lib/Moving.php'), $this->cache->path('lib/Moved.php')); // before its upload went
+        $this->files->dumpFile($this->cache->path('lib/Doomed.php'), content: '');
+        $this->files->remove($this->cache->path('lib/Doomed.php')); // before its upload went
 
         $queued = $this->files->available($this->cache->path('src/App.php'), static function (): void {});
+        $moved = $this->files->available($this->cache->path('lib/Moved.php'), static function (): void {});
         $this->transport->release();
-        $this->transport->fail['lib/Refused.php lib/Renamed.php'] = 'permission denied';
-        $this->files->rename($this->cache->path('lib/Refused.php'), $this->cache->path('lib/Renamed.php'));
-        $this->transport->hold = true; // what it asks for is not answered here
-        $renamed = $this->files->available($this->cache->path('lib/Renamed.php'), static function (): void {});
+        $this->transport->fail['lib/Refused.php'] = 'permission denied';
+        $this->files->dumpFile($this->cache->path('lib/Refused.php'), content: ''); // refused: kept, unsent
+        $refused = $this->files->available($this->cache->path('lib/Refused.php'), static function (): void {});
 
-        $this->assertSame([true, false], [$queued, $renamed], 'empty is what was written; a refused rename made no content here');
-        $this->assertSame('', \file_get_contents($this->cache->path('src/App.php')));
+        $this->assertSame([true, true, true], [$queued, $moved, $refused], 'empty is what was written: nothing to fetch');
+
+        // Only renamed, and refused: what is here is still a placeholder.
+        $this->transport->fail['lib/Renamed.php lib/Elsewhere.php'] = 'permission denied';
+        $this->files->rename($this->cache->path('lib/Renamed.php'), $this->cache->path('lib/Elsewhere.php'));
+        $told = [];
+        $renamed = $this->files->available(
+            $this->cache->path('lib/Elsewhere.php'),
+            static function () use (&$told): void {
+                $told[] = 'opens';
+            },
+            static function () use (&$told): void {
+                $told[] = 'gives up';
+            },
+        );
+        $this->assertSame([false, ['gives up']], [$renamed, $told], 'not on the server by that name: nothing to open');
+        $this->assertSame('', \file_get_contents($this->cache->path('lib/Elsewhere.php')));
+
+        // Written and removed before its upload went, then found again: what lands is the server's, to fetch.
+        $this->server->write('lib/Doomed.php', content: "<?php // again\n");
+        $this->files->found(['lib/Doomed.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $this->assertFalse($this->files->available($this->cache->path('lib/Doomed.php'), static function (): void {}));
+        $this->transport->release();
+        $this->assertSame("<?php // again\n", \file_get_contents($this->cache->path('lib/Doomed.php')));
     }
 
     public function testWhoeverWatchesIsToldEvenWhenTheAskerThrows(): void
@@ -339,6 +368,9 @@ final class RemoteHitsTest extends TestCase
         $answers = [];
         $this->files->available($this->cache->path('src/App.php'), static function (): never {
             throw new \RuntimeException('the tab broke');
+        });
+        $this->files->watch($this->cache->path('src/App.php'), static function (): never {
+            throw new \RuntimeException('a tool broke');
         });
         $this->files->watch($this->cache->path('src/App.php'), static function (bool $here) use (&$answers): void {
             $answers[] = $here;

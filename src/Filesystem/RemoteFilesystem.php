@@ -110,6 +110,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<int, true> uploads whose path moved or went before they were answered */
     private array $sealed = [];
     private int $uploads = 0;
+    /** @var array<array-key, true> paths whose content here was written here, until an upload of it lands — refused, still */
+    private array $written = [];
     /** @var array<array-key, true> paths whose next upload overwrites what the server has */
     private array $force = [];
     private ?RemoteTransport $transport = null;
@@ -188,13 +190,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $relative = $this->relative($path);
 
-        // Empty, and no upload of it on its way: one written here since — even
-        // empty — holds what was written. Not any change refused (unsent): a
-        // placeholder renamed and refused is still only a placeholder.
-        $ours = $this->uploading + $this->sending;
+        // Empty, and never written here: one written since — even empty, its
+        // upload on its way or refused — holds what was written. A placeholder
+        // only renamed, refused or not, is still only a placeholder.
         $key = (string) $relative; // '', the root, outside the project: no placeholder
 
-        return $this->index->isPlaceholder($key) && '' === Files::tryRead($path) && !\array_key_exists($key, $ours) ? $relative : null;
+        return $this->index->isPlaceholder($key) && '' === Files::tryRead($path) && !\array_key_exists($key, $this->written) ? $relative : null;
     }
 
     /**
@@ -316,6 +317,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->index->save();
             $this->listed = self::movedKeys($this->listed, $source, $target);
             $this->unsent = self::movedKeys($this->unsent, $source, $target);
+            $this->written = self::movedKeys($this->written, $source, $target);
             $this->change(
                 $target,
                 // Not settled() — a rename moves the server's file, it does not
@@ -345,6 +347,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $relative = $this->relative($path);
         $this->seal($relative);
         if (null !== $relative) {
+            $this->written = \array_filter($this->written, static fn (int|string $written): bool => null === RemoteIndex::moved((string) $written, $relative, $relative), \ARRAY_FILTER_USE_KEY);
             $this->removeRemote($relative, $isDir);
         }
     }
@@ -773,6 +776,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function upload(string $relative, string $bytes): void
     {
+        $this->written[$relative] = true;
         $queued = $this->uploading[$relative] ?? null;
         if (null !== $queued) {
             $this->bytes[$queued] = $bytes;
@@ -885,7 +889,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function landed(string $relative, RemoteStamp $stamp): void
     {
         $this->troubled(null);
-        unset($this->force[$relative]);
+        unset($this->force[$relative], $this->written[$relative]);
         $this->index->file($relative, $stamp, fetched: true);
         $this->index->save();
     }
