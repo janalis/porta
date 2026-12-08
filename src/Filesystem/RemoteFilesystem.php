@@ -76,22 +76,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private readonly ChangeQueue $queue;
     /** @var array<array-key, true> directories listed (or being listed) this session */
     private array $listed = [];
-    /**
-     * Each change of ours numbered as the server answers it, and the folder
-     * it touched marked with that number. A listing carries the number it was
-     * asked at: one that started before a change of ours in its folder and
-     * lands after describes a server that is gone — it put a renamed file
-     * back as an empty placeholder and dropped its new name, blanking the
-     * open buffer, whose next save then sent the blank over the real file.
-     * Such a listing is dropped, and the folder listed again.
-     */
-    private int $changes = 0;
-
-    /** @var array<array-key, int> folder => the number of the last change of ours there */
-    private array $changedAt = [];
-
-    /** @var array<array-key, int> path => the number of the last change of ours to that path itself, its folder not counted */
-    private array $touchedAt = [];
+    private readonly ChangeMarks $marks;
 
     /** @var array<array-key, true> listings in flight */
     private array $listing = [];
@@ -148,6 +133,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->realRoot = Files::canonical($rootDir);
         $this->index = new RemoteIndex($this->realRoot.'/'.self::INDEX, $fs);
         $this->queue = new ChangeQueue();
+        $this->marks = new ChangeMarks();
         $this->watchers = new FetchWatchers();
         $this->landing = new HitLanding($this->realRoot, $this->ours(...), $this->landDirectory(...), $this->landFile(...));
         $host = $location->remote->host ?? '';
@@ -210,7 +196,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function found(array $relatives, int $asked): void
     {
         $syncable = \array_values(\array_filter($this->location->isRemote() ? $relatives : [], self::syncable(...)));
-        if ($this->landing->land($syncable, $this->touchedAt, $asked)) {
+        if ($this->landing->land($syncable, $this->marks->touched(), $asked)) {
             $this->index->save();
         }
     }
@@ -218,7 +204,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** The number of the last change of ours: a search that begins here hands it to {@see found()}. */
     public function changes(): int
     {
-        return $this->changes;
+        return $this->marks->count();
     }
 
     /**
@@ -312,6 +298,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->fs->rename($from, $to, $overwrite);
         $target = $this->relative($to);
         $this->seal($source);
+        $this->seal($target); // moved over: a save there from now on goes after the move
         if (null !== $source && null !== $target) {
             $this->index->move($source, $target);
             $this->index->save();
@@ -530,7 +517,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         $this->walked = true;
         $walks = $transport->walks();
-        $asked = $this->changes;
+        $asked = $this->marks->count();
         // A transport that declines the walk after all is listed this round still.
         $then = function () use ($transport, $asked, $walks): void {
             if ($walks && !$this->walkSkipping($transport, $asked)) {
@@ -601,7 +588,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function landWalked(array $entries, int $asked): void
     {
         foreach (\array_splice($entries, offset: 0, length: self::WALK_CHUNK) as $entry) {
-            if (!self::syncable($entry->name) || $this->ours($entry->name) || $this->changedSince($entry->name, $asked)) {
+            if (!self::syncable($entry->name) || $this->ours($entry->name) || $this->marks->changedSince($entry->name, $asked)) {
                 continue;
             }
             $entry->isDir ? $this->landDirectory($entry->name) : $this->landFile($entry->name, $entry->stamp);
@@ -622,10 +609,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function list(RemoteTransport $transport, string $relative): void
     {
         $this->listing[$relative] = true;
-        $asked = $this->changes;
+        $asked = $this->marks->count();
         $transport->list($relative, function (array|string $answer) use ($relative, $transport, $asked): void {
             unset($this->listing[$relative]);
-            if ($this->changedSince($relative, $asked)) {
+            if ($this->marks->changedSince($relative, $asked)) {
                 $this->wanted[$relative] = true; // out of date before it landed: the next poll asks again
 
                 return;
@@ -743,7 +730,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             return;
         }
         $this->notifier->flash($this->translator->trans('Fetching %file%…', ['%file%' => $relative]), seconds: 2.0, slot: self::SLOT);
-        $transport->fetch($relative, function (RemoteFile|string $answer) use ($relative, $transport): void {
+        $asked = $this->marks->count();
+        $transport->fetch($relative, function (RemoteFile|string $answer) use ($relative, $transport, $asked): void {
             ['then' => $then, 'failed' => $failed] = $this->fetching[$relative];
             unset($this->fetching[$relative]);
             if (\is_string($answer)) {
@@ -757,8 +745,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
                 return;
             }
-            if ($this->ours($relative)) {
-                // A change of ours is on its way: the server's copy is not the latest — ours, here, is (a
+            if ($this->ours($relative) || $this->marks->overtaken($relative, $asked)) {
+                // A change of ours is on its way, or made since it was asked — the file, or a folder above
+                // it, written, moved or removed: the server's copy is not the latest — ours, here, is (a
                 // placeholder, or nothing at all, is not): the tab opens it, or gives up.
                 $path = $this->absolute($relative);
                 $this->watchers->end($relative, \is_file($path) && null === $this->placeholder($path), $then, $failed);
@@ -872,8 +861,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        $transport->fetch($relative, function (RemoteFile|string $there) use ($relative, $bytes, $answered): void {
+        $asked = $this->marks->count();
+        $transport->fetch($relative, function (RemoteFile|string $there) use ($relative, $bytes, $answered, $asked): void {
+            // Moved or removed meanwhile: nothing of this answer is about what is there now.
+            $overtaken = $this->marks->overtaken($relative, $asked);
             $answered(null);
+            if ($overtaken) {
+                return;
+            }
             if ($there instanceof RemoteFile && $there->bytes === $bytes) {
                 $this->landed($relative, $there->stamp);
 
@@ -930,6 +925,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function uploadTree(string $target, ?string $source): void
     {
+        // What was forced there is not what is there now: its upload's conflict check is its own.
+        $this->force = self::without($this->force, $target);
         $path = $this->absolute($target);
         if (\is_dir($path)) {
             $this->mkdirs($target);
@@ -996,42 +993,21 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      *
      * @param \Closure(RemoteTransport, \Closure(?string): void): void $attempt
      * @param \Closure(string): void                                   $refused
+     * @param string|null                                              $from    a rename's other side, whose folder it changes too
      */
-    /**
-     * Number a change of ours, and mark each path it touches and the folder
-     * holding it with that number.
-     *
-     * @param list<string> $relatives
-     */
-    private function mark(array $relatives): void
-    {
-        ++$this->changes;
-        foreach ($relatives as $relative) {
-            $this->changedAt[$relative] = $this->changes;
-            $this->touchedAt[$relative] = $this->changes;
-            $this->changedAt[self::parent($relative)] = $this->changes;
-        }
-    }
-
-    /** Whether $relative, or the folder holding it, saw a change of ours after answer number $asked was asked. */
-    private function changedSince(string $relative, int $asked): bool
-    {
-        return \max($this->changedAt[$relative] ?? 0, $this->changedAt[self::parent($relative)] ?? 0) > $asked;
-    }
-
-    /** @param string|null $from a rename's other side, whose folder it changes too */
     private function change(string $relative, \Closure $attempt, \Closure $refused, ?string $from = null): void
     {
         // Marked as it is queued, and again as it is answered: a listing asked
         // before either describes a server this change is about to make, or
         // has made, out of date.
         $touched = null === $from ? [$relative] : [$relative, $from];
-        $this->mark($touched);
+        $this->marks->mark($touched);
+        $queuedAt = $this->marks->count();
         // A rename's source too: what the server says of it is about to be stale.
-        $this->queue->add($touched, function (\Closure $next) use ($attempt, $refused, $touched): void {
+        $this->queue->add($touched, function (\Closure $next) use ($attempt, $refused, $touched, $relative, $queuedAt): void {
             // The cell counts what is on its way: one fewer once answered.
             $done = function () use ($next, $touched): void {
-                $this->mark($touched);
+                $this->marks->mark($touched);
                 $next();
                 $this->cellChanged();
             };
@@ -1042,6 +1018,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 return;
             }
             $try = null;
+            // Refused for a path moved or removed since it was queued: said, never kept under a path that is gone.
+            $refused = fn (string $why) => $this->marks->overtaken($relative, $queuedAt) ? $this->cannotChange($relative, $why) : $refused($why);
             $try = function () use ($transport, $attempt, $refused, $done, &$try): void {
                 $attempt($transport, function (?string $failure) use ($transport, $refused, $done, &$try): void {
                     if (null === $failure) {

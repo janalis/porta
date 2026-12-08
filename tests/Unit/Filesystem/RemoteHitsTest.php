@@ -314,6 +314,42 @@ final class RemoteHitsTest extends TestCase
         $this->assertFileExists($this->server->path('src/Renamed.php'));
     }
 
+    public function testAFetchAnsweredAfterItsFolderMovedOrItsRenameLandedDoesNotComeBack(): void
+    {
+        $this->server->write('src/Other.php', content: "<?php // other\n");
+        $this->files->found(['src/App.php', 'src/Other.php', 'lib/Gone.php'], $this->files->changes());
+        $told = [];
+        $tab = function (string $file) use (&$told): void {
+            $this->files->available(
+                $this->cache->path($file),
+                static function () use (&$told, $file): void {
+                    $told[] = $file.' opens';
+                },
+                static function () use (&$told, $file): void {
+                    $told[] = $file.' gives up';
+                },
+            );
+        };
+        $this->transport->hold = true;
+        $this->transport->actNow = true; // the server acts at once; its answers wait
+
+        // Its rename answered first: the old name's bytes come after.
+        $tab('lib/Gone.php');
+        $this->files->rename($this->cache->path('lib/Gone.php'), $this->cache->path('lib/Kept.php'));
+        $this->transport->held = \array_reverse($this->transport->held);
+        $this->transport->release();
+        // Its folder moved while it was fetched.
+        $this->transport->hold = true;
+        $tab('src/App.php');
+        $this->files->rename($this->cache->path('src'), $this->cache->path('app'));
+        $this->transport->release();
+
+        $this->assertSame(['lib/Gone.php gives up', 'src/App.php gives up'], $told, 'not opened at a name it no longer has');
+        $this->assertFileDoesNotExist($this->cache->path('lib/Gone.php'));
+        $this->assertDirectoryDoesNotExist($this->cache->path('src'), 'nor its old folder made again');
+        $this->assertFileExists($this->server->path('app/App.php'));
+    }
+
     public function testACopyOfWhatWasWrittenHereIsOfItsBytesNotTheServers(): void
     {
         $this->files->found(['src/App.php', 'lib/Gone.php'], $this->files->changes());

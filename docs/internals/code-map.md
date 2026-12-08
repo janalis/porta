@@ -93,7 +93,7 @@ and read-gate through. It has three implementations:
 
 The rest of this namespace:
 
-- **The remote engine:** `RemoteIndex`, `ChangeQueue` and the
+- **The remote engine:** `RemoteIndex`, `ChangeQueue`, `ChangeMarks` and the
   `RemoteSpec`/`RemoteStamp`/`RemoteEntry`/`RemoteFile` value objects.
 - **The plugin contract:** `RemoteTransport`, which plugins implement, and
   `CommandTransport`, the shared base for transports that drive a

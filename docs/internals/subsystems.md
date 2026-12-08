@@ -279,6 +279,11 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   toast says so.
 - `pending()` counts what is unsent — queued, or refused and kept — and
   `UnsavedChangesGuard` makes quitting and switching ask twice on it.
+- Each change is numbered (`Filesystem/ChangeMarks`), and what is asked of
+  the server carries the number it was asked at. An answer about a path
+  moved, removed or rewritten since, or under a folder that was, describes a
+  server that is gone: a listing is dropped and asked again, a fetch is not
+  landed at the old name, a conflict or refusal is said but not kept there.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

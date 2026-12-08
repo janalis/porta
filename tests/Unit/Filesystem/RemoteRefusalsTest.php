@@ -73,4 +73,67 @@ final class RemoteRefusalsTest extends TestCase
         $files->dumpFile($this->cache->path('README.md'), content: 'mine, over the empty one');
         $this->assertSame('changed there since, longer', \file_get_contents($this->server->path('README.md')), 'a conflict again, not the old overwrite');
     }
+
+    public function testAConflictFoundAfterItsFileWentIsNotKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->server->write('README.md', content: "# someone else, longer\n");
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine');
+        \array_shift($this->transport->held)(); // refused as a conflict: the server's copy is looked at
+        $files->remove($this->cache->path('README.md')); // while it is
+
+        $this->transport->release();
+
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing kept under a path that is gone');
+        $this->assertFileDoesNotExist($this->server->path('README.md'), 'and its remove went');
+    }
+
+    public function testARenameRefusedAfterItsTargetWentIsNotKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $this->transport->fail['empty.txt moved.txt'] = 'permission denied';
+        $files->rename($this->cache->path('empty.txt'), $this->cache->path('moved.txt'));
+        $files->remove($this->cache->path('moved.txt'));
+
+        $this->transport->release();
+
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'said, not kept under a path that is gone');
+    }
+
+    public function testASaveAfterAMoveOverItsFileGoesAfterTheMove(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->mkdir($this->cache->path('docs')); // something ahead in the queue
+        $files->dumpFile($this->cache->path('README.md'), content: 'one');
+        $files->rename($this->cache->path('empty.txt'), $this->cache->path('README.md'), overwrite: true);
+        $files->dumpFile($this->cache->path('README.md'), content: 'new');
+
+        while ([] !== $this->transport->held) {
+            $this->transport->release();
+        }
+
+        $this->assertSame('new', \file_get_contents($this->server->path('README.md')), 'the last save is the last word');
+    }
+
+    public function testACopyOverAFileTakesWhatWasRefusedThereAway(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->server->write('README.md', content: "# someone else, longer\n");
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine'); // refused: unsent, the next save forced
+        $this->server->write('README.md', content: 'changed there again, longer');
+
+        $files->copy($this->cache->path('empty.txt'), $this->cache->path('README.md'));
+
+        $this->assertSame('changed there again, longer', \file_get_contents($this->server->path('README.md')), 'a conflict again, not the old overwrite');
+    }
 }
