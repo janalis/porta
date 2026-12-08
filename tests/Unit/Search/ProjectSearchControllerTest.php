@@ -472,7 +472,9 @@ final class ProjectSearchControllerTest extends TestCase
         $transport->grepFails = false;
         $controller->search('needle');
         $this->awaitModalShows('a.php');
-        $this->assertFalse(Probe::get(Probe::object($controller, 'projectSearch'), property: 'serverFailed'), 'nor failed this one');
+        $search = Probe::object($controller, 'projectSearch');
+        $this->assertInstanceOf(ProjectSearch::class, $search);
+        $this->assertFalse($search->serverSearchFailed(), 'nor failed this one');
     }
 
     /** A fetch that answers at once runs the replace from inside the first try — and only there, and says what it did. */
