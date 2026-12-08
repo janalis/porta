@@ -34,7 +34,11 @@ final class FetchWatchers
         // Taken first: one who asks again from $then or $failed waits for the next fetch, not this.
         $waiting = $this->waiting[$relative] ?? [];
         unset($this->waiting[$relative]);
-        ($here ? $then : $failed ?? static function (): void {})();
-        \array_map(static fn (\Closure $done) => $done($here), $waiting);
+        try {
+            ($here ? $then : $failed ?? static function (): void {})();
+        } finally {
+            // Told even when the asker throws: taken, they would wait for nothing.
+            \array_map(static fn (\Closure $done) => $done($here), $waiting);
+        }
     }
 }

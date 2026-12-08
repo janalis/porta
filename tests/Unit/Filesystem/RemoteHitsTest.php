@@ -320,15 +320,37 @@ final class RemoteHitsTest extends TestCase
         $this->transport->hold = true;
         $this->files->dumpFile($this->cache->path('lib/Gone.php'), content: 'first in line');
         $this->files->dumpFile($this->cache->path('src/App.php'), content: ''); // queued behind it
-        $this->transport->fail['lib/Refused.php'] = 'permission denied';
-        $this->files->dumpFile($this->cache->path('lib/Refused.php'), content: ''); // refused: kept, unsent
 
         $queued = $this->files->available($this->cache->path('src/App.php'), static function (): void {});
         $this->transport->release();
-        $refused = $this->files->available($this->cache->path('lib/Refused.php'), static function (): void {});
+        $this->transport->fail['lib/Refused.php lib/Renamed.php'] = 'permission denied';
+        $this->files->rename($this->cache->path('lib/Refused.php'), $this->cache->path('lib/Renamed.php'));
+        $this->transport->hold = true; // what it asks for is not answered here
+        $renamed = $this->files->available($this->cache->path('lib/Renamed.php'), static function (): void {});
 
-        $this->assertSame([true, true], [$queued, $refused], 'empty is what was written: nothing to fetch');
-        $this->assertSame(['', ''], [\file_get_contents($this->cache->path('src/App.php')), \file_get_contents($this->cache->path('lib/Refused.php'))]);
+        $this->assertSame([true, false], [$queued, $renamed], 'empty is what was written; a refused rename made no content here');
+        $this->assertSame('', \file_get_contents($this->cache->path('src/App.php')));
+    }
+
+    public function testWhoeverWatchesIsToldEvenWhenTheAskerThrows(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $answers = [];
+        $this->files->available($this->cache->path('src/App.php'), static function (): never {
+            throw new \RuntimeException('the tab broke');
+        });
+        $this->files->watch($this->cache->path('src/App.php'), static function (bool $here) use (&$answers): void {
+            $answers[] = $here;
+        });
+
+        try {
+            $this->transport->release();
+            $this->fail('the asker threw');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('the tab broke', $e->getMessage());
+        }
+        $this->assertSame([true], $answers);
     }
 
     public function testAWatcherIsToldWhenItWillNotCome(): void
