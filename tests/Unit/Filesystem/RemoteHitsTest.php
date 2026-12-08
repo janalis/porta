@@ -377,18 +377,19 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->cache->path('src/App.php')), 'not the bytes read before the save');
     }
 
-    public function testAFetchOvertakenWhileAListingFoundTheirsNewerAsksAgain(): void
+    public function testAListingFindingTheirsNewerWhileAFetchIsOnItsWayKeepsASaveChecked(): void
     {
         $told = $this->openedThenSaved();
         \array_pop($this->transport->held)(); // the save lands first
         $this->server->write('src/App.php', content: "theirs, made after mine\n");
         $this->transport->hold = false;
-        $this->files->listed($this->cache->path('src')); // finds theirs: its fetch joins the one on its way
+        $this->files->listed($this->cache->path('src')); // finds theirs while the fetch is on its way
 
-        $this->transport->release(); // the first fetch's answer: from before the save
+        $this->transport->release(); // the fetch's answer: from before the save
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine, again');
 
         $this->assertSame(['opens'], $told->getArrayCopy());
-        $this->assertSame("theirs, made after mine\n", \file_get_contents($this->cache->path('src/App.php')), 'theirs, asked for again — not ours over a stamp of theirs');
+        $this->assertSame("theirs, made after mine\n", \file_get_contents($this->server->path('src/App.php')), 'checked against the stamp known here: a conflict, not an overwrite');
     }
 
     public function testAPlaceholderWrittenWhileItIsFetchedOpensWhatWasWritten(): void
@@ -406,6 +407,28 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame(['opens'], $told, 'told once: ours is on its way, the server\'s is not asked for again');
         $this->assertCount(1, \array_filter($this->transport->calls, static fn (string $call): bool => 'fetch src/App.php' === $call));
         $this->assertSame('mine', \file_get_contents($this->server->path('src/App.php')));
+    }
+
+    public function testAFetchWhoseFileMovedOrWentWhileTheLinkWasDownIsNotAskedAgain(): void
+    {
+        $this->files->found(['src/App.php', 'lib/Gone.php'], $this->files->changes());
+        $this->transport->down = 'connection lost';
+        $told = [];
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null, static function () use (&$told): void {
+            $told[] = 'moved: gives up';
+        });
+        $this->files->available($this->cache->path('lib/Gone.php'), static fn (): null => null, static function () use (&$told): void {
+            $told[] = 'gone: gives up';
+        });
+        $this->files->rename($this->cache->path('src'), $this->cache->path('app')); // while the link is down
+        $this->files->remove($this->cache->path('lib'));
+        $this->transport->down = null;
+
+        $this->files->reconnect();
+
+        $this->assertSame(['moved: gives up', 'gone: gives up'], $told);
+        $this->assertDirectoryDoesNotExist($this->cache->path('src'), 'not landed where it was');
+        $this->assertSame('', \file_get_contents($this->cache->path('app/App.php')), 'still a placeholder, fetched when opened again');
     }
 
     public function testALateListingUnderAFolderMovedSinceIsDropped(): void

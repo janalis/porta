@@ -90,8 +90,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private array $uploading = [];
     /** @var array<int, string> what each queued upload will send */
     private array $bytes = [];
-    /** @var array<array-key, int> the upload on its way to the server, by path */
-    private array $sending = [];
     /** @var array<int, true> queued uploads of a path moved over before they went: what they would send is no longer there */
     private array $dropped = [];
     private int $uploads = 0;
@@ -100,7 +98,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, int> path => the number of the last save there, moved with it */
     private array $saves = [];
     private int $saved = 0;
-    /** @var array<array-key, true> paths whose next upload overwrites what the server has */
+    /** @var array<int, int> upload => the number of the last save it sends */
+    private array $saveOf = [];
+    /** @var array<array-key, int> path => the number of the last save when its conflict was said: a save after it overwrites what the server has */
     private array $force = [];
     private ?RemoteTransport $transport = null;
     /** The last thing the server refused, until it next answers yes. */
@@ -731,12 +731,16 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->fs->touch($path);
         }
         $changed = null !== $known && !$stamp->equals($known);
+        if ($changed && \array_key_exists($relative, $this->fetching)) {
+            // A fetch on its way is not replaced — its asker would never be
+            // told — nor its file's stamp: what is here is still of the one
+            // known, and a save is checked against it. The fetch lands its
+            // own; the next listing asks again if that was older than this.
+            return;
+        }
         // An empty file is all there is to fetch of one.
         $this->index->file($relative, $stamp, (null !== $known && !$changed) || (0 === $stamp->size && 0 === \filesize($path)));
-        // One on its way already is not replaced — its asker would never be
-        // told. Its answer lands, overtaken or not; the next listing asks
-        // again if it was older than this.
-        if ($changed && !\array_key_exists($relative, $this->fetching)) {
+        if ($changed) {
             $this->fetch($relative, static function (): void {});
         }
     }
@@ -768,7 +772,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 // Once the link is back the file is asked for again, and
                 // whoever was waiting for it — a tab, a stand-in — still is.
                 // Refused, it never comes: whoever waited is told.
-                $this->link->failed($transport, $answer, fn () => $this->fetch($relative, $then, $failed), function () use ($relative, $answer, $then, $failed): void {
+                $this->link->failed($transport, $answer, fn () => $this->fetchNow($relative, $asked, $then, $failed), function () use ($relative, $answer, $then, $failed): void {
                     $this->cannotRead($relative, $answer);
                     $this->watchers->end($relative, here: false, then: $then, failed: $failed);
                 });
@@ -778,12 +782,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if ($this->ours($relative) || $this->marks->overtaken($relative, $asked)) {
                 // A change of ours is on its way, or made since it was asked — the file, or a folder above
                 // it, written, moved or removed: the server's copy is not the latest — ours, here, is (a
-                // placeholder, or nothing at all, is not): the tab opens it, or gives up. Unless a
-                // listing since found theirs newer than ours, and nothing of ours is on its way: that
-                // one is asked for — its own fetch joined this one, which says nothing of it.
+                // placeholder, or nothing at all, is not): the tab opens it, or gives up.
                 $path = $this->absolute($relative);
-                $again = !$this->ours($relative) && $this->index->isPlaceholder($relative);
-                $again ? $this->fetch($relative, $then, $failed) : $this->watchers->end($relative, \is_file($path) && null === $this->placeholder($path), $then, $failed);
+                $this->watchers->end($relative, \is_file($path) && null === $this->placeholder($path), $then, $failed);
 
                 return;
             }
@@ -806,18 +807,20 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $queued = $this->uploading[$relative] ?? null;
         if (null !== $queued) {
             $this->bytes[$queued] = $bytes;
+            $this->saveOf[$queued] = $this->saved;
 
             return;
         }
         $id = ++$this->uploads;
         $this->uploading[$relative] = $id;
         $this->bytes[$id] = $bytes;
+        $this->saveOf[$id] = $this->saved;
         $queuedAt = $this->marks->count(); // a move from now on seals it: its answer follows the file
         $this->change(
             $relative,
             function (RemoteTransport $transport, \Closure $answered) use ($relative, $id, $queuedAt): void {
                 if (\array_key_exists($id, $this->dropped)) {
-                    unset($this->dropped[$id], $this->bytes[$id]);
+                    unset($this->dropped[$id], $this->bytes[$id], $this->saveOf[$id]);
                     $answered(null);
 
                     return;
@@ -826,22 +829,19 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 // and a try again after the link was lost sends the same bytes.
                 $this->uploading = self::withoutUpload($this->uploading, $id);
                 $bytes = $this->bytes[$id] ?? '';
-                $this->sending[$relative] = $id;
-                $expected = $this->expected($relative, $queuedAt);
+                $expected = $this->expected($relative, $queuedAt, $this->saveOf[$id] ?? 0);
                 $transport->put($relative, $bytes, $expected, function (RemoteStamp|string|null $answer) use ($relative, $id, $bytes, $answered, $transport, $queuedAt): void {
                     if (\is_string($answer)) {
                         $answered($answer);
 
                         return;
                     }
-                    unset($this->bytes[$id]);
-                    $this->sending = self::withoutUpload($this->sending, $id);
+                    unset($this->bytes[$id], $this->saveOf[$id]);
                     $this->uploaded($transport, $relative, $bytes, $answer, $answered, $queuedAt);
                 });
             },
             function (string $why, ?string $now) use ($relative, $id): void {
-                unset($this->bytes[$id]);
-                $this->sending = self::withoutUpload($this->sending, $id);
+                unset($this->bytes[$id], $this->saveOf[$id]);
                 $this->keep($relative, $now, $why);
             },
         );
@@ -861,13 +861,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * The stamp an upload of $relative queued at number $queuedAt is sent
      * against: the server's copy as the index knows it where the file is
      * now — the index entry moves with it — or none to check when it is
-     * gone, or a save after a conflict is to overwrite.
+     * gone, or when save number $save came after its conflict was said: it
+     * is to overwrite. One made before it was said is checked still — the
+     * user had not seen it.
      */
-    private function expected(string $relative, int $queuedAt): ?RemoteStamp
+    private function expected(string $relative, int $queuedAt, int $save): ?RemoteStamp
     {
         $now = (string) $this->marks->whereNow($relative, $queuedAt); // gone: '', the root, which has no stamp
 
-        return \array_key_exists($now, $this->force) ? null : $this->index->stamp($now);
+        return $save > ($this->force[$now] ?? \PHP_INT_MAX) ? null : $this->index->stamp($now);
     }
 
     /**
@@ -879,6 +881,20 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function where(string $relative, int $asked): array
     {
         return \array_values(\array_filter([$this->marks->whereNow($relative, $asked)], static fn (?string $at): bool => null !== $at));
+    }
+
+    /**
+     * Ask again, once the link is back, for $relative, asked at number
+     * $asked — unless it moved or went meanwhile: whoever waited is told it
+     * is not here. Asked at the old name it would land there; at the new
+     * one, before the server has made the move, it is not there yet.
+     *
+     * @param \Closure(): void       $then
+     * @param (\Closure(): void)|null $failed
+     */
+    private function fetchNow(string $relative, int $asked, \Closure $then, ?\Closure $failed): void
+    {
+        $relative === $this->marks->whereNow($relative, $asked) ? $this->fetch($relative, $then, $failed) : $this->watchers->end($relative, here: false, then: $then, failed: $failed);
     }
 
     /**
@@ -962,7 +978,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $answered(null);
             $warning = $this->translator->trans('%file% changed on the server — save again to overwrite', ['%file%' => $now[0] ?? $relative]);
             \array_map(function (string $at) use ($warning): void {
-                $this->force[$at] = true;
+                $this->force[$at] = $this->saved;
                 $this->unsent[$at] = $warning;
             }, $now);
             $this->notifier->warn($warning, slot: self::SLOT);

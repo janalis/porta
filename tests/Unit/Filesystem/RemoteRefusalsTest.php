@@ -556,6 +556,47 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('theirs, longer', \file_get_contents($this->server->path('moved.txt')), 'its stamp is known there: a save is checked against it');
     }
 
+    public function testASaveMadeBeforeAConflictWasSaidIsCheckedWhateverWentBetween(): void
+    {
+        $files = $this->inConflict(new StatusBarWidget()); // README.md's conflict check held
+        $files->dumpFile($this->cache->path('other.txt'), content: 'between'); // queued
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, again'); // made before the conflict was said
+        \array_shift($this->transport->held)(); // the conflict is said; other.txt's upload goes, its answer held
+
+        $this->transport->release();
+
+        $this->assertSame("# someone else, longer\n", \file_get_contents($this->server->path('README.md')), 'not sent over theirs');
+
+        $files->dumpFile($this->cache->path('README.md'), content: 'after the warning');
+        $this->assertSame('after the warning', \file_get_contents($this->server->path('README.md')), 'one made after it overwrites');
+    }
+
+    public function testASaveAfterTheWarningJoiningOneQueuedBeforeItOverwrites(): void
+    {
+        $files = $this->inConflict(new StatusBarWidget());
+        $files->dumpFile($this->cache->path('other.txt'), content: 'between');
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, again'); // made before the conflict was said
+        \array_shift($this->transport->held)(); // the conflict is said
+        $files->dumpFile($this->cache->path('README.md'), content: 'after the warning'); // joins the upload still queued
+
+        $this->transport->release();
+
+        $this->assertSame('after the warning', \file_get_contents($this->server->path('README.md')));
+    }
+
+    public function testASaveAfterTheWarningTriedAgainOnceTheLinkIsBackStillOverwrites(): void
+    {
+        $files = $this->inConflict(new StatusBarWidget());
+        $this->transport->release(); // said
+        $this->transport->down = 'connection lost';
+        $files->dumpFile($this->cache->path('README.md'), content: 'after the warning'); // the link goes as it is sent
+        $this->transport->down = null;
+
+        $files->reconnect();
+
+        $this->assertSame('after the warning', \file_get_contents($this->server->path('README.md')), 'tried again as it was: to overwrite');
+    }
+
     public function testARefusalAfterAnotherChangeThereWasAnsweredIsKept(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
