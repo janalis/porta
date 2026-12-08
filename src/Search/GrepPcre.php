@@ -127,8 +127,9 @@ final class GrepPcre
      * negated (`\P{Lu}` missed `a`), in brackets that may be (a `^` in them),
      * or in a regex that prunes its ways (a lookaround, an atomic group or a
      * possessive quantifier — `\p{Lu}*+a` missed `Ba` — a verb, a
-     * condition; a limit, which a wider reading may reach first). Elsewhere it lists more lines, which the find bar's reading
-     * filters ({@see ProjectSearch}). Grep is asked how it reads one
+     * condition; a limit, which a wider reading may reach first). Elsewhere
+     * it lists more lines, which the find bar's reading filters ({@see
+     * ProjectSearch}). Grep is asked how it reads one
      * ({@see ONE_CASE_ASKED}); reading any, or not saying, the built-in engine
      * reads such a regex as typed: held to the one case for grep it is no
      * longer one character class — `(?-i:\P{Lu})*\d` failing on 20,000
