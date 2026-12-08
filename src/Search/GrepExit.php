@@ -44,15 +44,24 @@ final class GrepExit
         return $local ? self::stoppedShort($code, $out, $errors) : '' === $out && self::failed($code);
     }
 
-    /**
-     * Whether grep failed somewhere or was killed: 2 for an error — a file
-     * it could not read, a PCRE limit it died at — past that an ssh that
-     * dropped (255), or a signal (-1). What a server's grep printed before
-     * stands, said to be maybe short.
-     */
+    /** Whether grep failed somewhere or was killed: 2 for an error, past that an ssh that dropped (255), or a signal (-1). */
     public static function failed(int $code): bool
     {
         return $code >= 2 || $code < 0;
+    }
+
+    /**
+     * Whether a server's grep, which printed lines, may have stopped before
+     * the rest: killed (-1), its ssh dropped (255) — or, handed a -P regex,
+     * exit 2, which is how GNU grep dies at a PCRE limit as well as how it
+     * says it passed a file it could not read: its stderr is not read there
+     * to tell. Searching a literal or an ERE, 2 is that passed file only —
+     * grep reads on — which a server holding a folder of another user's
+     * would say after every search.
+     */
+    public static function mayHaveStopped(int $code, bool $pcre): bool
+    {
+        return $code < 0 || $code > 2 || ($pcre && 2 === $code);
     }
 
     /**

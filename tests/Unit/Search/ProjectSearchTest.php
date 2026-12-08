@@ -1228,17 +1228,21 @@ final class ProjectSearchTest extends TestCase
         // A FIFO is passed: BSD grep -r opened one and waited on it, a search
         // that never ended, unless handed --devices=skip.
         \posix_mkfifo($project->path('src/pipe'), permissions: 0o600);
-        \putenv('GREP_OPTIONS=-c'); // BSD grep read it: a count for each file, no line
-        $this->assertCount(2, $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'), 'the real grep, past a FIFO, without GREP_OPTIONS');
         $tools = new TempProject([], 'porta-shortgrep-');
-        // Asked in the environment it searches in: one that would answer otherwise says so.
-        $tools->write('grep', "#!/bin/sh\n[ -z \"\${GREP_OPTIONS+x}\" ] && [ \"\$LC_ALL\" = C.UTF-8 ] && [ \"\$LANGUAGE\" = '' ] && exit 1\nexit 2\n");
-        \chmod($tools->path('grep'), permissions: 0o755);
-        \putenv('PATH='.$tools->dir.':/bin');
         $asked = new ProjectSearch($project->dir);
-        $this->awaitSearch($asked, query: 'tok');
+        \putenv('GREP_OPTIONS=-c'); // BSD grep read it: a count for each file, no line
+        try {
+            $found = $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok');
+            // Asked in the environment it searches in: one that would answer otherwise says so.
+            $tools->write('grep', "#!/bin/sh\n[ -z \"\${GREP_OPTIONS+x}\" ] && [ \"\$LC_ALL\" = C.UTF-8 ] && [ \"\$LANGUAGE\" = '' ] && exit 1\nexit 2\n");
+            \chmod($tools->path('grep'), permissions: 0o755);
+            \putenv('PATH='.$tools->dir.':/bin');
+            $this->awaitSearch($asked, query: 'tok');
+        } finally {
+            \putenv('GREP_OPTIONS'); // process-wide: never left to the next test
+        }
+        $this->assertCount(2, $found, 'the real grep, past a FIFO, without GREP_OPTIONS');
         $this->assertTrue(self::takes($asked), 'asked without GREP_OPTIONS, in UTF-8, in English');
-        \putenv('GREP_OPTIONS');
         $grep = static function (string $said, int $code) use ($tools): void {
             $tools->write(
                 'grep',
@@ -1273,7 +1277,16 @@ final class ProjectSearchTest extends TestCase
         \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH); // the server's wrapper wraps the real grep
         [$search, $kept] = $this->serverSearchWith($dies, ['src/A.php' => "<?php\n// needle\n"]);
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), "the server's lines");
+        $this->assertFalse($search->serverSearchFailed(), 'a literal: 2 is a file it passed, reading on — said after every search there');
+        unset($kept);
+        // Handed a -P regex, 2 may be GNU grep dying at a PCRE limit: its stderr, there, is not read to tell.
+        [$search, $kept] = $this->serverSearchWith("case \"\$1\" in -qP) exit 1;; esac\ncase \" \$* \" in *' -P '*) printf './src/A.php\\0002:needle\\n'; exit 2;; esac");
+        $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'need+le', options: new SearchOptions(regex: true)), 'path'), 'the lines of a -P search');
         $this->assertTrue($search->serverSearchFailed(), 'said to be maybe short');
+        unset($kept);
+        [$search, $kept] = $this->serverSearchWith("case \"\$1\" in -qP) exit 2;; esac\ncase \" \$* \" in *' -E '*) printf './src/A.php\\0002:needle\\n'; exit 2;; esac");
+        $this->awaitSearch($search, query: 'need+le', options: new SearchOptions(regex: true));
+        $this->assertFalse($search->serverSearchFailed(), 'a regex read as ERE, where -P is refused: 2 is a file passed');
         unset($kept);
         [$search, $kept] = $this->serverSearchWith(\str_replace('exit 2;;', replace: 'exit 255;;', subject: $dies), ['src/A.php' => "<?php\n// needle\n"]);
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), 'an ssh that dropped: the lines it brought stand');

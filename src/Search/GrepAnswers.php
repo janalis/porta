@@ -44,11 +44,12 @@ final class GrepAnswers
     private const float TIMEOUT = 5.0;
 
     /**
-     * The environment every local grep runs in, asked or searching — what is
-     * asked is the grep that searches: UTF-8, as the pattern that highlights
-     * and replaces reads it; messages in English, which {@see GrepExit}
-     * reads; no GREP_OPTIONS, from which BSD grep read `--color=always` into
-     * each line.
+     * The environment grep runs in, asked or searching — what is asked is the
+     * grep that searches: UTF-8, as the pattern that highlights and replaces
+     * reads it; messages in English, which {@see GrepExit} reads; no
+     * GREP_OPTIONS, from which BSD grep read `--color=always` into each line.
+     * For a server's, the ssh's: its grep is handed no GREP_OPTIONS itself,
+     * and the locale where ssh sends it (SendEnv) and the server takes it.
      *
      * @return array<string, string>
      */

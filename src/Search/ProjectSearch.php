@@ -133,12 +133,11 @@ final class ProjectSearch
     private bool $localOnly = false;
 
     /**
-     * Whether the last search's server grep failed or was cut off after it
-     * printed lines: GNU grep dies at a PCRE limit with the files after that
-     * line unread, an ssh may drop mid-search, and a file it could not read
-     * exits 2 alike — its stderr is not read there. Its lines stand, the copy
-     * here holding only what was opened; said, so they are not read as the
-     * whole answer.
+     * Whether the last search's server grep may have stopped after it
+     * printed lines ({@see GrepExit::mayHaveStopped()}): GNU grep dies at a
+     * PCRE limit with the files after that line unread, and an ssh may drop
+     * mid-search. Its lines stand, the copy here holding only what was
+     * opened; said, so they are not read as the whole answer.
      */
     private bool $serverFailed = false;
 
@@ -422,14 +421,14 @@ final class ProjectSearch
             // 1 is grep saying "no match", which is an answer. Either way,
             // only whole lines: a grep killed, or an ssh dropped, mid-write
             // cut its last one short.
-            onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where): void {
+            onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where, $query, $options): void {
                 $lines = \substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n"));
                 if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput())) {
                     $fallback($this->parse($lines, $pattern));
 
                     return;
                 }
-                $this->serverFailed = '' !== $where && GrepExit::failed($code);
+                $this->serverFailed = '' !== $where && GrepExit::mayHaveStopped($code, $options->regex && $this->pcre($query, $options, $where));
                 $this->finish($lines, $onDone, $pattern);
             },
             onChunk: function (string $chunk) use ($process, $onDone, $pattern, &$kept, &$counted, &$partial): void {

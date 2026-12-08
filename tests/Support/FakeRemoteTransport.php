@@ -64,8 +64,8 @@ final class FakeRemoteTransport extends RemoteTransport
     /** When set, the next verb throws it instead of answering — a bug, not a server. */
     public ?\Throwable $throws = null;
 
-    /** While set, the server's grep exits 2 once it has searched — as one that could not read a file, or died at a PCRE limit. */
-    public bool $grepFails = false;
+    /** While set, the server's grep exits 255 once it has searched — as an ssh that dropped. */
+    public bool $dropsGrep = false;
 
     /** @var list<string> the server's own environment, as its login sets it: `NAME=value` each */
     public array $env = [];
@@ -196,7 +196,7 @@ final class FakeRemoteTransport extends RemoteTransport
     {
         $this->calls[] = 'run '.(\array_find($argv, static fn (string $word): bool => 'env' !== $word && !\str_contains($word, '=')) ?? ''); // the program env runs
 
-        $run = $this->grepFails && \in_array('-rnH', $argv, strict: true) ? '"$@"; exit 2' : 'exec "$@"';
+        $run = $this->dropsGrep && \in_array('-rnH', $argv, strict: true) ? '"$@"; exit 255' : 'exec "$@"';
 
         return [...([] === $this->env ? [] : ['env', ...$this->env]), 'sh', '-c', 'cd -- "$1" && shift && '.$run, 'sh', $this->root, ...$argv];
     }

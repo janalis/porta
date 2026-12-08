@@ -112,9 +112,9 @@ without `grep`, uses the built-in engine instead — as does a regex that `grep`
 would read differently from the find bar, such as a case-insensitive `\P{Lu}`
 where the two run different PCRE2 versions; on a remote project the built-in
 engine reads only the files opened here, and the panel says so. When the
-server's `grep` ends with an error after listing lines — a file it could not
-read, a regex too costly for it, a dropped connection — the lines it listed
-stay, and a warning says some results may be missing. A query with a line break in
+server's `grep` may have stopped after listing lines — a dropped connection,
+or an error on a regex, which may be one too costly for it — the lines it
+listed stay, and a warning says some results may be missing. A query with a line break in
 it is matched against each whole file — a regex too, even one laid out over
 lines under `(?x)` — so there a regex's `^` is the file's start and its `$`
 the file's end (or just before its last `\n`); begin it with `(?m)` to make

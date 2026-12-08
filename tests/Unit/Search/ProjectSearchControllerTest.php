@@ -447,8 +447,8 @@ final class ProjectSearchControllerTest extends TestCase
      * A remote search that may be short says so, where a short list read as
      * the whole answer: a query across lines cannot run in the server's grep,
      * so the files here are searched — in a remote project only those opened;
-     * and a server grep that failed after it printed lines — a file it could
-     * not read, a PCRE limit GNU grep died at — leaves the rest unread.
+     * and an ssh that dropped after the server's grep printed lines leaves
+     * the rest unread.
      */
     public function testARemoteSearchThatMayBeShortSaysSo(): void
     {
@@ -463,13 +463,13 @@ final class ProjectSearchControllerTest extends TestCase
         $controller->search("<?php\n// needle");
         $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar), 'only the files opened here'), what: 'the warning');
 
-        $transport->grepFails = true;
+        $transport->dropsGrep = true;
         $controller->search('needle');
         $this->awaitModalShows('a.php');
-        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 200), 'some results may be missing'), timeout: 5.0, what: 'the failed grep said');
+        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 200), 'some results may be missing'), timeout: 5.0, what: 'the dropped search said');
         $this->assertFalse(Probe::get(Probe::object($controller, 'projectSearch'), property: 'localOnly'), 'the server answered this one');
 
-        $transport->grepFails = false;
+        $transport->dropsGrep = false;
         $controller->search('needle');
         $this->awaitModalShows('a.php');
         $search = Probe::object($controller, 'projectSearch');
