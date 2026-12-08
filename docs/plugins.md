@@ -337,7 +337,8 @@ return new class('webdav') extends AbstractPlugin implements RemoteProjectPlugin
 
 The transport extends `Porta\Filesystem\RemoteTransport`:
 
-- **Verbs:** `list`, `fetch`, `put` (with the stamp the file must still have),
+- **Verbs:** `list`, `fetch`, `put` (with the stamp the file must still have;
+  `RemoteStamp::absent()` when nothing may be there),
   `mkdir`, `rename`, `remove`, and `close` when the project closes.
 - **Answers:** each verb answers once, through its callback, from the event
   loop. A failure is the string a person is shown.

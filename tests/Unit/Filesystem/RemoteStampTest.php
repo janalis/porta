@@ -17,4 +17,10 @@ final class RemoteStampTest extends TestCase
         $this->assertFalse($stamp->equals(new RemoteStamp(11, 100)));
         $this->assertFalse($stamp->equals(new RemoteStamp(10, 101)));
     }
+
+    /** Nothing there: no file's stamp, an empty one at the epoch included. */
+    public function testAbsentIsNoFilesStamp(): void
+    {
+        $this->assertSame([true, false], [RemoteStamp::absent()->isAbsent(), new RemoteStamp(0, 0)->isAbsent()]);
+    }
 }

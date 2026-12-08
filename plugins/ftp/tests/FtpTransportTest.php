@@ -209,6 +209,15 @@ final class FtpTransportTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('gone.txt'));
     }
 
+    /** A file made here the server was never seen to hold: one there already is not overwritten. */
+    public function testANewFileIsNotWrittenOverOneThereAlready(): void
+    {
+        $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->put('README.md', bytes: 'mine', expected: RemoteStamp::absent(), done: $done)));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')));
+        $this->assertInstanceOf(RemoteStamp::class, $this->answer(fn (\Closure $done) => $this->transport->put('new.txt', bytes: 'mine', expected: RemoteStamp::absent(), done: $done)));
+        $this->assertSame('mine', \file_get_contents($this->server->path('new.txt')));
+    }
+
     public function testAFailedUploadSaysWhy(): void
     {
         $this->server->write('file', content: 'x');

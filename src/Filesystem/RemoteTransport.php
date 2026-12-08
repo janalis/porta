@@ -46,8 +46,9 @@ abstract class RemoteTransport
      * Write $bytes to file $path, creating it when it is not there, and
      * answer its new stamp. With $expected, the file must still have that
      * stamp, and when it does not, nothing is written and the answer is null:
-     * it changed on the server since it was fetched. A null $expected writes
-     * whatever is there.
+     * it changed on the server since it was fetched — and when it is
+     * {@see RemoteStamp::absent()}, the same if anything is there at all. A
+     * null $expected writes whatever is there.
      *
      * @param \Closure(RemoteStamp|string|null): void $done
      */

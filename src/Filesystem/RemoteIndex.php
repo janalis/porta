@@ -53,6 +53,17 @@ final class RemoteIndex
         return null === $entry || !$entry['fetched'] ? null : new RemoteStamp($entry['size'], $entry['mtime']);
     }
 
+    /**
+     * What an upload of $relative expects on the server: the stamp it was
+     * fetched or uploaded at; nothing there for a path the server was never
+     * seen to hold ({@see RemoteStamp::absent()}); null — whatever is there —
+     * for a placeholder, whose content was never read here.
+     */
+    public function expected(string $relative): ?RemoteStamp
+    {
+        return null === $this->get($relative) ? RemoteStamp::absent() : $this->stamp($relative);
+    }
+
     public function directory(string $relative): void
     {
         $this->set($relative, ['dir' => true, 'size' => 0, 'mtime' => 0, 'fetched' => true]);

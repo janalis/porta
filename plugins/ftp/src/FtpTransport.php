@@ -127,8 +127,9 @@ final class FtpTransport extends CommandTransport
 
                 return;
             }
-            // Gone, or another size or time: changed since it was fetched.
-            if (null === $now || !$now->equals($expected)) {
+            // Gone, or another size or time: changed since it was fetched —
+            // or, for a file the server was never seen to hold, anything there.
+            if (!($now ?? RemoteStamp::absent())->equals($expected)) {
                 $done(null);
 
                 return;

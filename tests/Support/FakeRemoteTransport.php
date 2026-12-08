@@ -106,7 +106,8 @@ final class FakeRemoteTransport extends RemoteTransport
     public function put(string $path, string $bytes, ?RemoteStamp $expected, \Closure $done): void
     {
         $this->answer('put', $path, $done, function () use ($path, $bytes, $expected): ?RemoteStamp {
-            if (null !== $expected && !$expected->equals($this->stamp($path))) {
+            $there = \file_exists($this->at($path)) ? $this->stamp($path) : RemoteStamp::absent();
+            if (null !== $expected && !$expected->equals($there)) {
                 return null;
             }
             if (!\is_dir(\dirname($this->at($path)))) {

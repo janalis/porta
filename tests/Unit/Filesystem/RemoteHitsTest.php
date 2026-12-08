@@ -148,6 +148,22 @@ final class RemoteHitsTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->cache->path('deep'));
     }
 
+    /**
+     * A file made here in a folder never listed — an agent's, at a path it
+     * named — is not written blind over the server's own: said, kept here
+     * unsent, and only a save again overwrites it.
+     */
+    public function testANewFileIsNotWrittenOverTheServersOwn(): void
+    {
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine');
+        $this->files->dumpFile($this->cache->path('src/New.php'), content: 'new');
+
+        $this->assertSame(["<?php // server\n", 'new'], [\file_get_contents($this->server->path('src/App.php')), \file_get_contents($this->server->path('src/New.php'))]);
+        $this->assertSame('mine', \file_get_contents($this->cache->path('src/App.php')), 'kept here');
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine');
+        $this->assertSame('mine', \file_get_contents($this->server->path('src/App.php')), 'saved again: overwritten');
+    }
+
     public function testAHitThatCannotBeMadeIsPassedOver(): void
     {
         $long = \str_repeat('n', times: 300); // past any file system's name, root's too

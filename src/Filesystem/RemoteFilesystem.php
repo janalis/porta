@@ -789,7 +789,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 }
                 $bytes = $this->bytes[$id] ?? '';
                 $this->sending[$relative] = $id;
-                $expected = \array_key_exists($relative, $this->force) || \array_key_exists($id, $this->sealed) ? null : $this->index->stamp($relative);
+                $expected = \array_key_exists($relative, $this->force) || \array_key_exists($id, $this->sealed) ? null : $this->index->expected($relative);
                 $transport->put($relative, $bytes, $expected, function (RemoteStamp|string|null $answer) use ($relative, $id, $bytes, $answered, $transport): void {
                     if (\is_string($answer)) {
                         $answered($answer);
