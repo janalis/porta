@@ -238,6 +238,54 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame([false], $answers);
     }
 
+    public function testATabIsToldWhenAChangeOfOursOvertakesItsFetch(): void
+    {
+        $this->server->write('lib/Other.php', content: "<?php // other\n");
+        $this->server->write('lib/Moved.php', content: "<?php // moved\n");
+        $this->files->found(['lib/Gone.php', 'lib/Other.php', 'lib/Moved.php', 'src/App.php'], $this->files->changes());
+        $told = [];
+        $tab = function (string $file) use (&$told): void {
+            $this->transport->hold = true;
+            $this->files->available(
+                $this->cache->path($file),
+                static function () use (&$told, $file): void {
+                    $told[] = $file.' opens';
+                },
+                static function () use (&$told, $file): void {
+                    $told[] = $file.' gives up';
+                },
+            );
+            // @mago-expect lint:no-boolean-flag-parameter -- watch() answers whether the content is here: that bool is the one fact
+            $this->files->watch($this->cache->path($file), static function (bool $here) use (&$told, $file): void {
+                $told[] = $file.' is '.($here ? 'here' : 'not');
+            });
+        };
+
+        $tab('lib/Gone.php');
+        $this->files->dumpFile($this->cache->path('lib/Gone.php'), content: 'mine');
+        $this->transport->release();
+        $tab('lib/Other.php');
+        $this->files->rename($this->cache->path('lib/Moved.php'), $this->cache->path('lib/Other.php'), overwrite: true);
+        $this->transport->release();
+        $tab('src/App.php');
+        $this->files->remove($this->cache->path('src/App.php'));
+        $this->transport->release();
+
+        $this->assertSame(
+            [
+                'lib/Gone.php opens',
+                'lib/Gone.php is here',
+                'lib/Other.php gives up',
+                'lib/Other.php is not', // a placeholder moved over it: nothing to open yet
+                'src/App.php gives up',
+                'src/App.php is not', // removed: nothing to open
+            ],
+            $told,
+            'a tab waiting for the fetch is never left blank',
+        );
+        $this->assertSame('mine', \file_get_contents($this->cache->path('lib/Gone.php')));
+    }
+
     public function testAWatcherIsToldWhenItWillNotCome(): void
     {
         $this->files->found(['src/App.php', 'lib/Gone.php'], $this->files->changes());

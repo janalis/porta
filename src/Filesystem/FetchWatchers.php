@@ -21,9 +21,17 @@ final class FetchWatchers
         $this->waiting[$relative][] = $done;
     }
 
-    /** Tell whoever waits for $relative whether its content is $here. */
-    public function answer(string $relative, bool $here): void
+    /**
+     * A fetch of $relative ended: its asker is told — $then, its content
+     * $here, or $failed — and whoever watches beside it.
+     *
+     * @param \Closure(): void       $then
+     * @param (\Closure(): void)|null $failed
+     */
+    // @mago-expect lint:no-boolean-flag-parameter -- whether the content is here is the one fact a fetch ends with
+    public function end(string $relative, bool $here, \Closure $then, ?\Closure $failed): void
     {
+        ($here ? $then : $failed ?? static function (): void {})();
         $waiting = $this->waiting[$relative] ?? [];
         unset($this->waiting[$relative]);
         \array_map(static fn (\Closure $done) => $done($here), $waiting);

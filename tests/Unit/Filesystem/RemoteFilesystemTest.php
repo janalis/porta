@@ -879,14 +879,15 @@ final class RemoteFilesystemTest extends TestCase
         $files = $this->files();
         $files->listed($this->cache->dir);
         $this->transport->hold = true;
-        $files->available($this->cache->path('README.md'), function (): never {
-            $this->fail('the server\'s copy is stale by the time it lands');
+        $opened = [];
+        $files->available($this->cache->path('README.md'), function () use (&$opened): void {
+            $opened[] = (string) \file_get_contents($this->cache->path('README.md'));
         });
         $files->dumpFile($this->cache->path('README.md'), content: 'mine');
 
         $this->transport->release();
 
-        $this->assertSame('mine', \file_get_contents($this->cache->path('README.md')));
+        $this->assertSame(['mine'], $opened, 'the tab waiting opens ours: the server\'s copy is stale by the time it lands');
     }
 
     public function testThePollPrefersTheDirectoriesOfOpenFilesAndSkipsWhileAListingRuns(): void

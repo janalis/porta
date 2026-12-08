@@ -724,8 +724,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $alreadyFetching = \array_key_exists($relative, $this->fetching);
         if (null === $transport) {
             $this->complain();
-            $failed?->__invoke();
-            $this->watchers->answer($relative, here: false);
+            $this->watchers->end($relative, here: false, then: $then, failed: $failed);
 
             return;
         }
@@ -741,17 +740,18 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 // Once the link is back the file is asked for again, and
                 // whoever was waiting for it — a tab, a stand-in — still is.
                 // Refused, it never comes: whoever waited is told.
-                $this->link->failed($transport, $answer, fn () => $this->fetch($relative, $then, $failed), function () use ($relative, $answer, $failed): void {
+                $this->link->failed($transport, $answer, fn () => $this->fetch($relative, $then, $failed), function () use ($relative, $answer, $then, $failed): void {
                     $this->cannotRead($relative, $answer);
-                    $failed?->__invoke();
-                    $this->watchers->answer($relative, here: false);
+                    $this->watchers->end($relative, here: false, then: $then, failed: $failed);
                 });
 
                 return;
             }
             if ($this->ours($relative)) {
-                // A change of ours is on its way: the server's copy is not the latest — ours, here, is (a placeholder is nothing).
-                $this->watchers->answer($relative, here: null === $this->placeholder($this->absolute($relative)));
+                // A change of ours is on its way: the server's copy is not the latest — ours, here, is (a
+                // placeholder, or nothing at all, is not): the tab opens it, or gives up.
+                $path = $this->absolute($relative);
+                $this->watchers->end($relative, \is_file($path) && null === $this->placeholder($path), $then, $failed);
 
                 return;
             }
@@ -759,8 +759,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->fs->dumpFile($this->absolute($relative), $answer->bytes);
             $this->index->file($relative, $answer->stamp, fetched: true);
             $this->index->save();
-            $then();
-            $this->watchers->answer($relative, here: true);
+            $this->watchers->end($relative, here: true, then: $then, failed: $failed);
         });
     }
 
@@ -1001,7 +1000,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** Whether $relative, or the folder holding it, saw a change of ours after answer number $asked was asked. */
     private function changedSince(string $relative, int $asked): bool
     {
-        return ($this->changedAt[$relative] ?? 0) > $asked || ($this->changedAt[self::parent($relative)] ?? 0) > $asked;
+        return \max($this->changedAt[$relative] ?? 0, $this->changedAt[self::parent($relative)] ?? 0) > $asked;
     }
 
     /** @param string|null $from a rename's other side, whose folder it changes too */
