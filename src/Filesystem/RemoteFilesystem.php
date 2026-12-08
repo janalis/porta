@@ -740,8 +740,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // it lands was older than this.
             // A fetch refused, or overtaken, is not asked for again by every listing of the same stamp.
             $asked = \array_key_exists($relative, $this->fetching) || true === ($this->newer[$relative] ?? null)?->equals($stamp);
-            $this->newer[$relative] = $stamp;
-            $asked ? null : $this->fetch($relative, static function (): void {});
+            if (!$asked) {
+                $this->newer[$relative] = $stamp; // what this listing asked for: not asked for again by the next
+                $this->fetch($relative, static function (): void {});
+            }
 
             return;
         }
@@ -888,9 +890,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * A fetch of $relative overtaken: what is here now is what the asker
-     * gets — the file, or nothing — unless it is a placeholder, moved there
-     * since: that one is asked for, after the change of ours on its way
-     * there, if any, lands.
+     * gets — the file, or nothing. A placeholder moved there since is asked
+     * for only once nothing of ours is on its way, anywhere: a move still
+     * queued — of it, or of a folder above it — would have the server answer
+     * with what it holds before the move. Otherwise the asker gives up, and
+     * asks again by opening it again.
      *
      * @param \Closure(): void       $then
      * @param (\Closure(): void)|null $failed
@@ -898,25 +902,16 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function settle(string $relative, \Closure $then, ?\Closure $failed): void
     {
         $path = $this->absolute($relative);
-        match (true) {
-            null === $this->placeholder($path) => $this->watchers->end($relative, \is_file($path), $then, $failed),
-            $this->ours($relative) => $this->change(
-                $relative,
-                function (RemoteTransport $transport, \Closure $answered) use ($relative, $then, $failed): void {
-                    $answered(null);
-                    $this->fetch($relative, $then, $failed);
-                },
-                static function (): void {},
-            ),
-            default => $this->fetch($relative, $then, $failed),
-        };
+        $again = null !== $this->placeholder($path) && !$this->ours($relative) && 0 === $this->queue->pending();
+        $again ? $this->fetch($relative, $then, $failed) : $this->watchers->end($relative, \is_file($path) && null === $this->placeholder($path), $then, $failed);
     }
 
     /**
      * Ask again, once the link is back, for $relative, asked at number
-     * $asked — unless it moved or went meanwhile: whoever waited is told it
-     * is not here. Asked at the old name it would land there; at the new
-     * one, before the server has made the move, it is not there yet.
+     * $asked — unless it moved or went meanwhile: then it is settled as an
+     * overtaken fetch is ({@see settle()}). Asked at the old name it would
+     * land there; at the new one, before the server has made the move, it
+     * is not there yet.
      *
      * @param \Closure(): void       $then
      * @param (\Closure(): void)|null $failed

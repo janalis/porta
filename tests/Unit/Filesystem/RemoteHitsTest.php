@@ -224,7 +224,7 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame([true], $answers);
         $this->assertSame('mine', \file_get_contents($this->cache->path('lib/Gone.php')));
 
-        // A placeholder moved over it meanwhile: that one is fetched once the move lands, and is here.
+        // A placeholder moved over it meanwhile, its move still on its way: nothing here yet.
         $this->server->write('lib/Other.php', content: "<?php // other\n");
         $this->server->write('lib/Moved.php', content: "<?php // moved\n");
         $this->files->found(['lib/Other.php', 'lib/Moved.php'], $this->files->changes());
@@ -235,8 +235,7 @@ final class RemoteHitsTest extends TestCase
         });
         $this->files->rename($this->cache->path('lib/Moved.php'), $this->cache->path('lib/Other.php'), overwrite: true);
         $this->transport->release();
-        $this->assertSame([true], $answers);
-        $this->assertSame("<?php // moved\n", \file_get_contents($this->cache->path('lib/Other.php')));
+        $this->assertSame([false], $answers);
     }
 
     public function testATabIsToldWhenAChangeOfOursOvertakesItsFetch(): void
@@ -280,8 +279,8 @@ final class RemoteHitsTest extends TestCase
             [
                 'lib/Gone.php opens',
                 'lib/Gone.php is here',
-                'lib/Other.php opens', // what was moved over it, fetched once the move lands
-                'lib/Other.php is here', // a placeholder moved over it: nothing to open yet
+                'lib/Other.php gives up',
+                'lib/Other.php is not', // a placeholder moved over it, its move still on its way: nothing to open yet
                 'src/App.php gives up',
                 'src/App.php is not', // removed: nothing to open
                 'lib/Emptied.php opens',
@@ -496,22 +495,61 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame("<?php // theirs, readable again and longer\n", \file_get_contents($this->cache->path('src/App.php')), 'a newer stamp is');
     }
 
-    public function testAPlaceholderMovedOverOneWhileTheLinkWasDownIsFetched(): void
+    public function testAFetchWhoseFileMovedAwayWhileTheLinkWasDownOpensWhatWasWrittenThereSince(): void
     {
-        $this->server->write('lib/Other.php', content: "<?php // other\n");
-        $this->files->found(['src/App.php', 'lib/Other.php'], $this->files->changes());
+        $this->files->found(['src/App.php'], $this->files->changes());
         $this->transport->down = 'connection lost';
         $told = [];
         $this->files->available($this->cache->path('src/App.php'), static function () use (&$told): void {
             $told[] = 'opens';
         });
-        $this->files->rename($this->cache->path('lib/Other.php'), $this->cache->path('src/App.php'), overwrite: true);
+        $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/Old.php'));
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'new');
         $this->transport->down = null;
 
         $this->files->reconnect();
 
-        $this->assertSame(['opens'], $told);
-        $this->assertSame("<?php // other\n", \file_get_contents($this->cache->path('src/App.php')));
+        $this->assertSame(['opens'], $told, 'what is there now: what was written');
+        $this->assertSame('new', \file_get_contents($this->cache->path('src/App.php')));
+    }
+
+    public function testAPlaceholderMovedInWithItsFolderIsNotFetchedBeforeTheMoveLands(): void
+    {
+        $this->server->write('lib2/Gone.php', content: "<?php // lib2\n");
+        $this->files->found(['lib/Gone.php', 'lib2/Gone.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $told = [];
+        $this->files->available($this->cache->path('lib/Gone.php'), static fn (): null => null, static function () use (&$told): void {
+            $told[] = 'gives up';
+        });
+        $this->files->rename($this->cache->path('lib2'), $this->cache->path('lib'), overwrite: true); // queued
+
+        \array_shift($this->transport->held)(); // the fetch answers first: lib's old file
+
+        $this->assertSame(['gives up'], $told, 'not asked for while the server still holds the old one there');
+        $this->assertSame('', \file_get_contents($this->cache->path('lib/Gone.php')), 'still the placeholder moved in');
+    }
+
+    public function testANewerCopyFoundWhileAnOlderIsFetchedIsAskedForOnceThatLands(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->files->listed($this->cache->path('src'));
+        $this->files->poll(); // the session's first round: what the walk needs, read once
+        $this->server->write('src/App.php', content: "<?php // one, longer\n");
+        $this->transport->hold = true;
+        $this->transport->actNow = true; // the server reads as it is asked; the answers wait
+        $this->files->poll();
+        \array_shift($this->transport->held)(); // the listing: theirs, fetched (read now, answer held)
+        $this->server->write('src/App.php', content: "<?php // two, longer still\n");
+        $this->files->poll();
+        \array_pop($this->transport->held)(); // the next listing finds a newer one while that fetch is on its way
+
+        $this->transport->release(); // the older one lands
+        $this->transport->actNow = false;
+        \array_map($this->files->poll(...), \range(1, 3));
+
+        $this->assertSame("<?php // two, longer still\n", \file_get_contents($this->cache->path('src/App.php')));
     }
 
     public function testALateListingUnderAFolderMovedSinceIsDropped(): void
