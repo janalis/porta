@@ -1205,6 +1205,22 @@ final class ProjectSearchTest extends TestCase
         $this->assertSame(1, $large->largeFilesPassed(), '…and counted');
         $this->awaitSearch($large, query: 'needle', mask: '*.md');
         $this->assertSame(0, $large->largeFilesPassed(), 'one the mask leaves out is not');
+        $project->write('src/Blob.php', "\0".\str_repeat('x', times: 1_100_000));
+        $this->awaitSearch($large, query: 'needle');
+        $this->assertSame(1, $large->largeFilesPassed(), 'nor one binary, which grep passes over too');
+        foreach ([
+            ['src',           'src/Large.php'],
+            ['src/Large.php', 'src'],
+        ] as $scope) {
+            $this->assertContains('src/Large.php', \array_column($this->awaitSearch($large, query: 'needle', scope: $scope), 'path'), 'named, it is read whole…');
+            $this->assertSame(0, $large->largeFilesPassed(), '…and not said to be passed over, whichever scope comes first');
+        }
+        \unlink($project->path('src/Blob.php'));
+        $project->write('src/Locked.php', \str_repeat('x', times: 1_100_000));
+        \chmod($project->path('src/Locked.php'), permissions: 0);
+        $this->awaitSearch($large, query: 'needle');
+        $this->assertSame(0 === \posix_geteuid() ? 2 : 1, $large->largeFilesPassed(), 'nor one it cannot read, which grep cannot either (root reads it)');
+        \unlink($project->path('src/Locked.php'));
         \unlink($project->path('src/Large.php'));
 
         $tools = new TempProject([], 'porta-badgrep-');

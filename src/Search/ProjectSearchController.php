@@ -759,12 +759,12 @@ final class ProjectSearchController
                 if ($this->projectSearch->gaveUp()) {
                     $this->notifier->warn($this->translator->trans('pattern too complex'));
                 }
-                if ($this->projectSearch->searchedLocalCopyOnly()) {
-                    $this->notifier->warn($this->translator->trans('The server could not be searched: only the files opened here were'));
-                }
                 $large = $this->projectSearch->largeFilesPassed();
                 if ($large > 0) {
                     $this->notifier->warn($this->translator->trans('%count% file over 1 MiB was not searched|%count% files over 1 MiB were not searched', ['%count%' => $large]));
+                }
+                if ($this->projectSearch->searchedLocalCopyOnly()) {
+                    $this->notifier->warn($this->translator->trans('The server could not be searched: only the files opened here were'));
                 }
                 if ($this->projectSearch->serverSearchFailed()) {
                     $this->notifier->warn($this->translator->trans('The search on the server may have stopped early: some results may be missing'));

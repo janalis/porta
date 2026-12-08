@@ -66,9 +66,6 @@ final class ProjectSearch
      */
     private const array SERVER_GREP = ['env', 'GREP_OPTIONS=', 'grep'];
 
-    /** The largest file the PHP walk reads: 1 MiB. */
-    private const int MAX_FILE_BYTES = 1_048_576;
-
     /** How long one slice of the PHP walk may hold the loop: half a frame. */
     private const int SLICE_NS = 8_000_000;
 
@@ -118,6 +115,7 @@ final class ProjectSearch
         ?GrepAnswers $answers = null,
     ) {
         $this->answers = $answers ?? new GrepAnswers($rootDir);
+        $this->tooLarge = new SizeCap();
         // Per-search values, not collaborators: each search starts a fresh pair.
         $this->hits = new GrepHits($rootDir);
         $this->match = new LineMatch();
@@ -141,15 +139,8 @@ final class ProjectSearch
      */
     private bool $serverFailed = false;
 
-    /**
-     * The files the last search's built-in engine passed over for their size
-     * ({@see MAX_FILE_BYTES}), by root-relative path — but those a grep that
-     * stopped short listed lines of: said, so a hit in a large file is not
-     * taken for absent.
-     *
-     * @var array<string, true>
-     */
-    private array $tooLarge = [];
+    /** The text files the last search's built-in engine passed over for their size. */
+    private readonly SizeCap $tooLarge;
 
     /**
      * The vendor dir a server's composer.json moved, whose hits its grep
@@ -173,7 +164,7 @@ final class ProjectSearch
     /** How many files the last search's built-in engine passed over for their size. */
     public function largeFilesPassed(): int
     {
-        return \count($this->tooLarge);
+        return $this->tooLarge->count();
     }
 
     /** Whether the last search hit a pattern the engine could not finish. */
@@ -193,7 +184,7 @@ final class ProjectSearch
         $this->match = new LineMatch();
         $this->localOnly = false;
         $this->serverFailed = false;
-        $this->tooLarge = [];
+        $this->tooLarge->clear();
         $this->answers->newSearch();
         $paths = \is_array($scope) ? \array_values($scope) : [$scope];
         if ([] === $paths || '' === \trim($query)) {
@@ -414,7 +405,7 @@ final class ProjectSearch
             /** @param list<array{path: string, line: int, text: string, ranges: list<array{start: int, length: int}>}> $listed */
             fn (array $listed = []) => $this->builtIn($this->searchWithPhp($pattern, $paths, $mask), function (array $found) use ($listed, $onDone): void {
                 // A large file grep listed lines of was read, as far as it got.
-                $this->tooLarge = \array_diff_key($this->tooLarge, \array_flip(\array_column($listed, 'path')));
+                $this->tooLarge->listed($listed);
                 $onDone(self::joined($listed, $found));
             });
         // Nothing but the history there: grep with no path would read stdin.
@@ -802,6 +793,7 @@ final class ProjectSearch
                 if (null !== $abs) {
                     $seen[$rel] = true;
                 }
+                $this->tooLarge->reached($rel, $seen);
                 yield $rel => null === $content || \str_contains($content, "\0") ? null : $content;
             }
         }
@@ -871,11 +863,8 @@ final class ProjectSearch
         // `*.php` mask — passed in one step, past every slice's deadline.
         foreach ($finder as $file) {
             $masked = [] === $globs || self::matchesAnyGlob($file->getFilename(), $globs);
-            $large = (int) $file->getSize() > self::MAX_FILE_BYTES;
-            if ($masked && $large) {
-                $this->tooLarge[$prefix.$file->getRelativePathname()] = true;
-            }
-            yield $prefix.$file->getRelativePathname() => $masked && !$large ? $file->getPathname() : null;
+            $this->tooLarge->walked($prefix.$file->getRelativePathname(), $file, $masked);
+            yield $prefix.$file->getRelativePathname() => $masked && SizeCap::admits($file) ? $file->getPathname() : null;
         }
     }
 
