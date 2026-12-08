@@ -454,6 +454,7 @@ final class ProjectSearchTest extends TestCase
 
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'));
         $this->assertFalse($search->searchedLocalCopyOnly(), 'the server answered');
+        $this->assertFalse($search->serverSearchFailed(), 'and did not fail');
         unset($kept);
     }
 
@@ -1253,6 +1254,9 @@ final class ProjectSearchTest extends TestCase
         $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'killed: -1');
         $grep('Permission denied', code: 2);
         $this->assertSame(['src/A.php'], $paths(), 'a file it could not read, passed: its lines stand');
+        $search = new ProjectSearch($project->dir);
+        $this->awaitSearch($search, query: 'tok');
+        $this->assertFalse($search->serverSearchFailed(), 'here, which has no server to have failed');
         $tools->write('grep', "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\nprintf './src/A.php:1:tok\\n./src/A.php:3:tok-cut'\nkill -9 \$\$\n");
         $lines = \array_map(static fn (array $hit): array => [$hit['path'], $hit['line']], $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'));
         $this->assertSame([['src/A.php', 0], ['src/B.php', 0]], $lines, 'killed mid-line: its cut line is not one');
@@ -1261,9 +1265,11 @@ final class ProjectSearchTest extends TestCase
         \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH); // the server's wrapper wraps the real grep
         [$search, $kept] = $this->serverSearchWith($dies, ['src/A.php' => "<?php\n// needle\n"]);
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), "the server's lines");
+        $this->assertTrue($search->serverSearchFailed(), 'said to be maybe short');
         unset($kept);
         [$search, $kept] = $this->serverSearchWith(\str_replace('exit 2;;', replace: 'exit 255;;', subject: $dies), ['src/A.php' => "<?php\n// needle\n"]);
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), 'an ssh that dropped: the lines it brought stand');
+        $this->assertTrue($search->serverSearchFailed(), 'dropped: said too');
         unset($kept);
         [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) '{$real}' \"\$@\"; printf './src/A.php\\0009:needle-cut'; exit 255;; esac", ['src/A.php' => "<?php\n// needle\n"]);
         $this->assertSame(
@@ -1276,6 +1282,7 @@ final class ProjectSearchTest extends TestCase
         [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) kill -9 \$\$;; esac");
         $this->awaitSearch($search, query: 'needle');
         $this->assertTrue($search->searchedLocalCopyOnly(), 'killed before a line: no answer, the copy here is read');
+        $this->assertFalse($search->serverSearchFailed(), 'which is what is said');
         unset($kept);
     }
 

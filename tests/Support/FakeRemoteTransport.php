@@ -64,6 +64,9 @@ final class FakeRemoteTransport extends RemoteTransport
     /** When set, the next verb throws it instead of answering — a bug, not a server. */
     public ?\Throwable $throws = null;
 
+    /** While set, the server's grep exits 2 once it has searched — as one that could not read a file, or died at a PCRE limit. */
+    public bool $grepFails = false;
+
     /** The failure that means the login was refused. */
     public const string LOGIN_DENIED = 'login denied';
 
@@ -190,7 +193,9 @@ final class FakeRemoteTransport extends RemoteTransport
     {
         $this->calls[] = 'run '.$argv[0];
 
-        return ['sh', '-c', 'cd -- "$1" && shift && exec "$@"', 'sh', $this->root, ...$argv];
+        $run = $this->grepFails && \in_array('-rnH', $argv, strict: true) ? '"$@"; exit 2' : 'exec "$@"';
+
+        return ['sh', '-c', 'cd -- "$1" && shift && '.$run, 'sh', $this->root, ...$argv];
     }
 
     #[\Override]

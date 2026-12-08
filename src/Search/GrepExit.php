@@ -41,7 +41,18 @@ final class GrepExit
     // @mago-expect lint:no-boolean-flag-parameter -- where grep ran is the one fact the call carries
     public static function handsBack(bool $local, int $code, string $out, string $errors): bool
     {
-        return $local ? self::stoppedShort($code, $out, $errors) : '' === $out && ($code >= 2 || $code < 0);
+        return $local ? self::stoppedShort($code, $out, $errors) : '' === $out && self::failed($code);
+    }
+
+    /**
+     * Whether grep failed somewhere or was killed: 2 for an error — a file
+     * it could not read, a PCRE limit it died at — past that an ssh that
+     * dropped (255), or a signal (-1). What a server's grep printed before
+     * stands, said to be maybe short.
+     */
+    public static function failed(int $code): bool
+    {
+        return $code >= 2 || $code < 0;
     }
 
     /**

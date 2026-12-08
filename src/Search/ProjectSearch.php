@@ -125,6 +125,16 @@ final class ProjectSearch
     private bool $localOnly = false;
 
     /**
+     * Whether the last search's server grep failed or was cut off after it
+     * printed lines: GNU grep dies at a PCRE limit with the files after that
+     * line unread, an ssh may drop mid-search, and a file it could not read
+     * exits 2 alike — its stderr is not read there. Its lines stand, the copy
+     * here holding only what was opened; said, so they are not read as the
+     * whole answer.
+     */
+    private bool $serverFailed = false;
+
+    /**
      * The vendor dir a server's composer.json moved, whose hits its grep
      * drops, and the scope paths at or in it, whose hits are kept: what is
      * named is searched. Null where nothing was moved.
@@ -136,6 +146,11 @@ final class ProjectSearch
     public function searchedLocalCopyOnly(): bool
     {
         return $this->localOnly;
+    }
+
+    public function serverSearchFailed(): bool
+    {
+        return $this->serverFailed;
     }
 
     /** Whether the last search hit a pattern the engine could not finish. */
@@ -154,6 +169,7 @@ final class ProjectSearch
         $this->gaveUp = false;
         $this->match = new LineMatch();
         $this->localOnly = false;
+        $this->serverFailed = false;
         $this->answers->newSearch();
         $paths = \is_array($scope) ? \array_values($scope) : [$scope];
         if ([] === $paths || '' === \trim($query)) {
@@ -410,6 +426,7 @@ final class ProjectSearch
 
                     return;
                 }
+                $this->serverFailed = '' !== $where && GrepExit::failed($code);
                 $this->finish($lines, $onDone, $pattern);
             },
             onChunk: function (string $chunk) use ($process, $onDone, $pattern, &$kept, &$counted, &$partial): void {

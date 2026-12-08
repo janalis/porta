@@ -4066,6 +4066,10 @@
         <source>(kept as saved)</source>
         <target>(bleibt wie gespeichert)</target>
       </trans-unit>
+      <trans-unit id="1357">
+        <source>The search on the server ended with an error: some results may be missing</source>
+        <target>Die Suche auf dem Server endete mit einem Fehler: Es können Ergebnisse fehlen</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

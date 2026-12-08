@@ -444,15 +444,18 @@ final class ProjectSearchControllerTest extends TestCase
     }
 
     /**
-     * A query across lines cannot run in the server's grep: the files here are
-     * searched — in a remote project only those opened — and the user is told,
-     * where a short list read as the whole answer.
+     * A remote search that may be short says so, where a short list read as
+     * the whole answer: a query across lines cannot run in the server's grep,
+     * so the files here are searched — in a remote project only those opened;
+     * and a server grep that failed after it printed lines — a file it could
+     * not read, a PCRE limit GNU grep died at — leaves the rest unread.
      */
-    public function testARemoteSearchOfTheLocalCopyOnlySaysSo(): void
+    public function testARemoteSearchThatMayBeShortSaysSo(): void
     {
         $server = new TempProject(['a.php' => "<?php\n// needle\n"]);
         $cache = new TempProject();
-        $remote = new FakeRemoteTransport($server->dir)->filesystem($cache->dir);
+        $transport = new FakeRemoteTransport($server->dir);
+        $remote = $transport->filesystem($cache->dir);
         $remote->listed($cache->dir);
         $controller = $this->controller($cache->dir, $remote);
         $controller->open();
@@ -460,9 +463,16 @@ final class ProjectSearchControllerTest extends TestCase
         $controller->search("<?php\n// needle");
         $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar), 'only the files opened here'), what: 'the warning');
 
+        $transport->grepFails = true;
         $controller->search('needle');
         $this->awaitModalShows('a.php');
+        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 200), 'some results may be missing'), timeout: 5.0, what: 'the failed grep said');
         $this->assertFalse(Probe::get(Probe::object($controller, 'projectSearch'), property: 'localOnly'), 'the server answered this one');
+
+        $transport->grepFails = false;
+        $controller->search('needle');
+        $this->awaitModalShows('a.php');
+        $this->assertFalse(Probe::get(Probe::object($controller, 'projectSearch'), property: 'serverFailed'), 'nor failed this one');
     }
 
     /** A fetch that answers at once runs the replace from inside the first try — and only there, and says what it did. */
