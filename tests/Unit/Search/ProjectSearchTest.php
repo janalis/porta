@@ -1211,8 +1211,8 @@ final class ProjectSearchTest extends TestCase
     /**
      * A grep that stopped short is not the whole answer: GNU grep dies at a
      * PCRE limit, the files after that line unread — and an ssh that dropped
-     * says nothing at all — nor does one waiting on a FIFO. The built-in
-     * engine reads every file then (which
+     * says nothing at all. (One waiting on a FIFO never ends: it is handed
+     * --devices=skip instead.) The built-in engine reads every file then (which
      * exits say so: {@see GrepExitTest}), and grep's lines join its: a file
      * past its size cap stays listed. One that only could not read a file
      * carries on: its lines stand. A server's lines stand however its grep
@@ -1246,7 +1246,7 @@ final class ProjectSearchTest extends TestCase
             \array_map(static fn (array $hit): array => [$hit['path'], $hit['line']], $this->awaitSearch($search, query: 'tok')),
             'its line joins: one the built-in engine has too is listed once',
         );
-        $this->assertTrue($search->gaveUp(), 'grep died on a file the built-in engine may not read: said');
+        $this->assertFalse($search->gaveUp(), 'the built-in engine finished every line: nothing to give up');
         $grep('killed"; kill -9 $$; echo "', code: 0);
         $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'killed: -1');
         $grep('Permission denied', code: 2);

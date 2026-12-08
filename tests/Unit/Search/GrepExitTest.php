@@ -30,6 +30,8 @@ final class GrepExitTest extends TestCase
             "grep: warning: stray \\ before -\ngrep: ./d/up: warning: recursive directory loop\ngrep: ./x.sock: Operation not supported on socket\ngrep: ./out: input file is also the output\n",
             false,
         ];
+        yield 'a socket named on its command line' => [2, $line, "grep: .porta/mcp.sock: No such device or address\n", false];
+        yield 'warned of its options' => [2, $line, "grep: warning: GREP_OPTIONS is deprecated; please use an alias or script\n", false];
         yield 'warned of its colours' => [2, $line, "grep: warning: GREP_COLOR='1;32' is deprecated; use GREP_COLORS='mt=1;32'\n", false];
         yield 'passed, said with CRLF' => [2, $line, "grep: ./src/B.php: Permission denied\r\n", false];
         yield 'a file named warning' => [2, $line, "/usr/bin/grep: warning: exceeded PCRE's backtracking limit\n", true];
@@ -64,14 +66,5 @@ final class GrepExitTest extends TestCase
         $this->assertTrue(GrepExit::handsBack(false, -1, '', ''), 'or killed first');
         $this->assertFalse(GrepExit::handsBack(false, 1, '', ''), 'no match is an answer');
         $this->assertFalse(GrepExit::handsBack(false, 0, '', ''));
-    }
-
-    public function testGrepDiedMidWalkOnlyAfterItsLines(): void
-    {
-        $died = "grep: ./B.php: exceeded PCRE's backtracking limit\n";
-        $this->assertTrue(GrepExit::diedMidWalk('a:1:x', $died));
-        $this->assertFalse(GrepExit::diedMidWalk('', 'grep: unrecognized option'), 'a flag refused: no line to give up past');
-        $this->assertFalse(GrepExit::diedMidWalk('a:1:x', ''), 'killed: nothing said');
-        $this->assertFalse(GrepExit::diedMidWalk('a:1:x', "grep: ./B.php: Permission denied\n"));
     }
 }

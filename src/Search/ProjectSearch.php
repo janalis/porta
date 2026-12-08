@@ -50,9 +50,10 @@ final class ProjectSearch
     /**
      * Asks a grep whether it takes --null, and --devices=skip with it: 1, no
      * `x` in nothing; 2, a usage error. BSD grep -r opens a FIFO and waits
-     * on it — a search that never ends — and says `Operation not supported
-     * on socket` of one, which reads as grep stopping short (Porta's own
-     * `.porta/mcp.sock`); GNU grep 3.11 -r skips both unasked (measured).
+     * on it — a search that never ends — and walked into a socket (Porta's
+     * own `.porta/mcp.sock`) to say `Operation not supported on socket`;
+     * GNU grep 3.11 -r skips both unasked (measured). BusyBox's waits on a
+     * FIFO as well, and is handed neither.
      * GNU's, BSD's and ugrep take both; BusyBox's takes neither.
      */
     private const array ASK_NULL = ['--null', '--devices=skip', '-q', 'x', '/dev/null'];
@@ -397,9 +398,6 @@ final class ProjectSearch
             // stand. 1 is grep saying "no match", which is an answer.
             onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where): void {
                 if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput())) {
-                    // A file past the built-in engine's size cap, where grep
-                    // died, is read no further: said. (parse() adds its own.)
-                    $this->gaveUp = GrepExit::diedMidWalk($out, $process->errorOutput());
                     $fallback($this->parse($out, $pattern));
 
                     return;

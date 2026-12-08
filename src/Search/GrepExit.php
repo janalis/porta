@@ -10,8 +10,9 @@ final class GrepExit
     /**
      * How grep says it passed a file and read on (`grep: path: …`, run in
      * C.UTF-8): GNU grep 3.11 listed the files after an unreadable one, and
-     * after a symlink looping back on the command line; it passes its own
-     * output file; BSD grep a socket (measured). Any other message is read
+     * after a symlink looping back on the command line, and after a socket
+     * named on it (BusyBox's too); it passes its own output file; BSD grep
+     * a socket in the walk (measured). Any other message is read
      * as grep stopping short: the built-in engine then reads every line.
      */
     private const array PASSED = [
@@ -19,14 +20,16 @@ final class GrepExit
         'input file is also the output',
         'warning: recursive directory loop',
         'Operation not supported on socket',
+        'No such device or address',
     ];
 
     /**
-     * How GNU grep warns of the pattern it was handed, then reads on: after
+     * How GNU grep warns of the pattern it was handed, or of a GREP_
+     * variable in its environment, then reads on: after
      * its own name (`grep: warning: stray \ before -`) — a path may be
      * `warning`, its message no such warning.
      */
-    private const string WARNED = '/^[^:]*: warning: (?:stray \\\\ before|. at start of expression|\{\.\.\.\} at start of expression|GREP_COLOR)/';
+    private const string WARNED = '/^[^:]*: warning: (?:stray \\\\ before|. at start of expression|\{\.\.\.\} at start of expression|GREP_)/';
 
     /**
      * Whether the built-in engine reads the search after grep ended so: here,
@@ -39,12 +42,6 @@ final class GrepExit
     public static function handsBack(bool $local, int $code, string $out, string $errors): bool
     {
         return $local ? self::stoppedShort($code, $out, $errors) : '' === $out && ($code >= 2 || $code < 0);
-    }
-
-    /** Whether grep died after it printed lines: past them, it read no further. */
-    public static function diedMidWalk(string $out, string $errors): bool
-    {
-        return '' !== $out && self::died($errors);
     }
 
     /**
