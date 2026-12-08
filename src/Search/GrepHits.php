@@ -21,8 +21,10 @@ final class GrepHits
     /** @var array<string, bool> the search's answers to "is this a file here?" */
     private array $files = [];
 
+    /** @param bool $named whether grep was handed --null: a line without the NUL is then no hit — a login's banner, `12:22:55` and all */
     public function __construct(
         private readonly string $rootDir,
+        private readonly bool $named = false,
     ) {}
 
     /**
@@ -34,7 +36,11 @@ final class GrepHits
      */
     public function hit(string $line): array
     {
-        [$path, $number, $text] = \str_contains($line, "\0") ? self::named($line) : $this->guessed($line);
+        [$path, $number, $text] = match (true) {
+            \str_contains($line, "\0") => self::named($line),
+            $this->named => [null, '', ''],
+            default => $this->guessed($line),
+        };
         if (null === $path) {
             return ['path' => null, 'line' => 0, 'text' => '', 'line_text' => ''];
         }
@@ -83,6 +89,12 @@ final class GrepHits
         }
 
         return $first ?? [null, '', ''];
+    }
+
+    /** Whether any line of $output reads as a hit — before any is dropped: what grep printed, not what is listed. */
+    public function anyHit(string $output): bool
+    {
+        return \array_any(\explode("\n", $output), fn (string $line): bool => null !== $this->hit($line)['path']);
     }
 
     /** A path as grep printed it, as the project names it: no `./` before it, no `/./` in it. */

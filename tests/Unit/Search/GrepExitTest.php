@@ -61,12 +61,13 @@ final class GrepExitTest extends TestCase
     public function testWhereTheBuiltInEngineTakesOver(): void
     {
         $died = "grep: ./B.php: exceeded PCRE's backtracking limit\n";
-        $this->assertTrue(GrepExit::handsBack(true, 2, 'a:1:x', $died), 'here, grep that stopped short');
-        $this->assertFalse(GrepExit::handsBack(false, 2, 'a:1:x', $died), "a server's lines stand");
-        $this->assertFalse(GrepExit::handsBack(false, 255, 'a:1:x', ''), 'however it ended');
-        $this->assertTrue(GrepExit::handsBack(false, 2, '', ''), 'a server that failed, nothing printed');
-        $this->assertTrue(GrepExit::handsBack(false, -1, '', ''), 'or killed first');
-        $this->assertFalse(GrepExit::handsBack(false, 1, '', ''), 'no match is an answer');
-        $this->assertFalse(GrepExit::handsBack(false, 0, '', ''));
+        $this->assertTrue(GrepExit::handsBack(true, 2, 'a:1:x', $died, hits: true), 'here, grep that stopped short');
+        $this->assertFalse(GrepExit::handsBack(false, 2, 'a:1:x', $died, hits: true), "a server's lines stand");
+        $this->assertFalse(GrepExit::handsBack(false, 255, 'a:1:x', '', hits: true), 'however it ended');
+        $this->assertTrue(GrepExit::handsBack(false, 2, '', '', hits: false), 'a server that failed, nothing printed');
+        $this->assertTrue(GrepExit::handsBack(false, -1, '', '', hits: false), 'or killed first');
+        $this->assertFalse(GrepExit::handsBack(false, 1, '', '', hits: false), 'no match is an answer');
+        $this->assertFalse(GrepExit::handsBack(false, 0, '', '', hits: false));
+        $this->assertTrue(GrepExit::handsBack(false, 127, "Welcome\n", '', hits: false), "a login's banner is no hit");
     }
 }

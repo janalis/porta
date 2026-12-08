@@ -1270,7 +1270,7 @@ final class ProjectSearchTest extends TestCase
         $grep = static function (string $said, int $code) use ($tools): void {
             $tools->write(
                 'grep',
-                "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\necho './src/A.php:1:tok'\necho './src/A.php:2:tok'\necho \"grep: ./src/B.php: {$said}\" >&2\nexit {$code}\n",
+                "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\nprintf './src/A.php\\0001:tok\\n./src/A.php\\0002:tok\\n'\necho \"grep: ./src/B.php: {$said}\" >&2\nexit {$code}\n",
             );
             \chmod($tools->path('grep'), permissions: 0o755);
         };
@@ -1294,7 +1294,7 @@ final class ProjectSearchTest extends TestCase
         $search = new ProjectSearch($project->dir);
         $this->awaitSearch($search, query: 'tok');
         $this->assertFalse($search->serverSearchFailed(), 'here, which has no server to have failed');
-        $tools->write('grep', "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\nprintf './src/A.php:1:tok\\n./src/A.php:3:tok-cut'\nkill -9 \$\$\n");
+        $tools->write('grep', "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\nprintf './src/A.php\\0001:tok\\n./src/A.php\\0003:tok-cut'\nkill -9 \$\$\n");
         $lines = \array_map(static fn (array $hit): array => [$hit['path'], $hit['line']], $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'));
         $this->assertSame([['src/A.php', 0], ['src/B.php', 0]], $lines, 'killed mid-line: its cut line is not one');
 
@@ -1328,6 +1328,16 @@ final class ProjectSearchTest extends TestCase
         [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) '{$real}' \"\$@\"; kill -9 \$\$;; esac", ['src/A.php' => "<?php\n// needle\n"]);
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), 'killed after its lines: they stand');
         $this->assertTrue($search->serverSearchFailed(), 'killed: said too');
+        unset($kept);
+        // Hits it printed that the list then drops — a part of a longer word, for Whole Word — are an answer still.
+        [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) printf './src/A.php\\0002:needles\\n'; exit 255;; esac");
+        $this->assertSame([], $this->awaitSearch($search, query: 'needle', options: new SearchOptions(wholeWord: true)));
+        $this->assertFalse($search->searchedLocalCopyOnly(), 'the server answered: nothing whole');
+        $this->assertTrue($search->serverSearchFailed(), 'and may have stopped');
+        unset($kept);
+        // A login's banner on stdout, read without the NUL a grep handed --null ends each name with, would be a hit.
+        [$search, $kept] = $this->serverSearchWith("echo 'Last login: Tue Dec  8 12:22:55 2026'");
+        $this->assertSame([], $this->awaitSearch($search, query: '2026'), 'the banner is no hit');
         unset($kept);
         [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) echo 'Welcome to example.org'; exit 127;; esac");
         $this->assertSame([], $this->awaitSearch($search, query: 'needle'), 'the copy here holds nothing opened');
@@ -1699,7 +1709,7 @@ final class ProjectSearchTest extends TestCase
         $max = ProjectSearch::MAX_RESULTS;
         $tools->write(
             'grep',
-            content: "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\n[ \"\$1\" = -qP ] && exit 2\ni=1; while [ \$i -le {$max} ]; do echo \"./src/a.php:\$i:tok\"; i=\$((i+1)); done\nexec sleep 30\n",
+            content: "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\n[ \"\$1\" = -qP ] && exit 2\ni=1; while [ \$i -le {$max} ]; do printf './src/a.php\\000%s:tok\\n' \"\$i\"; i=\$((i+1)); done\nexec sleep 30\n",
         );
         \chmod($tools->path('grep'), permissions: 0o755);
         \putenv('PATH='.$tools->dir.':/bin');

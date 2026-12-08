@@ -379,7 +379,8 @@ final class ProjectSearch
         // on the server, where every file is — named `grep` there, since the
         // path found here is this machine's. Each grep is handed what it said
         // it takes (see viaGrep()): its own answers, kept apart.
-        $this->hits = new GrepHits($this->rootDir);
+        $named = $this->answers->takes('--null'.$where);
+        $this->hits = new GrepHits($this->rootDir, $named);
         // --null ends each file name grep prints with a NUL, and a name holding
         // `:12:` is then read exactly (GNU's, BSD's and ugrep take it; BusyBox's
         // may not). -P reads a regex as the find bar does: under -E GNU grep reads
@@ -388,7 +389,7 @@ final class ProjectSearch
         // other goes to the built-in engine before this.
         // Read once: an answer landing mid-search does not change what this grep was handed.
         $pcre = $options->regex && $this->pcre($query, $options, $where);
-        $argv = [...($this->answers->takes('--null'.$where) ? ['--null', '--devices=skip'] : []), ...$args($pcre ? '-P' : '-E')];
+        $argv = [...($named ? ['--null', '--devices=skip'] : []), ...$args($pcre ? '-P' : '-E')];
         $command = '' === $where ? null : $this->remote?->remoteCommand([...self::SERVER_GREP, ...$argv]);
         // Run here: a local project, or a remote one's copy, which holds only
         // what was opened — said. A server that stopped building a command
@@ -433,10 +434,9 @@ final class ProjectSearch
             // only whole lines: a grep killed, or an ssh dropped, mid-write
             // cut its last one short.
             onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where, $pcre): void {
-                $listed = $this->parse(\substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n")), $pattern);
-                // Printed nothing grep lists: a banner a server's login prints
-                // on stdout is not an answer.
-                if (GrepExit::handsBack('' === $where, $code, [] === $listed ? '' : $out, $process->errorOutput())) {
+                $lines = \substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n"));
+                $listed = $this->parse($lines, $pattern);
+                if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput(), $this->hits->anyHit($lines))) {
                     $fallback($listed);
 
                     return;
