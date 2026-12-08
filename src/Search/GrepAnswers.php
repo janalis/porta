@@ -43,6 +43,20 @@ final class GrepAnswers
     /** Seconds a question may take before it counts as unanswered. */
     private const float TIMEOUT = 5.0;
 
+    /**
+     * The environment every local grep runs in, asked or searching — what is
+     * asked is the grep that searches: UTF-8, as the pattern that highlights
+     * and replaces reads it; messages in English, which {@see GrepExit}
+     * reads; no GREP_OPTIONS, from which BSD grep read `--color=always` into
+     * each line.
+     *
+     * @return array<string, string>
+     */
+    public static function environment(): array
+    {
+        return [...\array_diff_key(\getenv(), ['GREP_OPTIONS' => true]), 'LC_ALL' => 'C.UTF-8', 'LANGUAGE' => ''];
+    }
+
     public function __construct(
         private readonly string $rootDir,
     ) {}
@@ -102,7 +116,7 @@ final class GrepAnswers
         if (null === $command) {
             return;
         }
-        $this->asking[$flag] = new AsyncProcess($command, $this->rootDir, timeout: self::TIMEOUT)->start(onExit: function (int $code) use ($flag, $refusing): void {
+        $this->asking[$flag] = new AsyncProcess($command, $this->rootDir, timeout: self::TIMEOUT, env: self::environment())->start(onExit: function (int $code) use ($flag, $refusing): void {
             $this->asking[$flag] = false;
             $this->missed[$flag] = 1 !== $code && !\in_array($code, $refusing, strict: true);
             if ($this->missed[$flag]) {

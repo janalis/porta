@@ -411,12 +411,7 @@ final class ProjectSearch
         // where /ui does — a miss no filter of grep's lines can bring back.
         // stderr is read here only: an ssh that turns control master may keep
         // it open as it detaches, and no timeout bounds a search.
-        $process = new AsyncProcess($command, $this->rootDir, captureStderr: '' === $where, env: [
-            // No GREP_OPTIONS: BSD grep read `--color=always` from it into each line.
-            ...\array_diff_key(\getenv(), ['GREP_OPTIONS' => true]),
-            'LC_ALL' => 'C.UTF-8',
-            'LANGUAGE' => '', // its messages in English: GrepExit reads them
-        ]);
+        $process = new AsyncProcess($command, $this->rootDir, captureStderr: '' === $where, env: GrepAnswers::environment());
         $started = $process->start(
             // grep that failed before a line (2, or 126/127 for a binary that
             // cannot run) is no answer, nor, here, is a grep that stopped

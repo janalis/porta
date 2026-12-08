@@ -85,7 +85,7 @@ final class ProjectSearchTest extends TestCase
         $server = new TempProject(['src/Deep.php' => "<?php\n// needle here\n", 'vendor/x.php' => 'needle']);
         $cache = new TempProject(['src/Deep.php' => '']);
         $transport = new FakeRemoteTransport($server->dir);
-        $transport->env = ['GREP_OPTIONS=-c']; // BSD grep read it: a count for each file, no line
+        $transport->env = ['GREP_OPTIONS=-c']; // BSD grep read it: a count for each file, no line (GNU grep 3.6+ ignores it)
         $remote = $transport->filesystem($cache->dir);
 
         $results = $this->awaitSearch($search = new ProjectSearch($cache->dir, $remote), query: 'needle');
@@ -1230,8 +1230,15 @@ final class ProjectSearchTest extends TestCase
         \posix_mkfifo($project->path('src/pipe'), permissions: 0o600);
         \putenv('GREP_OPTIONS=-c'); // BSD grep read it: a count for each file, no line
         $this->assertCount(2, $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'), 'the real grep, past a FIFO, without GREP_OPTIONS');
-        \putenv('GREP_OPTIONS');
         $tools = new TempProject([], 'porta-shortgrep-');
+        // Asked in the environment it searches in: one that would answer otherwise says so.
+        $tools->write('grep', "#!/bin/sh\n[ -z \"\${GREP_OPTIONS+x}\" ] && [ \"\$LC_ALL\" = C.UTF-8 ] && [ \"\$LANGUAGE\" = '' ] && exit 1\nexit 2\n");
+        \chmod($tools->path('grep'), permissions: 0o755);
+        \putenv('PATH='.$tools->dir.':/bin');
+        $asked = new ProjectSearch($project->dir);
+        $this->awaitSearch($asked, query: 'tok');
+        $this->assertTrue(self::takes($asked), 'asked without GREP_OPTIONS, in UTF-8, in English');
+        \putenv('GREP_OPTIONS');
         $grep = static function (string $said, int $code) use ($tools): void {
             $tools->write(
                 'grep',
