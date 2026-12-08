@@ -39,7 +39,7 @@ final class GrepExit
      * printed is all there is to read, the copy here holding only what was
      * opened, and its stderr is not read.
      */
-    // @mago-expect lint:no-boolean-flag-parameter -- where grep ran is the one fact the call carries
+    // @mago-expect lint:no-boolean-flag-parameter -- where grep ran, and whether it printed a hit, are the facts the call carries
     public static function handsBack(bool $local, int $code, string $out, string $errors, bool $hits): bool
     {
         return $local ? self::stoppedShort($code, $out, $errors) : !$hits && self::failed($code);

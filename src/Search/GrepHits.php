@@ -11,7 +11,7 @@ use Porta\Editor\DiskText;
  * `path\0line:text` from a grep that ended the name with a NUL. What it found
  * to be a file here is remembered for the search: a line read without the
  * NUL is checked per reading, and each line is read twice (counted, then
- * parsed).
+ * parsed) — a server's once more, for whether it printed a hit at all.
  */
 final class GrepHits
 {
@@ -21,10 +21,18 @@ final class GrepHits
     /** @var array<string, bool> the search's answers to "is this a file here?" */
     private array $files = [];
 
-    /** @param bool $named whether grep was handed --null: a line without the NUL is then no hit — a login's banner, `12:22:55` and all */
+    /**
+     * @param list<string> $operands what grep was handed to search, as it was
+     *                               handed: grep -r prints every path from
+     *                               one (`./a`, `src/a`, `vendor/./a`; BSD
+     *                               grep measured, with --null and without),
+     *                               so a line from none is no hit — a login's
+     *                               banner on a server's stdout, `12:22:55` and
+     *                               all. None, no check.
+     */
     public function __construct(
         private readonly string $rootDir,
-        private readonly bool $named = false,
+        private readonly array $operands = [],
     ) {}
 
     /**
@@ -37,8 +45,8 @@ final class GrepHits
     public function hit(string $line): array
     {
         [$path, $number, $text] = match (true) {
+            !$this->fromAnOperand($line) => [null, '', ''],
             \str_contains($line, "\0") => self::named($line),
-            $this->named => [null, '', ''],
             default => $this->guessed($line),
         };
         if (null === $path) {
@@ -89,6 +97,21 @@ final class GrepHits
         }
 
         return $first ?? [null, '', ''];
+    }
+
+    /** Whether $line begins with a path from what grep was handed, as each it printed does. */
+    private function fromAnOperand(string $line): bool
+    {
+        // `./src/a` and `src/a` name one path: a `./` before either is not compared.
+        $path = self::clean($line);
+
+        return [] === $this->operands || \array_any($this->operands, static function (string $operand) use ($line, $path): bool {
+            $operand = (string) \preg_replace('#(?:/\.?)+$#', replacement: '', subject: self::clean($operand)); // `vendor/.` is `vendor`
+
+            return '.' === $operand
+                ? \str_starts_with($line, './')
+                : \str_starts_with($path, $operand) && \in_array(\substr($path, \strlen($operand), length: 1), ['/', "\0", ':'], strict: true);
+        });
     }
 
     /** Whether any line of $output reads as a hit — before any is dropped: what grep printed, not what is listed. */

@@ -68,6 +68,5 @@ final class GrepExitTest extends TestCase
         $this->assertTrue(GrepExit::handsBack(false, -1, '', '', hits: false), 'or killed first');
         $this->assertFalse(GrepExit::handsBack(false, 1, '', '', hits: false), 'no match is an answer');
         $this->assertFalse(GrepExit::handsBack(false, 0, '', '', hits: false));
-        $this->assertTrue(GrepExit::handsBack(false, 127, "Welcome\n", '', hits: false), "a login's banner is no hit");
     }
 }

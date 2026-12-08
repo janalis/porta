@@ -1335,9 +1335,14 @@ final class ProjectSearchTest extends TestCase
         $this->assertFalse($search->searchedLocalCopyOnly(), 'the server answered: nothing whole');
         $this->assertTrue($search->serverSearchFailed(), 'and may have stopped');
         unset($kept);
-        // A login's banner on stdout, read without the NUL a grep handed --null ends each name with, would be a hit.
-        [$search, $kept] = $this->serverSearchWith("echo 'Last login: Tue Dec  8 12:22:55 2026'");
+        // A login's banner on stdout reads as `path:line:text` — `12:22:55` — but names no path grep was handed.
+        $banner = "echo 'Last login: Tue Dec  8 12:22:55 2026'";
+        [$search, $kept] = $this->serverSearchWith($banner);
         $this->assertSame([], $this->awaitSearch($search, query: '2026'), 'the banner is no hit');
+        unset($kept);
+        [$search, $kept] = $this->serverSearchWith(self::REFUSES_NULL."\n".$banner."\ncase \" \$* \" in *' -rnH '*) exit 127;; esac");
+        $this->awaitSearch($search, query: '2026');
+        $this->assertTrue($search->searchedLocalCopyOnly(), 'nor an answer, guessed without --null: the copy here is read');
         unset($kept);
         [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) echo 'Welcome to example.org'; exit 127;; esac");
         $this->assertSame([], $this->awaitSearch($search, query: 'needle'), 'the copy here holds nothing opened');
