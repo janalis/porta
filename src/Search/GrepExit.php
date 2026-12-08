@@ -55,9 +55,10 @@ final class GrepExit
      * the rest: killed (-1), its ssh dropped (255) — or, handed a -P regex,
      * exit 2, which is how GNU grep dies at a PCRE limit as well as how it
      * says it passed a file it could not read: its stderr is not read there
-     * to tell. Searching a literal or an ERE, 2 is that passed file only —
-     * grep reads on — which a server holding a folder of another user's
-     * would say after every search.
+     * to tell. Searching a literal or an ERE, 2 is taken as that passed
+     * file — grep reads on — which a server holding a folder of another
+     * user's would say after every search; GNU grep's rarer fatal error
+     * there ("memory exhausted", an ERE back-reference) goes unsaid.
      */
     public static function mayHaveStopped(int $code, bool $pcre): bool
     {

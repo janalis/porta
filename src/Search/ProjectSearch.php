@@ -378,17 +378,16 @@ final class ProjectSearch
         // POSIX ERE, where `\d` is a `d`, so `\d+` found "ddd". A grep without -P
         // is handed only a regex ERE reads the same (see EreReading); any
         // other goes to the built-in engine before this.
-        $argv = fn (string $at): array => [
-            ...($this->answers->takes('--null'.$at) ? ['--null', '--devices=skip'] : []),
-            ...$args($options->regex && $this->pcre($query, $options, $at) ? '-P' : '-E'),
-        ];
-        $command = '' === $where ? null : $this->remote?->remoteCommand([...self::SERVER_GREP, ...$argv('@server')]);
+        // Read once: an answer landing mid-search does not change what this grep was handed.
+        $pcre = $options->regex && $this->pcre($query, $options, $where);
+        $argv = [...($this->answers->takes('--null'.$where) ? ['--null', '--devices=skip'] : []), ...$args($pcre ? '-P' : '-E')];
+        $command = '' === $where ? null : $this->remote?->remoteCommand([...self::SERVER_GREP, ...$argv]);
         // Run here: a local project, or a remote one's copy, which holds only
         // what was opened — said. A server that stopped building a command
         // mid-search has no grep to run: the built-in engine reads the copy
         // (a transport, once found, is kept, so none does today).
         $this->localOnly = $this->onServer() && '' === $where;
-        $command = '' === $where ? [$grep, ...$argv('')] : $command;
+        $command = '' === $where ? [$grep, ...$argv] : $command;
 
         // A grep that cannot answer hands the search to the built-in engine.
         // Linux's posix_spawn refuses an unrunnable binary outright; macOS
@@ -421,14 +420,14 @@ final class ProjectSearch
             // 1 is grep saying "no match", which is an answer. Either way,
             // only whole lines: a grep killed, or an ssh dropped, mid-write
             // cut its last one short.
-            onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where, $query, $options): void {
+            onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where, $pcre): void {
                 $lines = \substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n"));
                 if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput())) {
                     $fallback($this->parse($lines, $pattern));
 
                     return;
                 }
-                $this->serverFailed = '' !== $where && GrepExit::mayHaveStopped($code, $options->regex && $this->pcre($query, $options, $where));
+                $this->serverFailed = '' !== $where && GrepExit::mayHaveStopped($code, $pcre);
                 $this->finish($lines, $onDone, $pattern);
             },
             onChunk: function (string $chunk) use ($process, $onDone, $pattern, &$kept, &$counted, &$partial): void {

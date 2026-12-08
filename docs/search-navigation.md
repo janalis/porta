@@ -113,8 +113,11 @@ would read differently from the find bar, such as a case-insensitive `\P{Lu}`
 where the two run different PCRE2 versions; on a remote project the built-in
 engine reads only the files opened here, and the panel says so. When the
 server's `grep` may have stopped after listing lines — a dropped connection,
-or an error on a regex, which may be one too costly for it — the lines it
-listed stay, and a warning says some results may be missing. A query with a line break in
+a killed `grep`, or an error on a regex it read as PCRE, which may be one too
+costly for it — the lines it listed stay, and a warning says some results may
+be missing. Its error messages are not read there, so a regex search on a
+server holding a folder you cannot read warns too; a literal one, whose error
+is that folder passed, does not. A query with a line break in
 it is matched against each whole file — a regex too, even one laid out over
 lines under `(?x)` — so there a regex's `^` is the file's start and its `$`
 the file's end (or just before its last `\n`); begin it with `(?m)` to make

@@ -4067,8 +4067,8 @@
         <target>（保存時のまま）</target>
       </trans-unit>
       <trans-unit id="1357">
-        <source>The search on the server ended with an error: some results may be missing</source>
-        <target>サーバーでの検索がエラーで終了しました: 一部の結果が欠けている可能性があります</target>
+        <source>The search on the server may have stopped early: some results may be missing</source>
+        <target>サーバーでの検索が途中で止まった可能性があります: 一部の結果が欠けている可能性があります</target>
       </trans-unit>
     </body>
   </file>

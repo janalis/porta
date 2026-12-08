@@ -4067,8 +4067,8 @@
         <target>(conservé tel qu’enregistré)</target>
       </trans-unit>
       <trans-unit id="1357">
-        <source>The search on the server ended with an error: some results may be missing</source>
-        <target>La recherche sur le serveur s’est terminée sur une erreur : des résultats peuvent manquer</target>
+        <source>The search on the server may have stopped early: some results may be missing</source>
+        <target>La recherche sur le serveur s’est peut-être arrêtée trop tôt : des résultats peuvent manquer</target>
       </trans-unit>
     </body>
   </file>

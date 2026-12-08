@@ -4067,8 +4067,8 @@
         <target>(bleibt wie gespeichert)</target>
       </trans-unit>
       <trans-unit id="1357">
-        <source>The search on the server ended with an error: some results may be missing</source>
-        <target>Die Suche auf dem Server endete mit einem Fehler: Es können Ergebnisse fehlen</target>
+        <source>The search on the server may have stopped early: some results may be missing</source>
+        <target>Die Suche auf dem Server wurde womöglich vorzeitig beendet: Es können Ergebnisse fehlen</target>
       </trans-unit>
     </body>
   </file>

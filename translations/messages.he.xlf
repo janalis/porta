@@ -4067,8 +4067,8 @@
         <target>(נשאר כפי שנשמר)</target>
       </trans-unit>
       <trans-unit id="1357">
-        <source>The search on the server ended with an error: some results may be missing</source>
-        <target>החיפוש בשרת הסתיים בשגיאה: ייתכן שחסרות תוצאות</target>
+        <source>The search on the server may have stopped early: some results may be missing</source>
+        <target>ייתכן שהחיפוש בשרת נעצר מוקדם: ייתכן שחסרות תוצאות</target>
       </trans-unit>
     </body>
   </file>
