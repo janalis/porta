@@ -433,14 +433,17 @@ final class ProjectSearch
             // only whole lines: a grep killed, or an ssh dropped, mid-write
             // cut its last one short.
             onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where, $pcre): void {
-                $lines = \substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n"));
-                if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput())) {
-                    $fallback($this->parse($lines, $pattern));
+                $listed = $this->parse(\substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n")), $pattern);
+                // Printed nothing grep lists: a banner a server's login prints
+                // on stdout is not an answer.
+                if (GrepExit::handsBack('' === $where, $code, [] === $listed ? '' : $out, $process->errorOutput())) {
+                    $fallback($listed);
 
                     return;
                 }
                 $this->serverFailed = '' !== $where && GrepExit::mayHaveStopped($code, $pcre);
-                $this->finish($lines, $onDone, $pattern);
+                $this->cancel();
+                $onDone($listed);
             },
             onChunk: function (string $chunk) use ($process, $onDone, $pattern, &$kept, &$counted, &$partial): void {
                 // A server's hits under the vendor dir it moved are dropped by

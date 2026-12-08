@@ -1329,6 +1329,11 @@ final class ProjectSearchTest extends TestCase
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), 'killed after its lines: they stand');
         $this->assertTrue($search->serverSearchFailed(), 'killed: said too');
         unset($kept);
+        [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) echo 'Welcome to example.org'; exit 127;; esac");
+        $this->assertSame([], $this->awaitSearch($search, query: 'needle'), 'the copy here holds nothing opened');
+        $this->assertTrue($search->searchedLocalCopyOnly(), "a login's banner, then no grep: no answer, the copy here is read");
+        $this->assertFalse($search->serverSearchFailed(), 'which is what is said');
+        unset($kept);
         [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) kill -9 \$\$;; esac");
         $this->awaitSearch($search, query: 'needle');
         $this->assertTrue($search->searchedLocalCopyOnly(), 'killed before a line: no answer, the copy here is read');
