@@ -379,19 +379,18 @@ final class ProjectSearch
         // where /ui does — a miss no filter of grep's lines can bring back.
         // stderr is read here only: an ssh that turns control master may keep
         // it open as it detaches, and no timeout bounds a search.
-        $process = new AsyncProcess($command, $this->rootDir, captureStderr: '' === $where, env: [...\getenv(), 'LC_ALL' => 'C.UTF-8']);
+        $process = new AsyncProcess($command, $this->rootDir, captureStderr: '' === $where, env: [...\getenv(), 'LC_ALL' => 'C.UTF-8', 'LANGUAGE' => '']); // its messages in English: GrepExit reads them
         $started = $process->start(
             // grep's own failure (2, or 126/127 for a binary that cannot run)
             // with nothing printed is no answer, nor, here, is a grep that
             // stopped short ({@see GrepExit::stoppedShort()}): the built-in
             // engine reads every line, and grep's lines join its — a file
-            // past its size cap among them. A server's lines are all there is
+            // past its size cap among them; what it gives up on, it says. A server's lines are all there is
             // to read — the copy here holds only what was opened — so they
             // stand. 1 is grep saying "no match", which is an answer.
             onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where): void {
                 $short = GrepExit::stoppedShort($code, $out, $process->errorOutput());
-                if ('' === $where ? $short : '' === $out && $code >= 2) {
-                    $this->gaveUp = $this->gaveUp || GrepExit::died($process->errorOutput());
+                if ('' === $where ? $short : '' === $out && ($code >= 2 || $code < 0)) {
                     $fallback($this->parse($out, $pattern));
 
                     return;

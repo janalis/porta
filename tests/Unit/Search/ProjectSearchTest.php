@@ -1238,7 +1238,7 @@ final class ProjectSearchTest extends TestCase
             \array_map(static fn (array $hit): array => [$hit['path'], $hit['line']], $this->awaitSearch($search, query: 'tok')),
             'its line joins: one the built-in engine has too is listed once',
         );
-        $this->assertTrue($search->gaveUp(), 'and the search says grep gave up');
+        $this->assertFalse($search->gaveUp(), 'the built-in engine finished every line: nothing to give up');
         $grep('killed"; kill -9 $$; echo "', code: 0);
         $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'killed: -1');
         $grep('Permission denied', code: 2);
@@ -1252,6 +1252,10 @@ final class ProjectSearchTest extends TestCase
         [$search, $kept] = $this->serverSearchWith(\str_replace('exit 2;;', replace: 'exit 255;;', subject: $dies), ['src/A.php' => "<?php\n// needle\n"]);
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), 'an ssh that dropped: the lines it brought stand');
         $this->assertFalse($search->searchedLocalCopyOnly());
+        unset($kept);
+        [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) kill -9 \$\$;; esac");
+        $this->awaitSearch($search, query: 'needle');
+        $this->assertTrue($search->searchedLocalCopyOnly(), 'killed before a line: no answer, the copy here is read');
         unset($kept);
     }
 

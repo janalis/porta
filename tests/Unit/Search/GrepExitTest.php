@@ -20,10 +20,12 @@ final class GrepExitTest extends TestCase
         yield 'matched' => [0, $line, '', false];
         yield 'failed, nothing printed' => [2, '', 'grep: bad', true];
         yield 'died at a PCRE limit' => [2, $line, "grep: ./src/B.php: exceeded PCRE's backtracking limit\n", true];
+        yield 'an internal PCRE error' => [2, $line, "grep: ./src/B.php: internal PCRE error: -27\n", true];
         yield 'out of memory' => [2, $line, "grep: memory exhausted\n", true];
+        yield 'a message not known' => [2, $line, "grep: stack overflow\n", true];
         yield 'a file it could not read, passed' => [2, $line, "grep: ./src/B.php: Permission denied\n", false];
-        yield 'a path naming PCRE' => [2, $line, "grep: ./src/PCRE.php: Permission denied\n", false];
-        yield "a path holding ': '" => [2, $line, "grep: ./src/PCRE: x.php: Permission denied\n", false];
+        yield 'passed, and warned' => [2, $line, "grep: warning: stray \\ before -\ngrep: ./src/B.php: Input/output error\ngrep: ./out: input file is also the output\n", false];
+        yield 'a path naming what passes' => [2, $line, "grep: ./Permission denied: exceeded PCRE's heap limit\n", true];
         yield 'died after an unreadable file' => [2, $line, "grep: ./src/C.php: Permission denied\ngrep: ./src/D.php: exhausted PCRE JIT stack\n", true];
         yield 'killed' => [-1, $line, '', true];
         yield 'an ssh that dropped' => [255, $line, '', true];
@@ -36,11 +38,10 @@ final class GrepExitTest extends TestCase
         $this->assertSame($short, GrepExit::stoppedShort($code, $out, $errors));
     }
 
-    public function testGrepDiedOnlyWhereItSaysSo(): void
+    public function testGrepDiedUnlessItSaysItPassedAFile(): void
     {
-        $this->assertTrue(GrepExit::died("grep: ./a: exceeded PCRE's heap limit"));
-        $this->assertTrue(GrepExit::died("grep: malloc: Cannot allocate memory\n"), "BSD's");
         $this->assertFalse(GrepExit::died(''));
-        $this->assertFalse(GrepExit::died("grep: ./PCRE/a: Permission denied\n"));
+        $this->assertFalse(GrepExit::died("\n"), 'nothing said');
+        $this->assertTrue(GrepExit::died("grep: malloc: Cannot allocate memory\n"));
     }
 }
