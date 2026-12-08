@@ -362,7 +362,10 @@ final class ProjectSearch
         // A grep that cannot answer hands the search to the built-in engine.
         // Linux's posix_spawn refuses an unrunnable binary outright; macOS
         // spawns it and reports an exit code — one fallback serves both.
-        $fallback = fn () => $this->builtIn($this->searchWithPhp($pattern, $paths, $mask), $onDone);
+        // $listed, what a grep that stopped short printed, joins what it finds.
+        $fallback =
+            /** @param list<array{path: string, line: int, text: string, ranges: list<array{start: int, length: int}>}> $listed */
+            fn (array $listed = []) => $this->builtIn($this->searchWithPhp($pattern, $paths, $mask), static fn (array $found) => $onDone(self::joined($listed, $found)));
         // Nothing but the history there: grep with no path would read stdin.
         // A server that stopped building a command: no grep to run there.
         if ([] === $grepPaths || null === $command) {
@@ -374,23 +377,25 @@ final class ProjectSearch
         // grep folds É to é as that pattern does, whatever locale Porta runs in.
         // Not every fold: BSD grep -i finds no `ſ` for `s`, no `ς` for `σ`,
         // where /ui does — a miss no filter of grep's lines can bring back.
-        $process = new AsyncProcess($command, $this->rootDir, captureStderr: true, env: [...\getenv(), 'LC_ALL' => 'C.UTF-8']);
+        // stderr is read here only: an ssh that turns control master may keep
+        // it open as it detaches, and no timeout bounds a search.
+        $process = new AsyncProcess($command, $this->rootDir, captureStderr: '' === $where, env: [...\getenv(), 'LC_ALL' => 'C.UTF-8']);
         $started = $process->start(
             // grep's own failure (2, or 126/127 for a binary that cannot run)
             // with nothing printed is no answer, nor, here, is a grep that
-            // stopped short ({@see GrepExit::stoppedShort()}): the built-in engine
-            // reads every line. A server's lines are all there is to read —
-            // the copy here holds only what was opened — so they stand, and
-            // a grep that died at a limit says the search gave up. 1 is grep
-            // saying "no match", which is an answer.
+            // stopped short ({@see GrepExit::stoppedShort()}): the built-in
+            // engine reads every line, and grep's lines join its — a file
+            // past its size cap among them. A server's lines are all there is
+            // to read — the copy here holds only what was opened — so they
+            // stand. 1 is grep saying "no match", which is an answer.
             onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where): void {
                 $short = GrepExit::stoppedShort($code, $out, $process->errorOutput());
-                if ($short && ('' === $out || '' === $where)) {
-                    $fallback();
+                if ('' === $where ? $short : '' === $out && $code >= 2) {
+                    $this->gaveUp = $this->gaveUp || GrepExit::died($process->errorOutput());
+                    $fallback($this->parse($out, $pattern));
 
                     return;
                 }
-                $this->gaveUp = GrepExit::died($process->errorOutput());
                 $this->finish($out, $onDone, $pattern);
             },
             onChunk: function (string $chunk) use ($process, $onDone, $pattern, &$kept, &$counted, &$partial): void {
@@ -584,6 +589,24 @@ final class ProjectSearch
         }
 
         return self::sorted($results);
+    }
+
+    /**
+     * $found and $listed as one list, a hit both hold once, sorted and capped.
+     *
+     * @param list<array{path: string, line: int, text: string, ranges: list<array{start: int, length: int}>}> $listed
+     * @param list<array{path: string, line: int, text: string, ranges: list<array{start: int, length: int}>}> $found
+     *
+     * @return list<array{path: string, line: int, text: string, ranges: list<array{start: int, length: int}>}>
+     */
+    private static function joined(array $listed, array $found): array
+    {
+        $all = [];
+        foreach ([...$found, ...$listed] as $hit) {
+            $all[$hit['path'].':'.$hit['line']] ??= $hit;
+        }
+
+        return \array_slice(self::sorted(\array_values($all)), offset: 0, length: self::MAX_RESULTS);
     }
 
     /**

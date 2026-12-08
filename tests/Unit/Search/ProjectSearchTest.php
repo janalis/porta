@@ -1209,34 +1209,48 @@ final class ProjectSearchTest extends TestCase
      * A grep that stopped short is not the whole answer: GNU grep dies at a
      * PCRE limit, the files after that line unread — and an ssh that dropped
      * says nothing at all. The built-in engine reads every file then (which
-     * exits say so: {@see GrepExitTest}). One that only could not read a file
-     * carries on: its lines stand. A server's grep that died keeps its lines
-     * — the copy here holds only what was opened, so the built-in engine
-     * would read less — and the search says it gave up.
+     * exits say so: {@see GrepExitTest}), and grep's lines join its: a file
+     * past its size cap stays listed. One that only could not read a file
+     * carries on: its lines stand. A server's lines stand however its grep
+     * ended — the copy here holds only what was opened.
      */
     public function testAGrepThatStoppedShortHandsTheSearchToTheBuiltInEngine(): void
     {
         $real = (string) new ExecutableFinder()->find('grep'); // before the fake is on the PATH
+        // A.php's second line is past the built-in engine's size cap, as if.
         $project = new TempProject(['src/A.php' => "tok\n", 'src/B.php' => "tok\n"]);
         $tools = new TempProject([], 'porta-shortgrep-');
         $grep = static function (string $said, int $code) use ($tools): void {
-            $tools->write('grep', "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$2\" = -q ] && exit 1\necho './src/A.php:1:tok'\necho \"grep: ./src/B.php: {$said}\" >&2\nexit {$code}\n");
+            $tools->write(
+                'grep',
+                "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$2\" = -q ] && exit 1\necho './src/A.php:1:tok'\necho './src/A.php:2:tok'\necho \"grep: ./src/B.php: {$said}\" >&2\nexit {$code}\n",
+            );
             \chmod($tools->path('grep'), permissions: 0o755);
         };
         \putenv('PATH='.$tools->dir.':/bin');
-        $paths = fn (): array => \array_column($this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'), 'path');
+        $paths = fn (): array => \array_values(\array_unique(\array_column($this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'), 'path')));
 
         $grep("exceeded PCRE's backtracking limit", code: 2);
         $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'died at a limit: every file read');
+        $search = new ProjectSearch($project->dir);
+        $this->assertSame(
+            [['src/A.php', 0], ['src/A.php', 1], ['src/B.php', 0]],
+            \array_map(static fn (array $hit): array => [$hit['path'], $hit['line']], $this->awaitSearch($search, query: 'tok')),
+            'its line joins: one the built-in engine has too is listed once',
+        );
+        $this->assertTrue($search->gaveUp(), 'and the search says grep gave up');
         $grep('killed"; kill -9 $$; echo "', code: 0);
         $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'killed: -1');
         $grep('Permission denied', code: 2);
         $this->assertSame(['src/A.php'], $paths(), 'a file it could not read, passed: its lines stand');
 
         $dies = "case \" \$* \" in *' -rnH '*) '{$real}' \"\$@\"; echo \"grep: ./src/B.php: exceeded PCRE's backtracking limit\" >&2; exit 2;; esac";
+        \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH); // the server's wrapper wraps the real grep
         [$search, $kept] = $this->serverSearchWith($dies, ['src/A.php' => "<?php\n// needle\n"]);
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), "the server's lines");
-        $this->assertTrue($search->gaveUp());
+        unset($kept);
+        [$search, $kept] = $this->serverSearchWith(\str_replace('exit 2;;', replace: 'exit 255;;', subject: $dies), ['src/A.php' => "<?php\n// needle\n"]);
+        $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), 'an ssh that dropped: the lines it brought stand');
         $this->assertFalse($search->searchedLocalCopyOnly());
         unset($kept);
     }

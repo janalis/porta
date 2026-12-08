@@ -39,7 +39,7 @@ final class GrepExitTest extends TestCase
     public function testGrepDiedOnlyWhereItSaysSo(): void
     {
         $this->assertTrue(GrepExit::died("grep: ./a: exceeded PCRE's heap limit"));
-        $this->assertTrue(GrepExit::died("grep: ./a: dépassement de la limite de PCRE\n"), 'in its own language, PCRE still named');
+        $this->assertTrue(GrepExit::died("grep: malloc: Cannot allocate memory\n"), "BSD's");
         $this->assertFalse(GrepExit::died(''));
         $this->assertFalse(GrepExit::died("grep: ./PCRE/a: Permission denied\n"));
     }

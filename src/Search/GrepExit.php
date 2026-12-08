@@ -22,15 +22,15 @@ final class GrepExit
      * Whether grep's $errors say it died mid-walk: at a PCRE limit — GNU grep
      * 3.11 printed the files before the line, said `exceeded PCRE's
      * backtracking limit` and read no file after it, exit 2 (measured) — or
-     * out of memory. Each message is read past its path (`grep: path: …`): a
-     * path may name PCRE too. A server's grep may say it in its own language,
-     * PCRE still named.
+     * out of memory (GNU's `memory exhausted`, BSD's `malloc: Cannot
+     * allocate memory`). Each message is read past its path (`grep: path: …`): a
+     * path may name PCRE too. Read on a local grep only, run in C.UTF-8.
      */
     public static function died(string $errors): bool
     {
         foreach (\explode("\n", $errors) as $said) {
             $message = \substr($said, (int) \strrpos($said, needle: ': '));
-            if (\str_contains($message, needle: 'PCRE') || \str_contains($message, needle: 'memory exhausted')) {
+            if (\str_contains($message, needle: 'PCRE') || \str_contains($message, needle: 'memory exhausted') || \str_contains($message, needle: 'Cannot allocate memory')) {
                 return true;
             }
         }
