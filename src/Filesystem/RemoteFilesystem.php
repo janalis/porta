@@ -655,7 +655,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         // Refused: asked again the next time the tree shows it,
                         // or half a minute from now.
                         $now = $this->where($relative, $asked);
-                        $this->retry += \array_fill_keys($now, $this->polls + self::RETRY_POLLS);
+                        $this->retry = \array_replace($this->retry, \array_fill_keys($now, $this->polls + self::RETRY_POLLS));
                         \array_map(fn (string $at) => $this->cannotRead($at, $answer), $now);
                     },
                 );
@@ -1021,7 +1021,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        // A save there from now on is queued behind this, not joined to one queued before.
+        // What was queued there is not what is there now, and a save from now on is queued behind this.
+        $this->drop($target);
         $this->seal($target);
         // What was refused or forced there is not what is there now: its upload's own answer is.
         unset($this->unsent[$target], $this->force[$target]);

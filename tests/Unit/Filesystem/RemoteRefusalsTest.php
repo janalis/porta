@@ -350,7 +350,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->cache->path('moved.txt')), 'the save moved with it');
     }
 
-    public function testASaveAfterACopyGoesAfterItEvenWithAnUploadThereQueued(): void
+    public function testACopyDropsTheUploadQueuedThereAndGoesBeforeTheNextSave(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
@@ -365,6 +365,7 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->assertSame('mine', \file_get_contents($this->server->path('README.md')), 'the last save is the last word');
         $this->assertSame('mine', \file_get_contents($this->cache->path('README.md')));
+        $this->assertCount(2, \array_keys($this->transport->calls, 'put README.md', strict: true), 'the copy, then the save: what was queued before the copy is dropped');
     }
 
     public function testACopyMovedOverAPathSavedBeforeLandsThere(): void
@@ -495,6 +496,22 @@ final class RemoteRefusalsTest extends TestCase
         \array_map($files->poll(...), \range(1, 3));
         $this->assertNotContains('list docs', $this->transport->calls);
         $this->assertContains('list guide', $this->transport->calls);
+    }
+
+    public function testAFolderRefusedAgainWaitsHalfAMinuteFromThen(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->fail['docs'] = 'permission denied';
+        $files->listed($this->cache->path('docs'));
+        \array_map($files->poll(...), \range(1, 8));
+        $this->transport->fail['docs'] = 'permission denied';
+        $files->listed($this->cache->path('docs')); // shown again, refused again
+        $this->transport->calls = [];
+
+        \array_map($files->poll(...), \range(1, 4));
+
+        $this->assertNotContains('list docs', $this->transport->calls);
     }
 
     public function testARemovedFolderIsNoLongerListed(): void
