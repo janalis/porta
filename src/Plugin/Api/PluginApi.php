@@ -30,6 +30,8 @@ use Porta\Plugin\Runtime\PluginSettings;
 use Porta\Plugin\Tool\ToolLocator;
 use Porta\Plugin\Tool\ToolManager;
 use Porta\Plugin\Tool\ToolRequirement;
+use Porta\Search\GrepAnswers;
+use Porta\Search\ProjectSearch;
 use Porta\Settings\SettingsRowKind;
 use Porta\Support\ProjectPaths;
 use Porta\Ui\Markup\Markup;
@@ -1472,6 +1474,22 @@ final class PluginApi
     public function runs(): Runs
     {
         return ($this->runtime)()->runs;
+    }
+
+    /**
+     * A search engine for the project, wired as Find in Files' is: on a
+     * remote project its grep runs on the server, where every file is — one
+     * built by hand reads only the files opened here. Ask the engine after a
+     * search whether its matches may not be all there are (`gaveUp()`,
+     * `largeFilesPassed()`, `searchedLocalCopyOnly()`,
+     * `serverSearchFailed()`). A new engine each call: a search cancels the
+     * one still running on the same engine. Pass one {@see GrepAnswers} to
+     * every engine so grep is asked what it takes once. An action method: not
+     * during activate().
+     */
+    public function projectSearch(?GrepAnswers $answers = null): ProjectSearch
+    {
+        return new ProjectSearch($this->rootDir, ($this->runtime)()->remote, $answers);
     }
 
     /**

@@ -294,7 +294,12 @@ integrations = ["symfony", "phpunit"]
 #                                emphasis roles cannot be — they mark the
 #                                changed span INSIDE a banded row, a step
 #                                stronger, and the two must differ to read)
-#   excessive-parameter-list 26  Plugin/Runtime/PluginRuntime, 2026-10-03: the
+#   excessive-parameter-list 27  Plugin/Runtime/PluginRuntime, 2026-12-08: a
+#                                remote project's filesystem, so a plugin's
+#                                search engine (projectSearch(), the MCP tool's
+#                                and the TODO scan's) runs grep on the server —
+#                                built by hand, it read the opened files only.
+#                                26 before, 2026-10-03: the
 #                                ProjectSwitcher openProject() reaches, the
 #                                same decision as too-many-methods above.
 #                                25 before, 2026-10-01: the
@@ -428,7 +433,7 @@ cyclomatic-complexity = { threshold = 141 }
 too-many-methods = { threshold = 90 }
 too-many-properties = { threshold = 31 }
 too-many-enum-cases = { threshold = 78 }
-excessive-parameter-list = { threshold = 26 }
+excessive-parameter-list = { threshold = 27 }
 kan-defect = { threshold = 8 }
 halstead = { effort-threshold = 18673, difficulty-threshold = 26, volume-threshold = 3163 }
 

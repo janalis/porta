@@ -874,6 +874,32 @@ $api->updateList('offenders', [
 - Your tab coexists with every other tool's. Re-invoking your tool reuses its
   tab rather than adding another.
 
+### Searching the project
+
+`projectSearch()` hands you the engine Find in Files runs, wired as it is:
+
+```php
+$engine = $api->projectSearch();
+$engine->search('TODO', function (array $rows) use ($api, $engine): void {
+    $api->updateList('offenders', $rows);              // path, 0-based line, text, ranges
+    if ($engine->searchedLocalCopyOnly() || $engine->serverSearchFailed()) {
+        $api->notify('Some matches may be missing', ToastSeverity::Warn);
+    }
+}, new SearchOptions(caseSensitive: true));
+```
+
+- **Build it through the API, not with `new ProjectSearch(...)`.** On a project
+  opened on a server, the copy here holds only the files that were opened: the
+  API's engine runs grep on the server, where every file is.
+- **Ask it afterwards whether the list is whole**: `gaveUp()` (a regex too
+  costly on some lines), `largeFilesPassed()` (files over 1 MiB skipped),
+  `searchedLocalCopyOnly()` (the server could not be searched),
+  `serverSearchFailed()` (its search may have stopped early).
+- A search cancels the one still running **on the same engine** — keep one for
+  a scan that replaces itself, take a new one for searches that must not. Pass
+  one `GrepAnswers` to every engine so grep is asked what it takes only once.
+- Not during `activate()`: build it on the first search.
+
 ### Ambient state in the status bar
 
 ```php
@@ -1209,6 +1235,7 @@ Actions (from handlers/hooks):
 | `openBuffers(): OpenBuffers` | The open buffers — which are open and edited, their text, saving one; see [Working with open buffers](#working-with-open-buffers) |
 | `participants(): PluginParticipants` | Your plugin's people in core's participant roster: `set(array $people)` (id ⇒ name, replacing the last list whole; `[]` takes them out), `outOfTouch()` (the link is lost: they stay as last seen for a minute, then go unless `set()` comes first), `yourName()` (the user's name as the others see it — the `displayName` setting, else the login name). Removing your plugin takes its people out |
 | `runs(): Runs` | The Run menu's tasks and the terminal runs a plugin starts; see [Running a task](#running-a-task) |
+| `projectSearch(?GrepAnswers $answers = null): ProjectSearch` | A Find in Files engine for the project — on a remote project, its grep runs on the server; see [Searching the project](#searching-the-project) |
 | `codeIntelligence(): CodeIntelligence` | What the IDE knows about the code — see [Asking about the code](#asking-about-the-code) |
 | `tools(): list<array>` | Every tool every running plugin registered, in load order: `plugin`, `id`, `description`, `inputSchema`, `handler`, `effect`. For a plugin that serves them; re-read on `ToolsChanged` |
 | `insertAtCaret(string $text)` | Insert at the caret |

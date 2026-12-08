@@ -7,12 +7,14 @@ namespace Porta\Todo\Tests;
 use PHPUnit\Framework\TestCase;
 use Porta\Config\ConfigFiles;
 use Porta\Config\ConfigScope;
+use Porta\Filesystem\RemoteFilesystem;
 use Porta\Plugin\Api\PluginApi;
 use Porta\Plugin\Runtime\PluginManager;
 use Porta\Plugin\Runtime\PluginSettings;
 use Porta\Search\ProjectSearch;
 use Porta\Settings\SettingsScope;
 use Porta\Support\ProjectPaths;
+use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\PreservesPath;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\TempProject;
@@ -50,7 +52,7 @@ final class TodoScanTest extends TestCase
         \putenv('PATH=/nonexistent');
     }
 
-    private function api(TempProject $project, string $tags = ''): PluginApi
+    private function api(TempProject $project, string $tags = '', ?RemoteFilesystem $remote = null): PluginApi
     {
         // Pinned to Project: SettingsScope defaults to Global for a project
         // with no `settings` block, and Global is the suite's SHARED fixture
@@ -62,9 +64,22 @@ final class TodoScanTest extends TestCase
         $tui = TestTui::create(120, rows: 24);
         $this->results = new ResultsPanelWidget();
         $this->dock = TestBottomDock::create($tui, new TerminalPanelWidget(), $this->results, new DebugPanelWidget());
-        $manager->wireRuntime(TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget(), $tui, dock: new DockToolController($manager, $this->dock, new ProjectPaths($project->dir))));
+        $manager->wireRuntime(TestPluginRuntime::create(
+            new CodeEditorWidget(),
+            new StatusBarWidget(),
+            $tui,
+            dock: new DockToolController($manager, $this->dock, new ProjectPaths($project->dir)),
+            remote: $remote,
+        ));
 
         $api = $manager->api('todo', $project->dir, $settings);
+        if (null !== $remote) {
+            $plugin = require \dirname(__DIR__).'/porta.php';
+            $plugin->activate($api);
+            $manager->commit($api, $plugin);
+
+            return $api;
+        }
         $api->registerSetting('tags', label: 'Tags', kind: 'text', default: '' === $tags ? TodoTags::DEFAULT : $tags);
         $api->registerListTool(TodoScan::TOOL, title: 'TODO');
         $manager->commit($api);
@@ -119,6 +134,21 @@ final class TodoScanTest extends TestCase
         $api->changeSetting('tags', value: '  ,  ');
         $this->scan($api, $project);
         $this->assertStringContainsString('TODO later', $this->panel(), 'blank tags fall back to TODO|FIXME');
+    }
+
+    public function testARemoteProjectIsScannedOnItsServer(): void
+    {
+        \putenv('PATH=/usr/bin:/bin'); // the server's grep, run here
+        $server = new TempProject(['src/A.php' => "<?php\n// TODO on the server\n"]);
+        $cache = new TempProject(); // nothing opened here
+        $transport = new FakeRemoteTransport($server->dir);
+        $api = $this->api($cache, remote: $transport->filesystem($cache->dir));
+        $scan = \array_first(\array_filter($api->bufferedCommands(), static fn (array $command): bool => 'ide_todo' === $command['id']))['handler'];
+
+        $scan();
+        $this->await(fn (): bool => !\str_contains($this->results->statusText(), 'searching'), what: 'the scan to finish');
+
+        $this->assertStringContainsString('TODO on the server', $this->panel(), 'every file is on the server, not here');
     }
 
     public function testARescanReusesTheSameTabRatherThanAppending(): void

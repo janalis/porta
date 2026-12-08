@@ -6,6 +6,7 @@ namespace Porta\Tests\Support;
 
 use Porta\Editor\BufferManager;
 use Porta\Editor\BufferSaver;
+use Porta\Filesystem\RemoteFilesystem;
 use Porta\I18n\Translator;
 use Porta\Plugin\Runtime\PluginRuntime;
 use Porta\Support\Clipboard;
@@ -34,6 +35,7 @@ final class TestPluginRuntime
     /**
      * @param ?DockToolController     $dock        a real dock for the plugin's tools to land in, when the test reads them
      * @param ?RecordingChangeMarkSink $changeMarks the gutter marks' sink, when the test reads them
+     * @param ?RemoteFilesystem        $remote      a remote project's, for an engine {@see \Porta\Plugin\Api\PluginApi::projectSearch()} builds
      */
     public static function create(
         CodeEditorWidget $editor,
@@ -41,6 +43,7 @@ final class TestPluginRuntime
         ?Tui $tui = null,
         ?DockToolController $dock = null,
         ?RecordingChangeMarkSink $changeMarks = null,
+        ?RemoteFilesystem $remote = null,
     ): PluginRuntime {
         $tui ??= TestTui::create(120, rows: 24);
         $buffers = new BufferManager();
@@ -72,6 +75,7 @@ final class TestPluginRuntime
             TestWorkspaceEditor::create(),
             TestParticipants::create(),
             TestProjectSwitcher::create(),
+            $remote,
         );
     }
 }

@@ -15,6 +15,7 @@ use Porta\Editor\EditorViewOptions;
 use Porta\Editor\FileOpener;
 use Porta\Editor\LineAnnotationSink;
 use Porta\Editor\ModalHost;
+use Porta\Filesystem\RemoteFilesystem;
 use Porta\I18n\Translator;
 use Porta\Lsp\LspQuery;
 use Porta\Lsp\WorkspaceEditor;
@@ -69,5 +70,7 @@ final readonly class PluginRuntime
         public WorkspaceEditor $workspaceEditor,
         public Participants $participants,
         public ProjectSwitcher $projects,
+        /** Where a remote project's commands run: its grep, for {@see PluginApi::projectSearch()}. */
+        public ?RemoteFilesystem $remote = null,
     ) {}
 }
