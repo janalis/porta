@@ -11,8 +11,10 @@ use Symfony\Component\Filesystem\Exception\IOException;
  * placeholder, in folders that are known as the server's — so what opens it,
  * or replaces in it, fetches it first. A search's hits may be stale: one
  * under a change of ours (the file, or a folder above it, removed or moved
- * here) is not brought back, nor one where a FILE stands here in a folder's
- * place, and one that cannot be made is passed over, never the search's end.
+ * here — still on its way, or made since the search began) is not brought
+ * back, nor one where anything but a folder stands here in a folder's place
+ * (a file, a link), and one that cannot be made is passed over, never the
+ * search's end.
  */
 final readonly class HitLanding
 {
@@ -29,37 +31,52 @@ final readonly class HitLanding
     ) {}
 
     /**
-     * Land each of $relatives not here; whether any was.
+     * Land each of $relatives not here; whether the index changed — a
+     * folder made for one that then could not be is in it too.
      *
-     * @param list<string> $relatives project-relative paths
+     * @param list<string>          $relatives project-relative paths
+     * @param array<array-key, int> $changedAt path => the number of the last change of ours there
+     * @param int                   $asked     that number as the search began
      */
-    public function land(array $relatives): bool
+    public function land(array $relatives, array $changedAt, int $asked): bool
     {
+        // At the path itself, not beside it: a folder made at the root makes no hit at the root stale.
+        $changedSince = static fn (string $relative): bool => ($changedAt[$relative] ?? 0) > $asked;
         $landed = false;
         foreach (\array_unique($relatives) as $relative) {
-            $landed = $this->landOne($relative) || $landed;
+            $landed = $this->landOne($relative, $changedSince) || $landed;
         }
 
         return $landed;
     }
 
-    private function landOne(string $relative): bool
+    /** @param \Closure(string): bool $changedSince */
+    private function landOne(string $relative, \Closure $changedSince): bool
     {
         $folders = self::folders($relative);
+        $paths = [...$folders, $relative];
         $stale =
-            \file_exists($this->root.'/'.$relative)
-            || \array_any([...$folders, $relative], $this->ours)
-            || \array_any($folders, fn (string $folder): bool => \file_exists($this->root.'/'.$folder) && !\is_dir($this->root.'/'.$folder));
-        $landed = !$stale;
+            $this->present($relative)
+            || \array_any($paths, $this->ours)
+            || \array_any($paths, $changedSince)
+            || \array_any($folders, fn (string $folder): bool => $this->present($folder) && !\is_dir($this->root.'/'.$folder));
+        $changed = !$stale;
         try {
-            if ($landed) {
+            if ($changed) {
                 $this->make($relative, $folders);
             }
         } catch (IOException) {
-            $landed = false;
+            // Passed over: what changed is the folders made before it, landed and saved.
+            $changed = [] !== $folders;
         }
 
-        return $landed;
+        return $changed;
+    }
+
+    /** Whether something stands at $relative here — a link to nothing too, which touch() would follow out. */
+    private function present(string $relative): bool
+    {
+        return \file_exists($this->root.'/'.$relative) || \is_link($this->root.'/'.$relative);
     }
 
     /** @param list<string> $folders the folders $relative is in, outermost first */

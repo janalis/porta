@@ -195,13 +195,20 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * project's hits are its own files: nothing lands.
      *
      * @param list<string> $relatives project-relative paths
+     * @param int          $asked     {@see changes()} as the search began: a change of ours since makes a hit there stale
      */
-    public function found(array $relatives): void
+    public function found(array $relatives, int $asked): void
     {
         $syncable = \array_values(\array_filter($this->location->isRemote() ? $relatives : [], self::syncable(...)));
-        if ($this->landing->land($syncable)) {
+        if ($this->landing->land($syncable, $this->changedAt, $asked)) {
             $this->index->save();
         }
+    }
+
+    /** The number of the last change of ours: a search that begins here hands it to {@see found()}. */
+    public function changes(): int
+    {
+        return $this->changes;
     }
 
     /**

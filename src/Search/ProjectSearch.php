@@ -139,6 +139,9 @@ final class ProjectSearch
      */
     private bool $serverFailed = false;
 
+    /** The remote project's {@see RemoteFilesystem::changes()} as this search began. */
+    private int $asked = 0;
+
     /** The text files the last search's built-in engine passed over for their size. */
     private readonly SizeCap $tooLarge;
 
@@ -184,6 +187,7 @@ final class ProjectSearch
         $this->match = new LineMatch();
         $this->localOnly = false;
         $this->serverFailed = false;
+        $this->asked = (int) $this->remote?->changes();
         $this->tooLarge->clear();
         $this->answers->newSearch();
         $paths = \is_array($scope) ? \array_values($scope) : [$scope];
@@ -542,7 +546,7 @@ final class ProjectSearch
     private function done(array $listed, callable $onDone): void
     {
         $this->cancel();
-        $this->remote?->found(\array_column($listed, 'path'));
+        $this->remote?->found(\array_column($listed, 'path'), $this->asked);
         $onDone($listed);
     }
 

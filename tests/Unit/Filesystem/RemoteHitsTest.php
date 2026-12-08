@@ -52,7 +52,7 @@ final class RemoteHitsTest extends TestCase
         $this->files->dumpFile($this->cache->path('lib/Gone.php'), content: 'x');
         $this->files->remove($this->cache->path('lib/Gone.php'));
 
-        $this->files->found(['src/App.php', 'src/App.php', 'mine.php', 'lib/Gone.php', '.porta/history/x.snap']);
+        $this->files->found(['src/App.php', 'src/App.php', 'mine.php', 'lib/Gone.php', '.porta/history/x.snap'], $this->files->changes());
 
         $this->assertSame('', \file_get_contents($this->cache->path('src/App.php')), 'a placeholder, its content on the server');
         $this->assertSame('here', \file_get_contents($this->cache->path('mine.php')), 'what is here stays');
@@ -95,7 +95,7 @@ final class RemoteHitsTest extends TestCase
     {
         $project = new TempProject(['a.php' => "<?php\n"]);
         $local = $this->unserved($project->dir, null);
-        $local->found(['a.php', 'deleted/meanwhile.php']);
+        $local->found(['a.php', 'deleted/meanwhile.php'], asked: 0);
 
         $this->assertSame("<?php\n", \file_get_contents($project->path('a.php')));
         $this->assertDirectoryDoesNotExist($project->path('deleted'), "a local hit gone since is the user's doing: not made again");
@@ -105,13 +105,13 @@ final class RemoteHitsTest extends TestCase
     public function testAStaleHitIsNotBroughtBack(): void
     {
         $this->cache->write('blocked', content: 'a file where the server has a folder');
-        $this->files->found(['blocked']);
+        $this->files->found(['blocked'], $this->files->changes());
         $this->assertFileDoesNotExist($this->cache->path('.porta/remote-index.json'), 'nothing landed: nothing written');
         $this->transport->hold = true;
         $this->files->mkdir($this->cache->path('old'));
         $this->files->remove($this->cache->path('old'));
 
-        $this->files->found(['old/x.php', 'deep/er/x.php', 'blocked/x.php']);
+        $this->files->found(['old/x.php', 'deep/er/x.php', 'blocked/x.php'], $this->files->changes());
 
         $this->assertDirectoryDoesNotExist($this->cache->path('old'), 'a folder removed here, its removal on its way');
         $this->assertSame('a file where the server has a folder', \file_get_contents($this->cache->path('blocked')), 'passed over, the rest still landed');
@@ -122,8 +122,18 @@ final class RemoteHitsTest extends TestCase
 
         // Nothing new: a large index is not written out again for it.
         \unlink($index);
-        $this->files->found(['deep/er/x.php']);
+        $this->files->found(['deep/er/x.php'], $this->files->changes());
         $this->assertFileDoesNotExist($index);
+
+        // Moved, or removed and answered, while the server's grep ran: the
+        // hit names what was there as the search began.
+        $asked = $this->files->changes();
+        $this->files->mkdir($this->cache->path('a'));
+        $this->files->rename($this->cache->path('a'), $this->cache->path('b'));
+        $this->files->mkdir($this->cache->path('gone'));
+        $this->files->remove($this->cache->path('gone'));
+        $this->files->found(['a/x.php', 'gone/x.php', 'deep/er/y.php'], $asked);
+        $this->assertSame([false, false, true], [\is_dir($this->cache->path('a')), \is_dir($this->cache->path('gone')), \is_file($this->cache->path('deep/er/y.php'))]);
 
         // The folders it made are the server's as a listing knows them: listed, and gone there, they go here.
         $this->files->listed($this->cache->dir);
@@ -132,23 +142,29 @@ final class RemoteHitsTest extends TestCase
 
     public function testAHitThatCannotBeMadeIsPassedOver(): void
     {
-        \mkdir($this->cache->path('ro'));
-        \chmod($this->cache->path('ro'), permissions: 0o555);
-        try {
-            $this->files->found(['ro/sub/x.php', 'ok.php']);
-        } finally {
-            \chmod($this->cache->path('ro'), permissions: 0o755);
-        }
+        $long = \str_repeat('n', times: 300); // past any file system's name, root's too
+        \symlink($this->cache->path('nowhere'), $this->cache->path('link'));
+        \symlink($this->cache->path('outside.php'), $this->cache->path('cfg.php'));
+
+        $index = $this->cache->path('.porta/remote-index.json');
+
+        $this->files->found(['deep/'.$long.'/x.php'], $this->files->changes());
+        $this->assertDirectoryExists($this->cache->path('deep'), 'made before the name that could not be');
+        $this->assertStringContainsString('"deep"', (string) \file_get_contents($index), 'and known');
+        \unlink($index);
+        $this->files->found([$long.'.php'], $this->files->changes());
+        $this->assertFileDoesNotExist($index, 'nothing made: the index is not written out again');
+        $this->files->found(['link/x.php', 'cfg.php', 'ok.php'], $this->files->changes());
 
         $this->assertSame('', \file_get_contents($this->cache->path('ok.php')), "the search's end is not where it stops");
-        // Root writes through 0555 (a CI container): there it is made, as it may be.
-        $this->assertSame(0 !== \posix_geteuid(), !\is_dir($this->cache->path('ro/sub')));
+        $this->assertFileDoesNotExist($this->cache->path('nowhere'), 'a link stands where a folder would: passed over');
+        $this->assertFileDoesNotExist($this->cache->path('outside.php'), 'a link to nothing is not followed out');
     }
 
     public function testAWatcherIsToldWhenNoServerCanAnswer(): void
     {
         $files = $this->unserved($this->cache->dir, new RemoteSpec('ftp', 'example.org', '/'));
-        $files->found(['src/App.php']);
+        $files->found(['src/App.php'], $files->changes());
         $answers = [];
 
         $files->watch($this->cache->path('src/App.php'), static function (bool $here) use (&$answers): void {
@@ -160,7 +176,7 @@ final class RemoteHitsTest extends TestCase
 
     public function testAWatcherIsToldBesideWhoeverElseWaits(): void
     {
-        $this->files->found(['src/App.php']);
+        $this->files->found(['src/App.php'], $this->files->changes());
         $this->transport->hold = true;
         $told = [];
         $this->files->available($this->cache->path('src/App.php'), static function () use (&$told): void {
@@ -186,7 +202,7 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame([true, true], $answers, 'what is here is said at once');
 
         // Changed here while its fetch is on its way: ours is the latest, and here.
-        $this->files->found(['lib/Gone.php']);
+        $this->files->found(['lib/Gone.php'], $this->files->changes());
         $this->transport->hold = true;
         $answers = [];
         $this->files->watch($this->cache->path('lib/Gone.php'), static function (bool $here) use (&$answers): void {
@@ -200,7 +216,7 @@ final class RemoteHitsTest extends TestCase
 
     public function testAWatcherIsToldWhenItWillNotCome(): void
     {
-        $this->files->found(['src/App.php', 'lib/Gone.php']);
+        $this->files->found(['src/App.php', 'lib/Gone.php'], $this->files->changes());
         $this->transport->fail['src/App.php'] = 'permission denied';
         $answers = [];
         $watch = static function (bool $here) use (&$answers): void {

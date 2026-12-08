@@ -52,8 +52,9 @@ final class PluginProjectSearchTest extends TestCase
         $cache = new TempProject(); // nothing opened here
         $transport = new FakeRemoteTransport($server->dir);
         $manager = new PluginManager(new EventDispatcher(), new PluginSettings($cache->dir, []));
-        $manager->wireRuntime(TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget(), remote: $transport->filesystem($cache->dir)));
+        $manager->wireRuntime(TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget(), remote: $remote = $transport->filesystem($cache->dir)));
         $api = $manager->api('demo', $cache->dir, new PluginSettings($cache->dir, []));
+        $remote->mkdir($cache->path('src')); // a change of ours there BEFORE the search: its hits are not stale
         $this->found($api->projectSearch(), 'needle');
         $transport->fail['src/B.php'] = 'permission denied';
         $this->assertSame('', \file_get_contents($cache->path('src/A.php')), 'a match lands as a placeholder');
