@@ -404,7 +404,7 @@ final class ProjectSearch
         // what was opened — said. A server that stopped building a command
         // mid-search has no grep to run: the built-in engine reads the copy
         // (a transport, once found, is kept, so none does today).
-        $this->localOnly = $this->onServer() && '' === $where;
+        $this->localOnly = $this->onRemote() && '' === $where;
         $command = '' === $where ? [$grep, ...$argv] : $command;
 
         // A grep that cannot answer hands the search to the built-in engine.
@@ -496,11 +496,6 @@ final class ProjectSearch
      * project it has no transport — a null check answered "remote" for every
      * project there is.
      */
-    private function onServer(): bool
-    {
-        return $this->remote?->isRemote() ?? false;
-    }
-
     /**
      * The built-in engine, over the files here: for a remote project only the
      * ones opened, which {@see searchedLocalCopyOnly()} says.
@@ -510,7 +505,7 @@ final class ProjectSearch
      */
     private function builtIn(\Generator $scan, callable $onDone): void
     {
-        $this->localOnly = $this->onServer();
+        $this->localOnly = $this->onRemote();
         $this->sliced($scan, static fn (array $results) => $onDone(self::sorted($results)));
     }
 
@@ -1133,7 +1128,7 @@ final class ProjectSearch
      */
     private function operands(array $paths): array
     {
-        $skipped = $this->onServer() ? [] : $this->skippedPaths();
+        $skipped = $this->onRemote() ? [] : $this->skippedPaths();
         $operands = [];
         foreach ($paths as $path) {
             $named = \rtrim($path, characters: '/');
@@ -1145,7 +1140,7 @@ final class ProjectSearch
             $kept = [] === $skipped ? [$path] : $this->without([$path], $skipped);
             // Handed over whole: a folder opened up for a skipped path below goes as its entries.
             // On a server the cache may not hold the folder: the server's grep is handed it as one.
-            if ([$path] === $kept && \in_array(\basename($named), self::EXCLUDES, strict: true) && ($this->onServer() || \is_dir($this->rootDir.'/'.$named))) {
+            if ([$path] === $kept && \in_array(\basename($named), self::EXCLUDES, strict: true) && ($this->onRemote() || \is_dir($this->rootDir.'/'.$named))) {
                 $operands[] = $named.'/.';
 
                 continue;

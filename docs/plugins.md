@@ -895,6 +895,9 @@ $engine->search('TODO', function (array $rows) use ($api, $engine): void {
   costly on some lines), `largeFilesPassed()` (files over 1 MiB skipped),
   `searchedLocalCopyOnly()` (the server could not be searched),
   `serverSearchFailed()` (its search may have stopped early).
+- **On a remote project** (`onRemote()`), a file the server's grep found may
+  be an empty placeholder here until something opens it: `openBuffers()->here()`
+  fetches it, and says whether it came.
 - A search cancels the one still running **on the same engine** — keep one for
   a scan that replaces itself, take a new one for searches that must not. Pass
   one `GrepAnswers` to every engine so grep is asked what it takes only once.
