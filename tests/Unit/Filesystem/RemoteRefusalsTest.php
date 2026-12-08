@@ -350,6 +350,48 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->cache->path('moved.txt')), 'the save moved with it');
     }
 
+    public function testASaveAfterACopyGoesAfterItEvenWithAnUploadThereQueued(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('empty.txt'), content: 'first'); // what goes first, held
+        $files->dumpFile($this->cache->path('README.md'), content: 'one'); // queued, not started
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('README.md'));
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine');
+
+        $this->transport->release();
+
+        $this->assertSame('mine', \file_get_contents($this->server->path('README.md')), 'the last save is the last word');
+        $this->assertSame('mine', \file_get_contents($this->cache->path('README.md')));
+    }
+
+    public function testACopyMovedOverAPathSavedBeforeLandsThere(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'first'); // what goes first, held
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('copy.txt'));
+        $files->dumpFile($this->cache->path('t.txt'), content: 't');
+        $files->rename($this->cache->path('copy.txt'), $this->cache->path('t.txt'), overwrite: true);
+
+        $this->transport->release();
+
+        $this->assertSame('other', \file_get_contents($this->cache->path('t.txt')), 'the save there went with what it was moved over');
+
+        // Saved, then removed, then a copy moved there.
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'first again');
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('copy2.txt'));
+        $files->dumpFile($this->cache->path('u.txt'), content: 'u');
+        $files->remove($this->cache->path('u.txt'));
+        $files->rename($this->cache->path('copy2.txt'), $this->cache->path('u.txt'));
+        $this->transport->release();
+        $this->assertSame('other', \file_get_contents($this->cache->path('u.txt')), 'the save there went with it');
+    }
+
     public function testACopyOverAFileWhoseSaveWasRefusedLandsHere(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
@@ -404,6 +446,55 @@ final class RemoteRefusalsTest extends TestCase
         $files->poll();
 
         $this->assertNotContains('list docs', $this->transport->calls);
+    }
+
+    public function testAFolderRefusedThenRemovedOrRenamedIsListedWhereItIsNow(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $this->transport->fail['docs'] = 'permission denied';
+        $files->listed($this->cache->path('docs'));
+        \array_shift($this->transport->held)(); // refused: the root is asked whether it is the link
+        $files->remove($this->cache->path('docs'));
+        $this->transport->release();
+        $this->assertStringNotContainsString('docs', $this->flashText($status), 'not said of a folder that is gone');
+
+        $this->transport->fail['dst'] = 'permission denied';
+        $files->listed($this->cache->path('dst')); // refused: asked again half a minute from now
+        $files->rename($this->cache->path('dst'), $this->cache->path('lib'));
+        $this->transport->calls = [];
+        \array_map($files->poll(...), \range(1, 12));
+
+        $this->assertNotContains('list docs', $this->transport->calls);
+        $this->assertNotContains('list dst', $this->transport->calls);
+        $this->assertContains('list lib', $this->transport->calls);
+    }
+
+    public function testAFolderWantedAgainOrLostWithTheLinkIsListedWhereItIsNow(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->listed($this->cache->path('dst'));
+        $files->mkdir($this->cache->path('dst/new'));
+        \array_shift($this->transport->held)(); // out of date: wanted again
+        $files->rename($this->cache->path('dst'), $this->cache->path('lib'));
+        $this->transport->release();
+        $this->transport->calls = [];
+        $files->poll();
+        $this->assertSame(['list lib'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'list '))));
+
+        $this->transport->down = 'connection lost';
+        $files->listed($this->cache->path('docs')); // the link went: asked again once it is back
+        $files->rename($this->cache->path('docs'), $this->cache->path('guide'));
+        $this->transport->down = null;
+        $this->transport->calls = [];
+        $files->reconnect();
+        \array_map($files->poll(...), \range(1, 3));
+        $this->assertNotContains('list docs', $this->transport->calls);
+        $this->assertContains('list guide', $this->transport->calls);
     }
 
     public function testARemovedFolderIsNoLongerListed(): void
