@@ -27,7 +27,7 @@ final class RemoteRefusalsTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->server = new TempProject(['README.md' => "# hi\n", 'empty.txt' => '', 'other.txt' => 'other', '0' => 'zero', 'docs/a.md' => 'a', 'dst/keep.md' => 'keep']);
+        $this->server = new TempProject(['README.md' => "# hi\n", 'empty.txt' => '', 'other.txt' => 'other', '0' => 'zero', 'docs/a.md' => 'a', 'dst/keep.md' => 'keep', 'dst/sub/s.md' => 'sub']);
         $this->cache = new TempProject();
         $this->transport = new FakeRemoteTransport($this->server->dir);
     }
@@ -221,7 +221,7 @@ final class RemoteRefusalsTest extends TestCase
         $files->dumpFile($this->cache->path('README.md'), content: 'first'); // what goes first, held
         $files->dumpFile($this->cache->path('dst/keep.md'), content: 'queued');
         $files->rename($this->cache->path('docs'), $this->cache->path('dst'), overwrite: true);
-        \unlink($this->server->path('dst/keep.md')); // the server's rename takes an empty folder only
+        $this->emptyServerDst(); // the server's rename takes an empty folder only
 
         $this->transport->release();
 
@@ -242,6 +242,93 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->assertFileDoesNotExist($this->cache->path('dst/keep.md'));
         $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'what was refused there went with it');
+
+        $files->poll();
+        $this->assertFileDoesNotExist($this->server->path('dst/keep.md'), 'what it replaced went on the server too');
+        $this->assertFileDoesNotExist($this->cache->path('dst/keep.md'), 'and is not listed back');
+        $this->assertSame('new', \file_get_contents($this->server->path('dst/new.md')));
+    }
+
+    public function testAFileMovedInFromOutsideOverOneBeingSavedIsNoConflict(): void
+    {
+        $outside = new TempProject(['x.md' => 'dragged in']);
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine'); // on its way
+
+        $files->rename($outside->path('x.md'), $this->cache->path('README.md'), overwrite: true);
+        $this->transport->release();
+
+        $this->assertSame('dragged in', \file_get_contents($this->server->path('README.md')));
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'no false conflict');
+    }
+
+    public function testASaveSealedByARenameIsStillCheckedAgainstTheirs(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine'); // on its way
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, again'); // queued
+        $files->rename($this->cache->path('README.md'), $this->cache->path('DOC.md'));
+        $this->server->write('README.md', content: "# someone else, longer\n");
+
+        $this->transport->release();
+
+        $this->assertSame("# someone else, longer\n", \file_get_contents($this->server->path('DOC.md')), 'theirs is not overwritten unasked');
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
+    }
+
+    public function testAFolderMovedOverAnotherTakesWhatWasKnownUnderItAway(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->available($this->cache->path('dst/sub/s.md'), static fn (): null => null);
+        $this->emptyServerDst(); // the server's rename takes an empty folder only
+
+        $files->rename($this->cache->path('docs'), $this->cache->path('dst'), overwrite: true);
+        $this->transport->calls = [];
+        \array_map($files->poll(...), \range(1, 5)); // a round of the folders listed
+        $files->dumpFile($this->cache->path('dst/sub/s.md'), content: 'new');
+
+        $this->assertSame('new', \file_get_contents($this->server->path('dst/sub/s.md')), 'a new file: no stamp of what was there to check');
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text);
+        $this->assertNotContains('list dst/sub', $this->transport->calls, 'what was listed there went with it');
+    }
+
+    public function testACopyRefusedAfterItMovedIsNamedWhereItIsNow(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $this->server->write('copy.txt', content: 'old'); // so the rename after it goes
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'first');
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('copy.txt'));
+        $files->rename($this->cache->path('copy.txt'), $this->cache->path('moved.txt'));
+        $this->transport->fail['copy.txt'] = 'quota exceeded';
+
+        $this->transport->release();
+
+        $this->assertSame('Cannot change moved.txt on the server: quota exceeded', $this->flashText($status));
+    }
+
+    public function testARemovedFolderIsNoLongerListed(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->remove($this->cache->path('docs'));
+        $this->transport->calls = [];
+
+        $files->poll();
+
+        $this->assertNotContains('list docs', $this->transport->calls);
     }
 
     public function testACopyOfAPlaceholderMovedBeforeItsTurnLandsWhereItIsNow(): void
@@ -258,6 +345,15 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertFileDoesNotExist($this->cache->path('copy.txt'), 'not put back at the name it had');
         $this->assertSame('other', \file_get_contents($this->cache->path('moved.txt')));
         $this->assertSame('other', \file_get_contents($this->server->path('moved.txt')));
+
+        // Saved there before the copy's turn: the copy lands under it, not over it.
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'first again');
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('copy2.txt'));
+        $files->dumpFile($this->cache->path('copy2.txt'), content: 'mine');
+        $this->transport->release();
+        $this->assertSame('mine', \file_get_contents($this->cache->path('copy2.txt')));
+        $this->assertSame('mine', \file_get_contents($this->server->path('copy2.txt')));
 
         $this->server->write('moved.txt', content: 'theirs, longer');
         $files->dumpFile($this->cache->path('moved.txt'), content: 'mine');
@@ -341,5 +437,12 @@ final class RemoteRefusalsTest extends TestCase
         \array_shift($this->transport->held)();
 
         return $files;
+    }
+
+    private function emptyServerDst(): void
+    {
+        \unlink($this->server->path('dst/sub/s.md'));
+        \rmdir($this->server->path('dst/sub'));
+        \unlink($this->server->path('dst/keep.md'));
     }
 }
