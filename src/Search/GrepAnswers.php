@@ -14,7 +14,8 @@ use Porta\Support\AsyncProcess;
  *
  * A question is asked once it can be (a server not reached yet has no one
  * to answer) and settled only by grep's own answer: 1 is no `x` in nothing,
- * the flag taken; 2 a usage error, refused. Anything else — ssh failing, the
+ * the flag taken; 2 a usage error, refused — or what the question says
+ * refuses it ({@see ask()}). Anything else — ssh failing, the
  * probe killed or out of time — is no answer: not asked again during that
  * search, asked again by the next. A question that once went unanswered
  * holds no search up again: a slow link would have stalled every one.
@@ -85,9 +86,13 @@ final class GrepAnswers
      * counts only $after another holds no search up once grep cannot take
      * that one: refused, or left unanswered.
      *
+     * $refusing are the exit codes that say $flag is not taken: 2, a usage
+     * error, unless the question is asked otherwise.
+     *
      * @param \Closure(): (list<string>|null) $probe
+     * @param list<int>                       $refusing
      */
-    public function ask(string $flag, \Closure $probe, string $after = ''): void
+    public function ask(string $flag, \Closure $probe, string $after = '', array $refusing = [2]): void
     {
         $this->after[$flag] = $after; // '' is no flag: one that may be taken
         if (\array_key_exists($flag, $this->takes) || ($this->asking[$flag] ?? false) || ($this->missed[$flag] ?? false)) {
@@ -97,9 +102,9 @@ final class GrepAnswers
         if (null === $command) {
             return;
         }
-        $this->asking[$flag] = new AsyncProcess($command, $this->rootDir, timeout: self::TIMEOUT)->start(onExit: function (int $code) use ($flag): void {
+        $this->asking[$flag] = new AsyncProcess($command, $this->rootDir, timeout: self::TIMEOUT)->start(onExit: function (int $code) use ($flag, $refusing): void {
             $this->asking[$flag] = false;
-            $this->missed[$flag] = 1 !== $code && 2 !== $code;
+            $this->missed[$flag] = 1 !== $code && !\in_array($code, $refusing, strict: true);
             if ($this->missed[$flag]) {
                 $this->unreliable[$flag] = true;
             }

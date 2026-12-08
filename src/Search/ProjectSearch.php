@@ -220,7 +220,7 @@ final class ProjectSearch
      * ({@see GrepPcre::questions()}) — unless -P cannot count: refused, or
      * left unanswered.
      *
-     * @param array<string, list<string>>|null $asked
+     * @param array<string, array{list<string>, list<int>}>|null $asked
      * @param list<string>|null                $serverAsk the server's --null question, built: null when the search runs here
      */
     private function whenAnswered(string $grep, ?array $asked, string $where, ?array $serverAsk, \Closure $search): void
@@ -232,8 +232,8 @@ final class ProjectSearch
             $questions[] = '-P'.$where;
             // Not where -P cannot count — refused, or left unanswered: a slow link would time it out too. Asked
             // after it: -P still out, and then refused or unanswered, holds the search up no more.
-            foreach ($this->answers->mayTake('-P'.$where) ? $asked : [] as $question => $argv) {
-                $this->answers->ask($question.$where, fn (): ?array => $this->putTo($where, $grep, $argv), after: '-P'.$where);
+            foreach ($this->answers->mayTake('-P'.$where) ? $asked : [] as $question => [$argv, $refusing]) {
+                $this->answers->ask($question.$where, fn (): ?array => $this->putTo($where, $grep, $argv), after: '-P'.$where, refusing: $refusing);
                 $questions[] = $question.$where;
             }
         }

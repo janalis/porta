@@ -1332,7 +1332,7 @@ final class ProjectSearchTest extends TestCase
             // --null is asked too, once: it is taken, and not what this test counts.
             $tools->write(
                 'grep',
-                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; exit {$probe}; fi\nif [ \"\$1\" = -qziPd ]; then echo \"probe \$3\" >> '{$log}'; exit {$oneCase}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
+                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; exit {$probe}; fi\nif [ \"\$1\" = -qixP ]; then echo \"probe \$5\" >> '{$log}'; exit {$oneCase}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
             );
             \chmod($tools->path('grep'), permissions: 0o755);
             \file_put_contents($log, data: '');
@@ -1354,18 +1354,30 @@ final class ProjectSearchTest extends TestCase
         $this->awaitSearch($search, query: '\p{Lu}', options: new SearchOptions(regex: true));
         $this->awaitSearch($search, query: '\P{Lu}', options: new SearchOptions(regex: true));
         $anyCased = 1 === \preg_match('/^\p{Lu}$/iu', subject: 'a'); // this PHP's reading: one on PCRE2 10.44 or before reads the one case
+        $sorted = static function () use ($asked): array {
+            $lines = $asked();
+            \sort($lines);
+
+            return $lines;
+        };
         $probeOrTail = static fn (string $line): string => \str_starts_with($line, 'probe ') ? $line : $tail($line);
         $this->assertSame(
-            $anyCased ? ['-P -- (*UCP)\p{L&} .', '-P -- (*UCP)\P{L&} .'] : ['-P -- (*UCP)\p{Lu} .', 'probe (*UCP)^\p{Lu}+$', '-P -- (*UCP)\P{Lu} .'],
+            $anyCased ? ['-P -- (*UCP)\p{L&} .', '-P -- (*UCP)\P{L&} .'] : ['-P -- (*UCP)\p{Lu} .', 'probe (*UCP)\p{Lu}+', '-P -- (*UCP)\P{Lu} .'],
             \array_map($probeOrTail, \array_slice($asked(), offset: 3)),
             'run caseless (-i): as this PHP reads it — read as the one case and negated, grep asked how it reads one first',
         );
         $grep(1, oneCase: 0);
-        $this->awaitSearch(new ProjectSearch($project->dir), query: '\P{Lu}', options: new SearchOptions(regex: true));
+        $reading = new ProjectSearch($project->dir);
+        $this->awaitSearch($reading, query: '\P{Lu}', options: new SearchOptions(regex: true));
         $this->assertSame(
-            $anyCased ? ['probe (*UCP)x', '-P -- (*UCP)\P{L&} .'] : ['probe (*UCP)x', 'probe (*UCP)^\p{Lu}+$'],
-            \array_map($probeOrTail, $asked()),
+            $anyCased ? ['-P -- (*UCP)\P{L&} .', 'probe (*UCP)x'] : ['probe (*UCP)\p{Lu}+', 'probe (*UCP)x'],
+            \array_map($probeOrTail, $sorted()), // the two probes run at once
             'a grep reading any cased letter would miss `a`: the built-in engine reads it',
+        );
+        $this->assertSame(
+            $anyCased ? [] : ['onecase' => false],
+            \array_intersect_key((array) Probe::get(Probe::object($reading, 'answers'), property: 'takes'), ['onecase' => true]),
+            'that answer, refusing, is kept: grep is not asked again',
         );
 
         $grep(1);

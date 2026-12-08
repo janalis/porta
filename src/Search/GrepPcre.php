@@ -79,12 +79,14 @@ final class GrepPcre
 
     /**
      * How grep is asked how it reads a caseless `\p{Lu}` (its argv past its
-     * name): its own command line, an argument a line (`-z`) — `skip` is one
-     * only where it reads any cased letter. 1 is the one case, as this PHP
-     * reads it; 0, read as no answer, any; 2 — no `/proc`, as on macOS —
-     * refused (GNU grep 3.11 on PCRE2 10.42: 1; `\p{L&}` asked, 0).
+     * name): its own command line, an argument a line (`--null-data`, whole
+     * lines by `-x`: a grep before 3.8 refuses `^` or `$` under `-Pz`) —
+     * `skip` is one only where it reads any cased letter. 1 is the one case,
+     * as this PHP reads it; 0 any, and 2 — no `/proc`, as on macOS, or no
+     * `--null-data`, as ugrep 5.0 — refused, both (GNU grep 3.11 on PCRE2
+     * 10.42: 1; `\p{L&}` asked, 0).
      */
-    public const array ONE_CASE_ASKED = ['-qziPd', 'skip', '(*UCP)^\p{Lu}+$', '/proc/self/cmdline'];
+    public const array ONE_CASE_ASKED = ['-qixP', '--null-data', '-d', 'skip', '(*UCP)\p{Lu}+', '/proc/self/cmdline'];
 
     /**
      * What grep is asked, after -P, before it is handed $regex as PCRE — by
@@ -92,16 +94,18 @@ final class GrepPcre
      * `(*NO_AUTO_POSSESS)`, where $regex wants it; how it reads a caseless
      * cased letter, where a grep reading any may miss lines with it ({@see
      * mayMiss()}). One not taken — refused, unanswered — and the built-in
-     * engine reads $regex.
+     * engine reads $regex. Each with the exit codes that refuse it.
      *
-     * @return array<string, list<string>>
+     * @return array<string, array{list<string>, list<int>}>
      */
     public static function questions(string $regex, bool $caseless): array
     {
         $possess = '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
         $oneCase = self::readsOneCase() && self::mayMiss($regex, $caseless);
 
-        return \array_filter(['possess' => $possess ? ['-qP', self::POSSESS_ASKED, '/dev/null'] : [], 'onecase' => $oneCase ? self::ONE_CASE_ASKED : []]);
+        $asked = $possess ? ['possess' => [['-qP', self::POSSESS_ASKED, '/dev/null'], [2]]] : [];
+
+        return $asked + ($oneCase ? ['onecase' => [self::ONE_CASE_ASKED, [0, 2]]] : []);
     }
 
     /**
@@ -134,8 +138,10 @@ final class GrepPcre
         $narrowed = false;
         $pruned = '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
         $at = 0;
+        $options = \strlen(PcreReading::leadingOptions($regex)); // `(*UCP)`, `(*CRLF)`…: no way pruned
         foreach (PcreReading::pieces($regex, $caseless) as [$piece, , $behind, $ahead, $folds]) {
             $condition = '(?(' === \substr($regex, $at, length: 3);
+            $verb = $at >= $options && \str_starts_with($piece, '(*');
             $at += \strlen($piece);
             $escapes = [];
             $brackets = \str_starts_with($piece, '[');
@@ -144,7 +150,7 @@ final class GrepPcre
             $negated = \array_filter($letters, static fn (array $letter): bool => 'P' === $letter[0] || '^' === $letter[1]);
             $cased = $cased || [] !== $letters;
             $narrowed = $narrowed || [] !== $negated || ([] !== $letters && $brackets && \str_contains($piece, needle: '^'));
-            $pruned = $pruned || $behind || $ahead || \str_starts_with($piece, '(*') || $condition;
+            $pruned = $pruned || $behind || $ahead || $verb || $condition;
         }
 
         return $cased && ($narrowed || $pruned);

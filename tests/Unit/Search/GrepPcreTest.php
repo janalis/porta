@@ -65,6 +65,8 @@ final class GrepPcreTest extends TestCase
         yield 'ahead' => ['\p{Lu}(?=a)', true, true];
         yield 'behind' => ['(?<=a)\p{Lu}', true, true];
         yield 'a verb' => ['\p{Lu}(*COMMIT)a', true, true];
+        yield 'an option verb' => ['(*UCP)(*CRLF)a\p{Lu}', true, false];
+        yield 'a verb after options' => ['(*UCP)\p{Lu}(*PRUNE)a', true, true];
         yield 'a condition' => ['(a)?(?(1)\p{Lu}|b)', true, true];
         yield 'pruned, no cased letter' => ['\P{L}*+a(?!b)', true, false];
         yield 'before more' => ['\P{Lu}abc', true, true];
@@ -97,7 +99,9 @@ final class GrepPcreTest extends TestCase
         $this->assertSame($oneCase ? ['onecase'] : [], \array_keys(GrepPcre::questions('a\P{Lu}', caseless: true)), 'negated');
         $this->assertSame([], \array_keys(GrepPcre::questions('a\P{Lu}', caseless: false)), 'not caseless');
         $this->assertSame($oneCase ? ['possess', 'onecase'] : ['possess'], \array_keys(GrepPcre::questions('\p{Lu}*+a', caseless: true)), 'possessive');
-        $this->assertSame(['-qP', GrepPcre::POSSESS_ASKED, '/dev/null'], GrepPcre::questions('a*+', caseless: false)['possess'] ?? null);
+        $this->assertSame([['-qP', GrepPcre::POSSESS_ASKED, '/dev/null'], [2]], GrepPcre::questions('a*+', caseless: false)['possess'] ?? null, 'refused by a usage error');
+        $this->assertSame([], \array_keys(GrepPcre::questions('(*UCP)(*CRLF)a\p{Lu}', caseless: true)), 'an option verb prunes no way');
+        $this->assertSame($oneCase ? [[GrepPcre::ONE_CASE_ASKED, [0, 2]]] : [], \array_values(GrepPcre::questions('a\P{Lu}', caseless: true)), 'refused by any cased letter too');
     }
 
     /** @return iterable<string, array{string, string}> a regex, and the count in it as every PCRE reads it */

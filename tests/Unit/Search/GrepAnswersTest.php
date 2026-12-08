@@ -129,6 +129,24 @@ final class GrepAnswersTest extends TestCase
         $this->assertTrue($answers->takes('--null'), 'and its answer, when it lands, is kept');
     }
 
+    /**
+     * A question may say which exit codes refuse it: how grep reads a
+     * caseless `\p{Lu}` is refused by 0 (any cased letter) as by 2. Refused,
+     * it is answered — kept, never asked again — where 0 alone was no answer.
+     */
+    public function testAQuestionSaysWhatRefusesIt(): void
+    {
+        $answers = new GrepAnswers(\sys_get_temp_dir());
+        $answers->ask('onecase', self::answering(0), refusing: [0, 2]);
+        $answers->ask('--null', self::answering(0));
+        $this->drained($answers);
+
+        $this->assertSame([true, false], [$answers->answered('onecase'), $answers->takes('onecase')], 'refused by 0, as asked');
+        $this->assertFalse($answers->answered('--null'), '0 alone is no answer');
+        $answers->newSearch();
+        $answers->ask('onecase', static fn (): array => self::fail('asked again'), refusing: [0, 2]);
+    }
+
     /** A search that drops another engine's, run as the answer lands, keeps it from running: the waiters are read live. */
     public function testASearchDroppedByOneRunBeforeItIsNotRun(): void
     {
