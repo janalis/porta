@@ -276,9 +276,7 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   there is a new file's.
 - An upload sends the stamp the file was fetched at. The transport refuses
   the write when the server's copy moved, the next save overwrites, and the
-  toast says so. A file made here, which the index never saw on the server,
-  is sent as `RemoteStamp::absent()`: one there already — in a folder never
-  listed here — is refused the same way, never written over blind.
+  toast says so.
 - `pending()` counts what is unsent — queued, or refused and kept — and
   `UnsavedChangesGuard` makes quitting and switching ask twice on it.
 

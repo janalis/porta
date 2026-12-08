@@ -20,21 +20,6 @@ final readonly class RemoteStamp
         public int $mtime,
     ) {}
 
-    /**
-     * What a put expects of a file the server was never seen to hold — one
-     * made here, in a folder never listed, perhaps: nothing there. A file
-     * there is a conflict, never overwritten blind.
-     */
-    public static function absent(): self
-    {
-        return new self(-1, -1);
-    }
-
-    public function isAbsent(): bool
-    {
-        return $this->equals(self::absent());
-    }
-
     public function equals(self $other): bool
     {
         return $this->size === $other->size && $this->mtime === $other->mtime;
