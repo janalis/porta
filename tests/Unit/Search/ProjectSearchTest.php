@@ -22,6 +22,7 @@ use Porta\Tests\Support\Probe;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\TempProject;
 use Porta\Tests\Support\TestTui;
+use Porta\Tests\Support\TinyBacktrackLimit;
 use Porta\Widget\StatusBarWidget;
 use Porta\Workbench\Notifier;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -1648,7 +1649,7 @@ final class ProjectSearchTest extends TestCase
         $search = new ProjectSearch('/tmp');
         Probe::set($search, 'grepCheckedTheRule', false);
 
-        $this->assertSame([], $this->underATinyBacktrackLimit(static fn (): mixed => Probe::invoke($search, 'parse', 'src/A.php:1:'.\str_repeat('a', 16)."!\n", '/^(a+)+$/')));
+        $this->assertSame([], TinyBacktrackLimit::run(static fn (): mixed => Probe::invoke($search, 'parse', 'src/A.php:1:'.\str_repeat('a', 16)."!\n", '/^(a+)+$/')));
         $this->assertTrue($search->gaveUp(), 'and the search says it gave up');
     }
 
@@ -1658,7 +1659,7 @@ final class ProjectSearchTest extends TestCase
         $project = new TempProject(['src/A.php' => \str_repeat('a', 16)."! a\n"]);
         $search = new ProjectSearch($project->dir);
 
-        $this->assertSame([], $this->underATinyBacktrackLimit(fn (): array => $this->awaitSearch($search, query: '(a+)+$', options: new SearchOptions(regex: true, wholeWord: true))));
+        $this->assertSame([], TinyBacktrackLimit::run(fn (): array => $this->awaitSearch($search, query: '(a+)+$', options: new SearchOptions(regex: true, wholeWord: true))));
         $this->assertTrue($search->gaveUp());
     }
 
@@ -1674,7 +1675,7 @@ final class ProjectSearchTest extends TestCase
         $regex = new SearchOptions(regex: true);
         $search = new ProjectSearch($project->dir);
 
-        $this->assertSame(['src/A.php'], \array_column($this->underATinyBacktrackLimit(fn (): array => $this->awaitSearch($search, query: '(a+)+$', options: $regex)), 'path'));
+        $this->assertSame(['src/A.php'], \array_column(TinyBacktrackLimit::run(fn (): array => $this->awaitSearch($search, query: '(a+)+$', options: $regex)), 'path'));
         $this->assertTrue($search->gaveUp());
 
         $tools = new TempProject([], 'porta-failgrep-');
@@ -1682,7 +1683,7 @@ final class ProjectSearchTest extends TestCase
         \chmod($tools->path('grep'), permissions: 0o755);
         \putenv('PATH='.$tools->dir.':/bin');
         $builtIn = new ProjectSearch($project->dir);
-        $this->assertSame([], $this->underATinyBacktrackLimit(fn (): array => $this->awaitSearch($builtIn, query: '(a+)+$', options: $regex)));
+        $this->assertSame([], TinyBacktrackLimit::run(fn (): array => $this->awaitSearch($builtIn, query: '(a+)+$', options: $regex)));
         $this->assertTrue($builtIn->gaveUp());
     }
 
@@ -1708,7 +1709,7 @@ final class ProjectSearchTest extends TestCase
         $project = new TempProject(['src/A.php' => \str_repeat("a\n", ProjectSearch::MAX_RESULTS).\str_repeat('a', 16)."! a\n"]);
         $search = new ProjectSearch($project->dir);
 
-        $results = $this->underATinyBacktrackLimit(fn (): array => $this->awaitSearch($search, query: '(a+)+$', options: new SearchOptions(regex: true)));
+        $results = TinyBacktrackLimit::run(fn (): array => $this->awaitSearch($search, query: '(a+)+$', options: new SearchOptions(regex: true)));
 
         $this->assertCount(ProjectSearch::MAX_RESULTS, $results);
         $this->assertFalse($search->gaveUp());
@@ -1725,40 +1726,11 @@ final class ProjectSearchTest extends TestCase
         $this->assertFalse($search->gaveUp());
     }
 
-    /**
-     * $run's result, run with PHP's backtrack limit at 10 and no JIT: a
-     * pattern that backtracks at all cannot finish, while grep, whose limit
-     * this is not, does. A short input keeps grep's own limit out of it.
-     *
-     * @template T
-     *
-     * @param \Closure(): T $run
-     *
-     * @return T
-     */
-    private function underATinyBacktrackLimit(\Closure $run): mixed
-    {
-        $limit = (string) \ini_get('pcre.backtrack_limit');
-        $jit = (string) \ini_get('pcre.jit');
-        // @mago-expect lint:no-ini-set -- the limit is what is under test, restored below
-        \ini_set('pcre.backtrack_limit', '10');
-        // @mago-expect lint:no-ini-set -- JIT counts its own way: off, the limit reads the same everywhere
-        \ini_set('pcre.jit', '0');
-        try {
-            return $run();
-        } finally {
-            // @mago-expect lint:no-ini-set -- restoring what was set above
-            \ini_set('pcre.backtrack_limit', $limit);
-            // @mago-expect lint:no-ini-set -- restoring what was set above
-            \ini_set('pcre.jit', $jit);
-        }
-    }
-
     /** A pattern that cannot finish (the backtrack limit) keeps grep's line: a hit is never dropped on a failed match. */
     public function testAFailedMatchKeepsGrepsLine(): void
     {
         $search = new ProjectSearch('/tmp');
-        $results = $this->underATinyBacktrackLimit(static fn (): mixed => Probe::invoke($search, 'parse', 'src/A.php:1:'.\str_repeat('a', 16)."!\n", '/^(a+)+$/'));
+        $results = TinyBacktrackLimit::run(static fn (): mixed => Probe::invoke($search, 'parse', 'src/A.php:1:'.\str_repeat('a', 16)."!\n", '/^(a+)+$/'));
 
         $this->assertSame(['src/A.php'], \array_column($results, 'path'));
         $this->assertTrue($search->gaveUp(), 'said');
