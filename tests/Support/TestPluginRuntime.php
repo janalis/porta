@@ -36,6 +36,7 @@ final class TestPluginRuntime
      * @param ?DockToolController     $dock        a real dock for the plugin's tools to land in, when the test reads them
      * @param ?RecordingChangeMarkSink $changeMarks the gutter marks' sink, when the test reads them
      * @param ?RemoteFilesystem        $remote      a remote project's, for an engine {@see \Porta\Plugin\Api\PluginApi::projectSearch()} builds
+     * @param string                   $root        the project a workspace edit (a create, a move) is held to
      */
     public static function create(
         CodeEditorWidget $editor,
@@ -44,6 +45,7 @@ final class TestPluginRuntime
         ?DockToolController $dock = null,
         ?RecordingChangeMarkSink $changeMarks = null,
         ?RemoteFilesystem $remote = null,
+        string $root = '/p',
     ): PluginRuntime {
         $tui ??= TestTui::create(120, rows: 24);
         $buffers = new BufferManager();
@@ -72,7 +74,7 @@ final class TestPluginRuntime
             TestLspQuery::create(),
             new BufferSaver($buffers, new EventDispatcher()),
             TestRuns::create(),
-            TestWorkspaceEditor::create(),
+            TestWorkspaceEditor::create(root: $root),
             TestParticipants::create(),
             TestProjectSwitcher::create(),
             $remote,

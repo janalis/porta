@@ -13,6 +13,7 @@ use Porta\Filesystem\RemoteTransport;
 use Porta\Filesystem\RemoteTransportSource;
 use Porta\I18n\Translator;
 use Porta\Search\FileIndex;
+use Porta\Search\ProjectSearch;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\TempProject;
@@ -96,6 +97,7 @@ final class RemoteHitsTest extends TestCase
         $project = new TempProject(['a.php' => "<?php\n"]);
         $local = $this->unserved($project->dir, null);
         $local->found(['a.php', 'deleted/meanwhile.php'], asked: 0);
+        $this->assertFalse(new ProjectSearch($project->dir, $local)->onRemote(), 'its hits are its files: none is a placeholder');
 
         $this->assertSame("<?php\n", \file_get_contents($project->path('a.php')));
         $this->assertDirectoryDoesNotExist($project->path('deleted'), "a local hit gone since is the user's doing: not made again");
@@ -128,12 +130,18 @@ final class RemoteHitsTest extends TestCase
         // Moved, or removed and answered, while the server's grep ran: the
         // hit names what was there as the search began.
         $asked = $this->files->changes();
+        $this->files->dumpFile($this->cache->path('side/z.php'), content: 'beside a hit: no change to it');
         $this->files->mkdir($this->cache->path('a'));
         $this->files->rename($this->cache->path('a'), $this->cache->path('b'));
         $this->files->mkdir($this->cache->path('gone'));
         $this->files->remove($this->cache->path('gone'));
-        $this->files->found(['a/x.php', 'gone/x.php', 'deep/er/y.php'], $asked);
-        $this->assertSame([false, false, true], [\is_dir($this->cache->path('a')), \is_dir($this->cache->path('gone')), \is_file($this->cache->path('deep/er/y.php'))]);
+        $this->files->found(['a/x.php', 'gone/x.php', 'deep/er/y.php', 'side/y.php'], $asked);
+        $this->assertSame([false, false, true, true], [
+            \is_dir($this->cache->path('a')),
+            \is_dir($this->cache->path('gone')),
+            \is_file($this->cache->path('deep/er/y.php')),
+            \is_file($this->cache->path('side/y.php')),
+        ]);
 
         // The folders it made are the server's as a listing knows them: listed, and gone there, they go here.
         $this->files->listed($this->cache->dir);
@@ -145,6 +153,8 @@ final class RemoteHitsTest extends TestCase
         $long = \str_repeat('n', times: 300); // past any file system's name, root's too
         \symlink($this->cache->path('nowhere'), $this->cache->path('link'));
         \symlink($this->cache->path('outside.php'), $this->cache->path('cfg.php'));
+        $elsewhere = new TempProject();
+        \symlink($elsewhere->dir, $this->cache->path('shared'));
 
         $index = $this->cache->path('.porta/remote-index.json');
 
@@ -154,7 +164,8 @@ final class RemoteHitsTest extends TestCase
         \unlink($index);
         $this->files->found([$long.'.php'], $this->files->changes());
         $this->assertFileDoesNotExist($index, 'nothing made: the index is not written out again');
-        $this->files->found(['link/x.php', 'cfg.php', 'ok.php'], $this->files->changes());
+        $this->files->found(['link/x.php', 'cfg.php', 'shared/x.php', 'ok.php'], $this->files->changes());
+        $this->assertFileDoesNotExist($elsewhere->path('x.php'), 'a link to a folder is not a folder of the server');
 
         $this->assertSame('', \file_get_contents($this->cache->path('ok.php')), "the search's end is not where it stops");
         $this->assertFileDoesNotExist($this->cache->path('nowhere'), 'a link stands where a folder would: passed over');
@@ -212,6 +223,19 @@ final class RemoteHitsTest extends TestCase
         $this->transport->release();
         $this->assertSame([true], $answers);
         $this->assertSame('mine', \file_get_contents($this->cache->path('lib/Gone.php')));
+
+        // A placeholder moved over it meanwhile: what is here is nothing yet.
+        $this->server->write('lib/Other.php', content: "<?php // other\n");
+        $this->server->write('lib/Moved.php', content: "<?php // moved\n");
+        $this->files->found(['lib/Other.php', 'lib/Moved.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $answers = [];
+        $this->files->watch($this->cache->path('lib/Other.php'), static function (bool $here) use (&$answers): void {
+            $answers[] = $here;
+        });
+        $this->files->rename($this->cache->path('lib/Moved.php'), $this->cache->path('lib/Other.php'), overwrite: true);
+        $this->transport->release();
+        $this->assertSame([false], $answers);
     }
 
     public function testAWatcherIsToldWhenItWillNotCome(): void

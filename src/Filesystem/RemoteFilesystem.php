@@ -90,6 +90,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, int> folder => the number of the last change of ours there */
     private array $changedAt = [];
 
+    /** @var array<array-key, int> path => the number of the last change of ours to that path itself, its folder not counted */
+    private array $touchedAt = [];
+
     /** @var array<array-key, true> listings in flight */
     private array $listing = [];
     /** @var array<array-key, array{then: \Closure(): void, failed: (\Closure(): void)|null}> fetches in flight: what runs when each lands, or will not */
@@ -185,7 +188,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $relative = $this->relative($path);
 
-        return null !== $relative && $this->index->isPlaceholder($relative) && \is_file($path) ? $relative : null;
+        // Empty: one written here since holds what was written, its upload on its way.
+        return null !== $relative && $this->index->isPlaceholder($relative) && '' === Files::tryRead($path) ? $relative : null;
     }
 
     /**
@@ -200,7 +204,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function found(array $relatives, int $asked): void
     {
         $syncable = \array_values(\array_filter($this->location->isRemote() ? $relatives : [], self::syncable(...)));
-        if ($this->landing->land($syncable, $this->changedAt, $asked)) {
+        if ($this->landing->land($syncable, $this->touchedAt, $asked)) {
             $this->index->save();
         }
     }
@@ -746,8 +750,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 return;
             }
             if ($this->ours($relative)) {
-                // A change of ours is on its way: the server's copy is not the latest — ours, here, is.
-                $this->watchers->answer($relative, here: true);
+                // A change of ours is on its way: the server's copy is not the latest — ours, here, is (a placeholder is nothing).
+                $this->watchers->answer($relative, here: null === $this->placeholder($this->absolute($relative)));
 
                 return;
             }
@@ -989,6 +993,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         ++$this->changes;
         foreach ($relatives as $relative) {
             $this->changedAt[$relative] = $this->changes;
+            $this->touchedAt[$relative] = $this->changes;
             $this->changedAt[self::parent($relative)] = $this->changes;
         }
     }

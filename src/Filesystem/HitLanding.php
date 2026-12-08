@@ -35,7 +35,7 @@ final readonly class HitLanding
      * folder made for one that then could not be is in it too.
      *
      * @param list<string>          $relatives project-relative paths
-     * @param array<array-key, int> $changedAt path => the number of the last change of ours there
+     * @param array<array-key, int> $changedAt path => the number of the last change of ours to that path itself — not to one beside it in its folder
      * @param int                   $asked     that number as the search began
      */
     public function land(array $relatives, array $changedAt, int $asked): bool
@@ -59,7 +59,7 @@ final readonly class HitLanding
             $this->present($relative)
             || \array_any($paths, $this->ours)
             || \array_any($paths, $changedSince)
-            || \array_any($folders, fn (string $folder): bool => $this->present($folder) && !\is_dir($this->root.'/'.$folder));
+            || \array_any($folders, fn (string $folder): bool => \is_link($this->root.'/'.$folder) || ($this->present($folder) && !\is_dir($this->root.'/'.$folder)));
         $changed = !$stale;
         try {
             if ($changed) {

@@ -38,6 +38,7 @@ final class PluginProjectSearchTest extends TestCase
         $this->assertSame(['src/A.php'], \array_column($this->found($engine, 'needle'), 'path'), 'found on the server, where every file is');
         $this->assertContains('run grep', $transport->calls);
         $this->assertFalse($engine->searchedLocalCopyOnly());
+        $this->assertSame([true, false], [$engine->onRemote(), new ProjectSearch($cache->dir)->onRemote()], 'a hit may be a placeholder here: only on a remote project');
         $this->assertSame([], $this->found($engine, "<?php\n// needle"), 'across lines, the copy here is read…');
         $this->assertTrue($engine->searchedLocalCopyOnly(), '…and the engine says so');
     }

@@ -159,6 +159,12 @@ final class ProjectSearch
         return $this->localOnly;
     }
 
+    /** Whether the project is a remote one: a file its server's grep found may not be fetched here yet. */
+    public function onRemote(): bool
+    {
+        return true === $this->remote?->isRemote();
+    }
+
     public function serverSearchFailed(): bool
     {
         return $this->serverFailed;
