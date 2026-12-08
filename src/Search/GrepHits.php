@@ -21,19 +21,26 @@ final class GrepHits
     /** @var array<string, bool> the search's answers to "is this a file here?" */
     private array $files = [];
 
+    /** @var list<string> what a hit's path begins with, but `.`: each operand without a `./` before it or a `/` or `/.` after (`vendor/.` is `vendor`) */
+    private readonly array $operands;
+
     /**
-     * @param list<string> $operands what grep was handed to search, as it was
-     *                               handed: grep -r prints every path from
-     *                               one (`./a`, `src/a`, `vendor/./a`; BSD
-     *                               grep measured, with --null and without),
-     *                               so a line from none is no hit — a login's
-     *                               banner on a server's stdout, `12:22:55` and
-     *                               all. None, no check.
+     * @param list<string> $operands what a server's grep was handed to search:
+     *                               grep -r prints every path from one (`./a`,
+     *                               `src/a`, `vendor/./a`; BSD and GNU 3.11
+     *                               measured, with --null and without), so a
+     *                               line from none is no hit — a login's banner
+     *                               on its stdout, `12:22:55` and all. A banner
+     *                               line that begins with an operand's path
+     *                               still reads as one. None (a grep here,
+     *                               which prints no banner), no check.
      */
     public function __construct(
         private readonly string $rootDir,
-        private readonly array $operands = [],
-    ) {}
+        array $operands = [],
+    ) {
+        $this->operands = \array_map(static fn (string $operand): string => \preg_replace('#(?:/\.?)+$#', replacement: '', subject: self::clean($operand)) ?? '', $operands);
+    }
 
     /**
      * One line of grep's output read: the path as the project names it —
@@ -105,13 +112,10 @@ final class GrepHits
         // `./src/a` and `src/a` name one path: a `./` before either is not compared.
         $path = self::clean($line);
 
-        return [] === $this->operands || \array_any($this->operands, static function (string $operand) use ($line, $path): bool {
-            $operand = (string) \preg_replace('#(?:/\.?)+$#', replacement: '', subject: self::clean($operand)); // `vendor/.` is `vendor`
-
-            return '.' === $operand
-                ? \str_starts_with($line, './')
-                : \str_starts_with($path, $operand) && \in_array(\substr($path, \strlen($operand), length: 1), ['/', "\0", ':'], strict: true);
-        });
+        // `.` (or `./`, '' once read) is the root: its paths begin `./`.
+        return [] === $this->operands || \array_any($this->operands, static fn (string $operand): bool => \in_array($operand, ['', '.'], strict: true)
+            ? \str_starts_with($line, './')
+            : \str_starts_with($path, $operand) && \in_array(\substr($path, \strlen($operand), length: 1), ['/', "\0", ':'], strict: true));
     }
 
     /** Whether any line of $output reads as a hit — before any is dropped: what grep printed, not what is listed. */

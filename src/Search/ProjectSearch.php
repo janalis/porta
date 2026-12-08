@@ -379,7 +379,7 @@ final class ProjectSearch
         // on the server, where every file is — named `grep` there, since the
         // path found here is this machine's. Each grep is handed what it said
         // it takes (see viaGrep()): its own answers, kept apart.
-        $this->hits = new GrepHits($this->rootDir, $grepPaths);
+        $this->hits = new GrepHits($this->rootDir, '' === $where ? [] : $grepPaths);
         // --null ends each file name grep prints with a NUL, and a name holding
         // `:12:` is then read exactly (GNU's, BSD's and ugrep take it; BusyBox's
         // may not). -P reads a regex as the find bar does: under -E GNU grep reads

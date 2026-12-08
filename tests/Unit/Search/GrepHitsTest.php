@@ -24,6 +24,8 @@ final class GrepHitsTest extends TestCase
         yield 'a file' => [['src/a.php'], 'src/a.php:1:x', 'src/a.php'];
         yield 'a file, with the NUL' => [['src/a.php'], "src/a.php\0001:x", 'src/a.php'];
         yield 'a folder handed whole' => [['vendor/.'], 'vendor/./b.php:1:x', 'vendor/b.php'];
+        yield 'the root, as ./' => [['./'], './src/a.php:1:x', 'src/a.php'];
+        yield 'a folder, as ./src/' => [['./src/'], './src/a.php:1:x', 'src/a.php'];
         yield 'one of several' => [['src', 'lib'], 'lib/c.php:1:x', 'lib/c.php'];
         yield 'a banner, among several' => [['src', 'lib'], 'Welcome: 1:2:3', null];
         yield 'a fake printing ./ before a folder' => [['src'], './src/a.php:1:x', 'src/a.php'];

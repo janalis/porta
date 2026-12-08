@@ -1364,7 +1364,7 @@ final class ProjectSearchTest extends TestCase
     public function testGrepResultsAreListedByPathThenLine(): void
     {
         $tools = new TempProject([], 'porta-hashgrep-');
-        $tools->write('grep', content: "#!/bin/sh\nprintf '%s\\n' './src/b.php:3:tok' './src/a.php:9:tok' './src/a.php:2:tok' './src/9.php:1:tok' './src/10.php:1:tok'\n");
+        $tools->write('grep', content: "#!/bin/sh\nprintf '%s\\n' './src/b.php:3:tok' './src/a.php:9:tok' './src/a.php:2:tok' './src/9.php:1:tok' './src/10.php:1:tok' 'lib/c.php:1:tok'\n");
         \chmod($tools->path('grep'), permissions: 0o755);
         \putenv('PATH='.$tools->dir.':/bin');
 
@@ -1372,9 +1372,9 @@ final class ProjectSearchTest extends TestCase
         $results = $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok');
 
         $this->assertSame(
-            ['src/10.php:0', 'src/9.php:0', 'src/a.php:1', 'src/a.php:8', 'src/b.php:2'],
+            ['lib/c.php:0', 'src/10.php:0', 'src/9.php:0', 'src/a.php:1', 'src/a.php:8', 'src/b.php:2'],
             \array_map(static fn (array $r): string => $r['path'].':'.$r['line'], $results),
-            '"10.php" before "9.php": the bytes, not their numbers',
+            '"10.php" before "9.php": the bytes, not their numbers — and a grep here, which prints no banner, is not held to what it was handed',
         );
     }
 
