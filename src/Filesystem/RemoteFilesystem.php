@@ -317,7 +317,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->index->save();
             $this->listed = self::movedKeys($this->listed, $source, $target);
             $this->unsent = self::movedKeys($this->unsent, $source, $target);
-            $this->written = self::movedKeys($this->written, $source, $target);
+            // What was at the target is gone: what was written there is not what is there now.
+            $this->written = self::movedKeys(self::without($this->written, $target), $source, $target);
             $this->change(
                 $target,
                 // Not settled() — a rename moves the server's file, it does not
@@ -347,7 +348,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $relative = $this->relative($path);
         $this->seal($relative);
         if (null !== $relative) {
-            $this->written = \array_filter($this->written, static fn (int|string $written): bool => null === RemoteIndex::moved((string) $written, $relative, $relative), \ARRAY_FILTER_USE_KEY);
             $this->removeRemote($relative, $isDir);
         }
     }
@@ -705,6 +705,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if (\is_dir($path)) {
             $this->fs->remove($path);
         }
+        // The server's, now: a listing leaves alone what has a change of ours on its way.
+        unset($this->written[$relative]);
         $known = \is_file($path) ? $this->index->stamp($relative) : null;
         if (!\is_file($path)) {
             // touch(), not dumpFile(): a walk lands thousands of these, and
@@ -1237,6 +1239,20 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private static function paths(array $keyed): array
     {
         return \array_map(static fn (int|string $key): string => (string) $key, \array_keys($keyed));
+    }
+
+    /**
+     * $keyed without what is at or under $relative.
+     *
+     * @template T
+     *
+     * @param array<array-key, T> $keyed keyed by paths, a path of digits an int
+     *
+     * @return array<array-key, T>
+     */
+    private static function without(array $keyed, string $relative): array
+    {
+        return \array_filter($keyed, static fn (int|string $key): bool => null === RemoteIndex::moved((string) $key, $relative, $relative), \ARRAY_FILTER_USE_KEY);
     }
 
     /**

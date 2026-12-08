@@ -315,10 +315,10 @@ final class RemoteHitsTest extends TestCase
 
     public function testAPlaceholderWrittenEmptyHereIsNoPlaceholder(): void
     {
-        foreach (['lib/Refused.php', 'lib/Moving.php', 'lib/Renamed.php', 'lib/Doomed.php'] as $file) {
+        foreach (['lib/Refused.php', 'lib/Moving.php', 'lib/Renamed.php', 'lib/Doomed.php', 'lib/Over.php'] as $file) {
             $this->server->write($file, content: "<?php\n");
         }
-        $this->files->found(['src/App.php', 'lib/Gone.php', 'lib/Refused.php', 'lib/Moving.php', 'lib/Renamed.php', 'lib/Doomed.php'], $this->files->changes());
+        $this->files->found(['src/App.php', 'lib/Gone.php', 'lib/Refused.php', 'lib/Moving.php', 'lib/Renamed.php', 'lib/Doomed.php', 'lib/Over.php'], $this->files->changes());
         $this->transport->hold = true;
         $this->files->dumpFile($this->cache->path('lib/Gone.php'), content: 'first in line');
         $this->files->dumpFile($this->cache->path('src/App.php'), content: ''); // queued behind it
@@ -359,6 +359,20 @@ final class RemoteHitsTest extends TestCase
         $this->assertFalse($this->files->available($this->cache->path('lib/Doomed.php'), static function (): void {}));
         $this->transport->release();
         $this->assertSame("<?php // again\n", \file_get_contents($this->cache->path('lib/Doomed.php')));
+
+        // Written here, then changed on the server and listed: the server's, to fetch.
+        $this->server->write('lib/Moved.php', content: "<?php // theirs\n");
+        $this->files->listed($this->cache->path('lib'));
+        $this->transport->hold = true;
+        $this->assertFalse($this->files->available($this->cache->path('lib/Moved.php'), static function (): void {}), 'listed anew');
+        $this->transport->release();
+        $this->assertSame("<?php // theirs\n", \file_get_contents($this->cache->path('lib/Moved.php')));
+
+        // A placeholder renamed over what was written: a placeholder, still.
+        $this->files->rename($this->cache->path('lib/Over.php'), $this->cache->path('lib/Refused.php'), overwrite: true);
+        $this->transport->hold = true;
+        $this->assertFalse($this->files->available($this->cache->path('lib/Refused.php'), static function (): void {}), 'renamed over');
+        $this->transport->release();
     }
 
     public function testWhoeverWatchesIsToldEvenWhenTheAskerThrows(): void
