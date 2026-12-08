@@ -888,6 +888,7 @@ final class RemoteFilesystemTest extends TestCase
         $this->transport->release();
 
         $this->assertSame(['mine'], $opened, 'the tab waiting opens ours: the server\'s copy is stale by the time it lands');
+        $this->assertSame('mine', \file_get_contents($this->cache->path('README.md')), 'and is not written over after');
     }
 
     public function testThePollPrefersTheDirectoriesOfOpenFilesAndSkipsWhileAListingRuns(): void

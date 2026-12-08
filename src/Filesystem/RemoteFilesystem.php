@@ -188,8 +188,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $relative = $this->relative($path);
 
-        // Empty: one written here since holds what was written, its upload on its way.
-        return null !== $relative && $this->index->isPlaceholder($relative) && '' === Files::tryRead($path) ? $relative : null;
+        // Empty, and no change of ours on its way: one written here since — even
+        // empty — holds what was written, its upload queued, sent or refused.
+        $ours = $this->uploading + $this->sending + $this->unsent;
+        $key = (string) $relative; // '', the root, outside the project: no placeholder
+
+        return $this->index->isPlaceholder($key) && '' === Files::tryRead($path) && !\array_key_exists($key, $ours) ? $relative : null;
     }
 
     /**
@@ -713,7 +717,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
     }
 
-    /** @param \Closure(): void $then */
     /**
      * @param \Closure(): void       $then
      * @param (\Closure(): void)|null $failed

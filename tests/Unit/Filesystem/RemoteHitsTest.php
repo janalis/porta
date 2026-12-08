@@ -242,7 +242,8 @@ final class RemoteHitsTest extends TestCase
     {
         $this->server->write('lib/Other.php', content: "<?php // other\n");
         $this->server->write('lib/Moved.php', content: "<?php // moved\n");
-        $this->files->found(['lib/Gone.php', 'lib/Other.php', 'lib/Moved.php', 'src/App.php'], $this->files->changes());
+        $this->server->write('lib/Emptied.php', content: "<?php // emptied\n");
+        $this->files->found(['lib/Gone.php', 'lib/Other.php', 'lib/Moved.php', 'src/App.php', 'lib/Emptied.php'], $this->files->changes());
         $told = [];
         $tab = function (string $file) use (&$told): void {
             $this->transport->hold = true;
@@ -270,6 +271,9 @@ final class RemoteHitsTest extends TestCase
         $tab('src/App.php');
         $this->files->remove($this->cache->path('src/App.php'));
         $this->transport->release();
+        $tab('lib/Emptied.php');
+        $this->files->dumpFile($this->cache->path('lib/Emptied.php'), content: '');
+        $this->transport->release();
 
         $this->assertSame(
             [
@@ -279,11 +283,52 @@ final class RemoteHitsTest extends TestCase
                 'lib/Other.php is not', // a placeholder moved over it: nothing to open yet
                 'src/App.php gives up',
                 'src/App.php is not', // removed: nothing to open
+                'lib/Emptied.php opens',
+                'lib/Emptied.php is here', // emptied here: empty is what was written
             ],
             $told,
             'a tab waiting for the fetch is never left blank',
         );
         $this->assertSame('mine', \file_get_contents($this->cache->path('lib/Gone.php')));
+    }
+
+    public function testOneWhoAsksAgainAsAFetchEndsWaitsForTheNextOne(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->transport->fail['src/App.php'] = 'permission denied'; // the first time only
+        $answers = [];
+        $this->files->available(
+            $this->cache->path('src/App.php'),
+            static function (): void {},
+            function () use (&$answers): void {
+                $this->transport->hold = true; // the next fetch is still on its way as this one ends
+                $this->files->watch($this->cache->path('src/App.php'), static function (bool $here) use (&$answers): void {
+                    $answers[] = $here;
+                });
+            },
+        );
+        $this->transport->release();
+
+        $this->assertSame([true], $answers, 'told how the fetch it asked for ended, not the one that was ending');
+        $this->assertSame("<?php // server\n", \file_get_contents($this->cache->path('src/App.php')));
+    }
+
+    public function testAPlaceholderEmptiedHereIsNoPlaceholderWhileItsUploadWaits(): void
+    {
+        $this->server->write('lib/Refused.php', content: "<?php\n");
+        $this->files->found(['src/App.php', 'lib/Gone.php', 'lib/Refused.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $this->files->dumpFile($this->cache->path('lib/Gone.php'), content: 'first in line');
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: ''); // queued behind it
+        $this->transport->fail['lib/Refused.php'] = 'permission denied';
+        $this->files->dumpFile($this->cache->path('lib/Refused.php'), content: ''); // refused: kept, unsent
+
+        $queued = $this->files->available($this->cache->path('src/App.php'), static function (): void {});
+        $this->transport->release();
+        $refused = $this->files->available($this->cache->path('lib/Refused.php'), static function (): void {});
+
+        $this->assertSame([true, true], [$queued, $refused], 'empty is what was written: nothing to fetch');
+        $this->assertSame(['', ''], [\file_get_contents($this->cache->path('src/App.php')), \file_get_contents($this->cache->path('lib/Refused.php'))]);
     }
 
     public function testAWatcherIsToldWhenItWillNotCome(): void

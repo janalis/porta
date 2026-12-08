@@ -31,9 +31,10 @@ final class FetchWatchers
     // @mago-expect lint:no-boolean-flag-parameter -- whether the content is here is the one fact a fetch ends with
     public function end(string $relative, bool $here, \Closure $then, ?\Closure $failed): void
     {
-        ($here ? $then : $failed ?? static function (): void {})();
+        // Taken first: one who asks again from $then or $failed waits for the next fetch, not this.
         $waiting = $this->waiting[$relative] ?? [];
         unset($this->waiting[$relative]);
+        ($here ? $then : $failed ?? static function (): void {})();
         \array_map(static fn (\Closure $done) => $done($here), $waiting);
     }
 }
