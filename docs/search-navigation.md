@@ -108,7 +108,10 @@ folder you pick as the scope is always searched, even one of those, and only
 what is skipped below it stays out. Replace All never touches
 `.porta/history`: its snapshots stay as saved, and the replace says so. It runs as async `grep` streamed
 through the event loop; the UI never blocks. A multi-line query, or a machine
-without `grep`, uses the built-in engine instead. A query with a line break in
+without `grep`, uses the built-in engine instead — as does a regex that `grep`
+would read differently from the find bar, such as a case-insensitive `\P{Lu}`
+where the two run different PCRE2 versions; on a remote project the built-in
+engine reads only the files opened here, and the panel says so. A query with a line break in
 it is matched against each whole file — a regex too, even one laid out over
 lines under `(?x)` — so there a regex's `^` is the file's start and its `$`
 the file's end (or just before its last `\n`); begin it with `(?m)` to make

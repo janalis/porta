@@ -83,10 +83,21 @@ final class GrepPcreTest extends TestCase
         $this->assertSame($mayMiss, GrepPcre::mayMiss($regex, $caseless));
     }
 
-    /** Whether this PHP reads a caseless cased letter as the one case, as the find bar does. */
-    public function testThisPhpsReadingOfACaselessCasedLetterIsSaid(): void
+    /**
+     * What grep is asked before it is handed a regex: whether it takes
+     * `(*NO_AUTO_POSSESS)` where the regex wants it, and — where this PHP
+     * reads a caseless cased letter as the one case — how it reads one, where
+     * reading any it may miss lines.
+     */
+    public function testWhatGrepIsAskedFirstIsWhatTheRegexNeeds(): void
     {
-        $this->assertSame(1 !== \preg_match('/^\p{Lu}$/iu', subject: 'a'), GrepPcre::readsOneCase());
+        $oneCase = 1 !== \preg_match('/^\p{Lu}$/iu', subject: 'a');
+
+        $this->assertSame([], \array_keys(GrepPcre::questions('a\p{Lu}', caseless: true)), 'nothing to ask');
+        $this->assertSame($oneCase ? ['onecase'] : [], \array_keys(GrepPcre::questions('a\P{Lu}', caseless: true)), 'negated');
+        $this->assertSame([], \array_keys(GrepPcre::questions('a\P{Lu}', caseless: false)), 'not caseless');
+        $this->assertSame($oneCase ? ['possess', 'onecase'] : ['possess'], \array_keys(GrepPcre::questions('\p{Lu}*+a', caseless: true)), 'possessive');
+        $this->assertSame(['-qP', GrepPcre::POSSESS_ASKED, '/dev/null'], GrepPcre::questions('a*+', caseless: false)['possess'] ?? null);
     }
 
     /** @return iterable<string, array{string, string}> a regex, and the count in it as every PCRE reads it */

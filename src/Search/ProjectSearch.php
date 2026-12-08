@@ -47,9 +47,6 @@ final class ProjectSearch
         return \str_starts_with($relPath, self::HISTORY.'/');
     }
 
-    /** The question whether a grep takes `(*NO_AUTO_POSSESS)`, per where it runs. */
-    private const string POSSESS = 'possess';
-
     /** Asks a grep whether it takes --null: 1, no `x` in nothing; 2, a usage error. */
     private const array ASK_NULL = ['--null', '-q', 'x', '/dev/null'];
 
@@ -162,8 +159,6 @@ final class ProjectSearch
             $options->regex && !SearchPattern::compiles($pattern) => $onDone([]),
             // A query spanning lines can't go through line-based grep: scan whole files.
             \str_contains($query, "\n") => $this->builtIn($this->searchMultiline($pattern, $paths, $mask), $onDone),
-            // A caseless cased letter this PHP reads as the one case, where a newer grep reading any may miss lines.
-            $options->regex && GrepPcre::readsOneCase() && GrepPcre::mayMiss($query, !$options->caseSensitive) => $this->builtIn($this->searchWithPhp($pattern, $paths, $mask), $onDone),
             default => $this->viaGrep($query, $pattern, $onDone, $options, $paths, $mask),
         };
     }
@@ -191,16 +186,26 @@ final class ProjectSearch
 
             return;
         }
-        $this->whenAnswered($grep, $options->regex ? $query : null, $where, $serverAsk, function () use ($grep, $query, $pattern, $onDone, $options, $paths, $mask, $where): void {
+        $this->whenAnswered($grep, $options->regex ? GrepPcre::questions($query, !$options->caseSensitive) : null, $where, $serverAsk, function () use (
+            $grep,
+            $query,
+            $pattern,
+            $onDone,
+            $options,
+            $paths,
+            $mask,
+            $where,
+        ): void {
             // A regex goes to the built-in engine rather than to a grep that
             // would misread it: here when -P went unanswered (it reads the
             // whole project here), and wherever it would run as ERE while
             // using what only PCRE reads (`\d+` found "ddd" in GNU's ERE) —
-            // as a regex wanting `(*NO_AUTO_POSSESS)` does where grep has not
-            // said it takes it, refused or unanswered ({@see pcre()}) —
+            // as a regex wanting `(*NO_AUTO_POSSESS)`, or one whose caseless
+            // cased letter grep may read wider, does where grep has not said
+            // it reads it so, refused or unanswered ({@see pcre()}) —
             // on a server, said to have read only the copy here, which beats a
             // wrong answer that looks whole.
-            $options->regex && (('' === $where && !$this->answers->answered('-P')) || (!$this->pcre($query, $where) && EreReading::differs($query)))
+            $options->regex && (('' === $where && !$this->answers->answered('-P')) || (!$this->pcre($query, $options, $where) && EreReading::differs($query)))
                 ? $this->builtIn($this->searchWithPhp($pattern, $paths, $mask), $onDone)
                 : $this->grep($grep, $query, $pattern, $onDone, $options, $paths, $mask, $where);
         });
@@ -211,24 +216,25 @@ final class ProjectSearch
      * and -P for a regex — asked in the background: the search waits, never
      * the loop. The two greps' answers are kept apart.
      *
-     * $regex is the query when it is one — and wants `(*NO_AUTO_POSSESS)`,
-     * grep is asked whether it takes it ({@see GrepPcre::POSSESS_ASKED}),
-     * unless -P cannot count: refused, or left unanswered.
+     * $asked is null for a literal; for a regex, what grep is asked after -P
+     * ({@see GrepPcre::questions()}) — unless -P cannot count: refused, or
+     * left unanswered.
      *
-     * @param list<string>|null $serverAsk the server's --null question, built: null when the search runs here
+     * @param array<string, list<string>>|null $asked
+     * @param list<string>|null                $serverAsk the server's --null question, built: null when the search runs here
      */
-    private function whenAnswered(string $grep, ?string $regex, string $where, ?array $serverAsk, \Closure $search): void
+    private function whenAnswered(string $grep, ?array $asked, string $where, ?array $serverAsk, \Closure $search): void
     {
         $this->answers->ask('--null'.$where, static fn (): ?array => $serverAsk ?? [$grep, ...self::ASK_NULL]);
         $questions = ['--null'.$where];
-        if (null !== $regex) {
+        if (null !== $asked) {
             $this->answers->ask('-P'.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::ASKED, '/dev/null']));
             $questions[] = '-P'.$where;
             // Not where -P cannot count — refused, or left unanswered: a slow link would time it out too. Asked
             // after it: -P still out, and then refused or unanswered, holds the search up no more.
-            if ($this->answers->mayTake('-P'.$where) && GrepPcre::wantsNoAutoPossess($regex)) {
-                $this->answers->ask(self::POSSESS.$where, fn (): ?array => $this->putTo($where, $grep, ['-qP', GrepPcre::POSSESS_ASKED, '/dev/null']), after: '-P'.$where);
-                $questions[] = self::POSSESS.$where;
+            foreach ($this->answers->mayTake('-P'.$where) ? $asked : [] as $question => $argv) {
+                $this->answers->ask($question.$where, fn (): ?array => $this->putTo($where, $grep, $argv), after: '-P'.$where);
+                $questions[] = $question.$where;
             }
         }
         // Parked till the answers it needs land; a cancel drops it.
@@ -236,14 +242,17 @@ final class ProjectSearch
     }
 
     /**
-     * Whether the grep at $where reads $regex as PCRE: it takes -P, and — for
-     * a regex that wants `(*NO_AUTO_POSSESS)` — that too; refused or
-     * unanswered, it would be handed a regex auto-possessification
-     * (PCRE2Project/pcre2#1100) may read wrong.
+     * Whether the grep at $where reads $regex as PCRE as the find bar does:
+     * it takes -P, and answered each question $regex asks after it ({@see
+     * GrepPcre::questions()}); refused or unanswered, it would be handed a
+     * regex auto-possessification (PCRE2Project/pcre2#1100) may read wrong,
+     * or one whose caseless cased letter it reads wider and misses lines with.
      */
-    private function pcre(string $regex, string $where): bool
+    private function pcre(string $regex, SearchOptions $options, string $where): bool
     {
-        return $this->answers->takes('-P'.$where) && (!GrepPcre::wantsNoAutoPossess($regex) || $this->answers->takes(self::POSSESS.$where));
+        $asked = \array_keys(GrepPcre::questions($regex, !$options->caseSensitive));
+
+        return $this->answers->takes('-P'.$where) && \array_all($asked, fn (string $question): bool => $this->answers->takes($question.$where));
     }
 
     /**
@@ -340,7 +349,7 @@ final class ProjectSearch
         // other goes to the built-in engine before this.
         $argv = fn (string $at): array => [
             ...($this->answers->takes('--null'.$at) ? ['--null'] : []),
-            ...$args($options->regex && $this->pcre($query, $at) ? '-P' : '-E'),
+            ...$args($options->regex && $this->pcre($query, $options, $at) ? '-P' : '-E'),
         ];
         $command = '' === $where ? null : $this->remote?->remoteCommand(['grep', ...$argv('@server')]);
         // Run here: a local project, or a remote one's copy, which holds only

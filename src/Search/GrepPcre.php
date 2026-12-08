@@ -77,10 +77,31 @@ final class GrepPcre
     /** The atoms without an argument that can take a CR. */
     private const array TAKE_A_CR = ['.', '\s', '\W', '\v', '\R', '\H', '\X', '\C', '\D', '\r', '\cM', '\cm'];
 
-    /** Whether $regex wants `(*NO_AUTO_POSSESS)`: grep is asked {@see POSSESS_ASKED} first. */
-    public static function wantsNoAutoPossess(string $regex): bool
+    /**
+     * How grep is asked how it reads a caseless `\p{Lu}` (its argv past its
+     * name): its own command line, an argument a line (`-z`) — `skip` is one
+     * only where it reads any cased letter. 1 is the one case, as this PHP
+     * reads it; 0, read as no answer, any; 2 — no `/proc`, as on macOS —
+     * refused (GNU grep 3.11 on PCRE2 10.42: 1; `\p{L&}` asked, 0).
+     */
+    public const array ONE_CASE_ASKED = ['-qziPd', 'skip', '(*UCP)^\p{Lu}+$', '/proc/self/cmdline'];
+
+    /**
+     * What grep is asked, after -P, before it is handed $regex as PCRE — by
+     * question, its argv past grep's name: whether it takes
+     * `(*NO_AUTO_POSSESS)`, where $regex wants it; how it reads a caseless
+     * cased letter, where a grep reading any may miss lines with it ({@see
+     * mayMiss()}). One not taken — refused, unanswered — and the built-in
+     * engine reads $regex.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function questions(string $regex, bool $caseless): array
     {
-        return '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
+        $possess = '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
+        $oneCase = self::readsOneCase() && self::mayMiss($regex, $caseless);
+
+        return \array_filter(['possess' => $possess ? ['-qP', self::POSSESS_ASKED, '/dev/null'] : [], 'onecase' => $oneCase ? self::ONE_CASE_ASKED : []]);
     }
 
     /**
@@ -88,7 +109,7 @@ final class GrepPcre
      * one case (PCRE2 10.44 or before: the desktop app's), where a grep on
      * 10.45+ reads any cased letter: {@see mayMiss()}.
      */
-    public static function readsOneCase(): bool
+    private static function readsOneCase(): bool
     {
         return !self::anyCased();
     }
@@ -100,8 +121,9 @@ final class GrepPcre
      * or in a regex that prunes its ways (a lookaround, an atomic group or a
      * possessive quantifier — `\p{Lu}*+a` missed `Ba` — a verb, a
      * condition). Elsewhere it lists more lines, which the find bar's reading
-     * filters ({@see ProjectSearch}). Such a regex goes to the built-in
-     * engine, which reads it as typed: held to the one case for grep it is no
+     * filters ({@see ProjectSearch}). Grep is asked how it reads one
+     * ({@see ONE_CASE_ASKED}); reading any, or not saying, the built-in engine
+     * reads such a regex as typed: held to the one case for grep it is no
      * longer one character class — `(?-i:\P{Lu})*\d` failing on 20,000
      * characters took 420 ms, `\P{Lu}*\d` 0.05 ms (10.49, JIT; a bracket
      * expression split the same way, 490 ms, or JIT's stack ran out).
