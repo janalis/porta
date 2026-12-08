@@ -1206,6 +1206,31 @@ final class ProjectSearchTest extends TestCase
     }
 
     /**
+     * A grep that stopped short is not the whole answer: GNU grep dies at a
+     * PCRE limit, the files after that line unread — and an ssh that dropped
+     * says nothing at all. The built-in engine reads every file then. One that
+     * only could not read a file carries on: its lines stand.
+     */
+    public function testAGrepThatStoppedShortHandsTheSearchToTheBuiltInEngine(): void
+    {
+        $project = new TempProject(['src/A.php' => "tok\n", 'src/B.php' => "tok\n"]);
+        $tools = new TempProject([], 'porta-shortgrep-');
+        $grep = static function (string $said, int $code) use ($tools): void {
+            $tools->write('grep', "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$2\" = -q ] && exit 1\necho './src/A.php:1:tok'\necho \"grep: ./src/B.php: {$said}\" >&2\nexit {$code}\n");
+            \chmod($tools->path('grep'), permissions: 0o755);
+        };
+        \putenv('PATH='.$tools->dir.':/bin');
+        $paths = fn (): array => \array_column($this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'), 'path');
+
+        $grep("exceeded PCRE's backtracking limit", code: 2);
+        $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'died at a limit: every file read');
+        $grep('Connection reset by peer', code: 255);
+        $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'never got to say');
+        $grep('Permission denied', code: 2);
+        $this->assertSame(['src/A.php'], $paths(), 'a file it could not read, passed: its lines stand');
+    }
+
+    /**
      * grep -r prints in the file system's order — ext4 hashes it, so on a CI
      * runner File7.php came before File0.php and the first files were not the
      * first rows. The results are listed by path, compared as bytes, then line.
