@@ -80,13 +80,16 @@ final class GrepPcre
     /**
      * How grep is asked how it reads a caseless `\p{Lu}` (its argv past its
      * name): its own command line, an argument a line (`--null-data`, whole
-     * lines by `-x`: a grep before 3.8 refuses `^` or `$` under `-Pz`) —
+     * lines by `-x` — grep 3.7 wraps the pattern for it, so no `(*UCP)`:
+     * `\p` needs none) —
      * `skip` is one only where it reads any cased letter. 1 is the one case,
      * as this PHP reads it; 0 any, and 2 — no `/proc`, as on macOS, or no
      * `--null-data`, as ugrep 5.0 — refused, both (GNU grep 3.11 on PCRE2
-     * 10.42: 1; `\p{L&}` asked, 0).
+     * 10.42, and grep 3.7 on PCRE 8.39: 1; `\p{L&}` asked, 0 — and 3.7 asked
+     * with `(*UCP)`, 2. Caseless `\p{Lu}` without UCP: 10.44 no `skip`,
+     * 10.49 `skip`).
      */
-    public const array ONE_CASE_ASKED = ['-qixP', '--null-data', '-d', 'skip', '(*UCP)\p{Lu}+', '/proc/self/cmdline'];
+    public const array ONE_CASE_ASKED = ['-qixP', '--null-data', '-d', 'skip', '\p{Lu}+', '/proc/self/cmdline'];
 
     /**
      * What grep is asked, after -P, before it is handed $regex as PCRE — by
@@ -124,7 +127,7 @@ final class GrepPcre
      * negated (`\P{Lu}` missed `a`), in brackets that may be (a `^` in them),
      * or in a regex that prunes its ways (a lookaround, an atomic group or a
      * possessive quantifier — `\p{Lu}*+a` missed `Ba` — a verb, a
-     * condition). Elsewhere it lists more lines, which the find bar's reading
+     * condition; a limit, which a wider reading may reach first). Elsewhere it lists more lines, which the find bar's reading
      * filters ({@see ProjectSearch}). Grep is asked how it reads one
      * ({@see ONE_CASE_ASKED}); reading any, or not saying, the built-in engine
      * reads such a regex as typed: held to the one case for grep it is no
@@ -138,10 +141,10 @@ final class GrepPcre
         $narrowed = false;
         $pruned = '' !== SearchPattern::noAutoPossess($regex, \mb_check_encoding($regex, encoding: 'UTF-8'));
         $at = 0;
-        $options = \strlen(PcreReading::leadingOptions($regex)); // `(*UCP)`, `(*CRLF)`…: no way pruned
+        $options = \strlen(PcreReading::leadingOptions($regex)); // `(*UCP)`, `(*CRLF)`…: no way pruned, but a limit
         foreach (PcreReading::pieces($regex, $caseless) as [$piece, , $behind, $ahead, $folds]) {
             $condition = '(?(' === \substr($regex, $at, length: 3);
-            $verb = $at >= $options && \str_starts_with($piece, '(*');
+            $verb = \str_starts_with($piece, '(*') && ($at >= $options || \str_starts_with($piece, '(*LIMIT_'));
             $at += \strlen($piece);
             $escapes = [];
             $brackets = \str_starts_with($piece, '[');

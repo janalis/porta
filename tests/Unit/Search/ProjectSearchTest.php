@@ -1362,7 +1362,7 @@ final class ProjectSearchTest extends TestCase
         };
         $probeOrTail = static fn (string $line): string => \str_starts_with($line, 'probe ') ? $line : $tail($line);
         $this->assertSame(
-            $anyCased ? ['-P -- (*UCP)\p{L&} .', '-P -- (*UCP)\P{L&} .'] : ['-P -- (*UCP)\p{Lu} .', 'probe (*UCP)\p{Lu}+', '-P -- (*UCP)\P{Lu} .'],
+            $anyCased ? ['-P -- (*UCP)\p{L&} .', '-P -- (*UCP)\P{L&} .'] : ['-P -- (*UCP)\p{Lu} .', 'probe \p{Lu}+', '-P -- (*UCP)\P{Lu} .'],
             \array_map($probeOrTail, \array_slice($asked(), offset: 3)),
             'run caseless (-i): as this PHP reads it — read as the one case and negated, grep asked how it reads one first',
         );
@@ -1370,7 +1370,7 @@ final class ProjectSearchTest extends TestCase
         $reading = new ProjectSearch($project->dir);
         $this->awaitSearch($reading, query: '\P{Lu}', options: new SearchOptions(regex: true));
         $this->assertSame(
-            $anyCased ? ['-P -- (*UCP)\P{L&} .', 'probe (*UCP)x'] : ['probe (*UCP)\p{Lu}+', 'probe (*UCP)x'],
+            $anyCased ? ['-P -- (*UCP)\P{L&} .', 'probe (*UCP)x'] : ['probe (*UCP)x', 'probe \p{Lu}+'],
             \array_map($probeOrTail, $sorted()), // the two probes run at once
             'a grep reading any cased letter would miss `a`: the built-in engine reads it',
         );

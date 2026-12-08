@@ -66,6 +66,8 @@ final class GrepPcreTest extends TestCase
         yield 'behind' => ['(?<=a)\p{Lu}', true, true];
         yield 'a verb' => ['\p{Lu}(*COMMIT)a', true, true];
         yield 'an option verb' => ['(*UCP)(*CRLF)a\p{Lu}', true, false];
+        yield 'a leading verb' => ['(*COMMIT)\p{Lu}a', true, true];
+        yield 'a limit' => ['(*UCP)(*LIMIT_MATCH=50)\p{Lu}+\d', true, true];
         yield 'a verb after options' => ['(*UCP)\p{Lu}(*PRUNE)a', true, true];
         yield 'a condition' => ['(a)?(?(1)\p{Lu}|b)', true, true];
         yield 'pruned, no cased letter' => ['\P{L}*+a(?!b)', true, false];
