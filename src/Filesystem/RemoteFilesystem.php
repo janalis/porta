@@ -96,6 +96,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private array $fetching = [];
     /** Who else waits for a fetch, each told — {@see watch()}. */
     private readonly FetchWatchers $watchers;
+    /** What a search found lands here — {@see found()}. */
+    private readonly HitLanding $landing;
     /** @var array<array-key, int> uploads queued and not started, by path — a later save rides the same one */
     private array $uploading = [];
     /** @var array<int, string> what each queued upload will send */
@@ -142,6 +144,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index = new RemoteIndex($this->realRoot.'/'.self::INDEX, $fs);
         $this->queue = new ChangeQueue();
         $this->watchers = new FetchWatchers();
+        $this->landing = new HitLanding($this->realRoot, $this->ours(...), $this->landDirectory(...), $this->landFile(...));
         $host = $location->remote->host ?? '';
         $this->link = new RemoteLink(
             function (string $why) use ($host): void {
@@ -188,26 +191,17 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /**
      * Files the server's grep named — not here, in a folder never listed —
      * land as placeholders, as a listing lands them: what opens one, or
-     * replaces in it, fetches it first. Not one removed or changed here.
+     * replaces in it, fetches it first. See {@see HitLanding}. A local
+     * project's hits are its own files: nothing lands.
      *
      * @param list<string> $relatives project-relative paths
      */
     public function found(array $relatives): void
     {
-        $new = \array_filter(
-            // A local project's hits are all here: none is new.
-            \array_unique($relatives),
-            fn (string $relative): bool => self::syncable($relative) && !\file_exists($this->absolute($relative)) && !$this->ours($relative),
-        );
-        \array_map(
-            function (string $relative): void {
-                $this->fs->mkdir(\dirname($this->absolute($relative)));
-                // A hit is a line: the file holds a byte at least. Its stamp comes with it.
-                $this->landFile($relative, new RemoteStamp(1, 0));
-            },
-            $new,
-        );
-        $this->index->save();
+        $syncable = \array_values(\array_filter($this->location->isRemote() ? $relatives : [], self::syncable(...)));
+        if ($this->landing->land($syncable)) {
+            $this->index->save();
+        }
     }
 
     /**
@@ -231,17 +225,19 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * Wait beside whoever waits for $relative: a fetch in flight is asked
-     * again with ITS OWN callbacks — the latest ask is the one answered, and
-     * that must stay theirs.
+     * Wait beside whoever waits for $relative: a fetch in flight is not
+     * asked again — the latest ask is the one answered, and that must stay
+     * theirs.
      *
      * @param \Closure(bool): void $done
      */
     private function watchFetch(string $relative, \Closure $done): void
     {
         $this->watchers->add($relative, $done);
-        $asked = $this->fetching[$relative] ?? ['then' => static function (): void {}, 'failed' => null];
-        $this->fetch($relative, $asked['then'], $asked['failed']);
+        // In flight: it is whoever asked first's, and answers this watcher too.
+        if (!\array_key_exists($relative, $this->fetching)) {
+            $this->fetch($relative, static function (): void {});
+        }
     }
 
     #[\Override]
@@ -718,6 +714,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if (null === $transport) {
             $this->complain();
             $failed?->__invoke();
+            $this->watchers->answer($relative, here: false);
 
             return;
         }

@@ -441,11 +441,7 @@ final class ProjectSearch
                     return;
                 }
                 $this->serverFailed = '' !== $where && GrepExit::mayHaveStopped($code, $pcre);
-                $this->cancel();
-                // What the server's grep named is there to open, here too: a
-                // hit run here is a file here already, and lands as nothing.
-                $this->remote?->found(\array_column($listed, 'path'));
-                $onDone($listed);
+                $this->done($listed, $onDone);
             },
             onChunk: function (string $chunk) use ($process, $onDone, $pattern, &$kept, &$counted, &$partial): void {
                 // A server's hits under the vendor dir it moved are dropped by
@@ -534,9 +530,20 @@ final class ProjectSearch
     /** @param callable(list<array{path: string, line: int, text: string, ranges: list<array{start: int, length: int}>}>): void $onDone */
     private function finish(string $output, callable $onDone, string $pattern): void
     {
-        $results = $this->parse($output, $pattern);
+        $this->done($this->parse($output, $pattern), $onDone);
+    }
+
+    /**
+     * The search is over: $listed is its answer. What a remote project's
+     * grep named is there to open, here too — at the cap as at the end.
+     *
+     * @param list<array{path: string, line: int, text: string, ranges: list<array{start: int, length: int}>}> $listed
+     */
+    private function done(array $listed, callable $onDone): void
+    {
         $this->cancel();
-        $onDone($results);
+        $this->remote?->found(\array_column($listed, 'path'));
+        $onDone($listed);
     }
 
     /**

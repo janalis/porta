@@ -71,12 +71,12 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame(['fetch src/App.php'], $this->transport->calls);
     }
 
-    public function testALocalProjectsHitsLandNothingAndWriteNoIndex(): void
+    /** A project no transport serves: a local one ($spec null), or a remote one no enabled plugin opens. */
+    private function unserved(string $dir, ?RemoteSpec $spec): RemoteFilesystem
     {
-        $project = new TempProject(['a.php' => "<?php\n"]);
-        $local = new RemoteFilesystem(
-            new ProjectLocation(),
-            $project->dir,
+        return new RemoteFilesystem(
+            new ProjectLocation($spec),
+            $dir,
             new readonly class implements RemoteTransportSource {
                 public function remoteTransport(RemoteSpec $spec): ?RemoteTransport
                 {
@@ -86,13 +86,76 @@ final class RemoteHitsTest extends TestCase
             new Notifier(new StatusBarWidget(), TestTui::create()),
             new Translator('en'),
             new BufferManager(),
-            new FileIndex($project->dir),
+            new FileIndex($dir),
             new EventDispatcher(),
         );
-        $local->found(['a.php']);
+    }
+
+    public function testALocalProjectsHitsLandNothingAndWriteNoIndex(): void
+    {
+        $project = new TempProject(['a.php' => "<?php\n"]);
+        $local = $this->unserved($project->dir, null);
+        $local->found(['a.php', 'deleted/meanwhile.php']);
 
         $this->assertSame("<?php\n", \file_get_contents($project->path('a.php')));
+        $this->assertDirectoryDoesNotExist($project->path('deleted'), "a local hit gone since is the user's doing: not made again");
         $this->assertFileDoesNotExist($project->path('.porta/remote-index.json'), 'nothing landed: nothing to write');
+    }
+
+    public function testAStaleHitIsNotBroughtBack(): void
+    {
+        $this->cache->write('blocked', content: 'a file where the server has a folder');
+        $this->files->found(['blocked']);
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-index.json'), 'nothing landed: nothing written');
+        $this->transport->hold = true;
+        $this->files->mkdir($this->cache->path('old'));
+        $this->files->remove($this->cache->path('old'));
+
+        $this->files->found(['old/x.php', 'deep/er/x.php', 'blocked/x.php']);
+
+        $this->assertDirectoryDoesNotExist($this->cache->path('old'), 'a folder removed here, its removal on its way');
+        $this->assertSame('a file where the server has a folder', \file_get_contents($this->cache->path('blocked')), 'passed over, the rest still landed');
+        $this->assertSame('', \file_get_contents($this->cache->path('deep/er/x.php')));
+        $index = $this->cache->path('.porta/remote-index.json');
+        $this->assertStringContainsString('deep/er/x.php', (string) \file_get_contents($index), 'what landed is known, whatever came last');
+        $this->transport->release();
+
+        // Nothing new: a large index is not written out again for it.
+        \unlink($index);
+        $this->files->found(['deep/er/x.php']);
+        $this->assertFileDoesNotExist($index);
+
+        // The folders it made are the server's as a listing knows them: listed, and gone there, they go here.
+        $this->files->listed($this->cache->dir);
+        $this->assertDirectoryDoesNotExist($this->cache->path('deep'));
+    }
+
+    public function testAHitThatCannotBeMadeIsPassedOver(): void
+    {
+        \mkdir($this->cache->path('ro'));
+        \chmod($this->cache->path('ro'), permissions: 0o555);
+        try {
+            $this->files->found(['ro/sub/x.php', 'ok.php']);
+        } finally {
+            \chmod($this->cache->path('ro'), permissions: 0o755);
+        }
+
+        $this->assertSame('', \file_get_contents($this->cache->path('ok.php')), "the search's end is not where it stops");
+        // Root writes through 0555 (a CI container): there it is made, as it may be.
+        $this->assertSame(0 !== \posix_geteuid(), !\is_dir($this->cache->path('ro/sub')));
+    }
+
+    public function testAWatcherIsToldWhenNoServerCanAnswer(): void
+    {
+        $files = $this->unserved($this->cache->dir, new RemoteSpec('ftp', 'example.org', '/'));
+        $files->found(['src/App.php']);
+        $answers = [];
+
+        $files->watch($this->cache->path('src/App.php'), static function (bool $here) use (&$answers): void {
+            $answers[] = $here;
+        });
+
+        $this->assertSame([false], $answers, 'no plugin serves it: not waited for');
     }
 
     public function testAWatcherIsToldBesideWhoeverElseWaits(): void

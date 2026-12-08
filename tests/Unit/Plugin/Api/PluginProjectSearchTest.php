@@ -44,7 +44,11 @@ final class PluginProjectSearchTest extends TestCase
 
     public function testAMatchsFileIsFetchedBeforeAToolOpensIt(): void
     {
-        $server = new TempProject(['src/A.php' => "<?php\n// needle\n", 'src/B.php' => "<?php\n// needle\n"]);
+        $server = new TempProject([
+            'src/A.php' => "<?php\n// needle\n",
+            'src/B.php' => "<?php\n// needle\n",
+            'zz/Many.php' => \str_repeat("// hay\n", ProjectSearch::MAX_RESULTS), // stopped at the cap, not at grep's end
+        ]);
         $cache = new TempProject(); // nothing opened here
         $transport = new FakeRemoteTransport($server->dir);
         $manager = new PluginManager(new EventDispatcher(), new PluginSettings($cache->dir, []));
@@ -53,6 +57,8 @@ final class PluginProjectSearchTest extends TestCase
         $this->found($api->projectSearch(), 'needle');
         $transport->fail['src/B.php'] = 'permission denied';
         $this->assertSame('', \file_get_contents($cache->path('src/A.php')), 'a match lands as a placeholder');
+        $this->found($api->projectSearch(), 'hay');
+        $this->assertFileExists($cache->path('zz/Many.php'), 'at the cap too');
         $buffers = $api->openBuffers();
         $here = [];
         EventLoop::queue(static function () use ($buffers, $cache, &$here): void {
