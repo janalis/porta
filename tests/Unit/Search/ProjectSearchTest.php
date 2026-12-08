@@ -1208,11 +1208,15 @@ final class ProjectSearchTest extends TestCase
     /**
      * A grep that stopped short is not the whole answer: GNU grep dies at a
      * PCRE limit, the files after that line unread — and an ssh that dropped
-     * says nothing at all. The built-in engine reads every file then. One that
-     * only could not read a file carries on: its lines stand.
+     * says nothing at all. The built-in engine reads every file then (which
+     * exits say so: {@see GrepExitTest}). One that only could not read a file
+     * carries on: its lines stand. A server's grep that died keeps its lines
+     * — the copy here holds only what was opened, so the built-in engine
+     * would read less — and the search says it gave up.
      */
     public function testAGrepThatStoppedShortHandsTheSearchToTheBuiltInEngine(): void
     {
+        $real = (string) new ExecutableFinder()->find('grep'); // before the fake is on the PATH
         $project = new TempProject(['src/A.php' => "tok\n", 'src/B.php' => "tok\n"]);
         $tools = new TempProject([], 'porta-shortgrep-');
         $grep = static function (string $said, int $code) use ($tools): void {
@@ -1224,10 +1228,17 @@ final class ProjectSearchTest extends TestCase
 
         $grep("exceeded PCRE's backtracking limit", code: 2);
         $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'died at a limit: every file read');
-        $grep('Connection reset by peer', code: 255);
-        $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'never got to say');
+        $grep('killed"; kill -9 $$; echo "', code: 0);
+        $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'killed: -1');
         $grep('Permission denied', code: 2);
         $this->assertSame(['src/A.php'], $paths(), 'a file it could not read, passed: its lines stand');
+
+        $dies = "case \" \$* \" in *' -rnH '*) '{$real}' \"\$@\"; echo \"grep: ./src/B.php: exceeded PCRE's backtracking limit\" >&2; exit 2;; esac";
+        [$search, $kept] = $this->serverSearchWith($dies, ['src/A.php' => "<?php\n// needle\n"]);
+        $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), "the server's lines");
+        $this->assertTrue($search->gaveUp());
+        $this->assertFalse($search->searchedLocalCopyOnly());
+        unset($kept);
     }
 
     /**

@@ -377,10 +377,22 @@ final class ProjectSearch
         $process = new AsyncProcess($command, $this->rootDir, captureStderr: true, env: [...\getenv(), 'LC_ALL' => 'C.UTF-8']);
         $started = $process->start(
             // grep's own failure (2, or 126/127 for a binary that cannot run)
-            // with nothing printed is no answer, nor is a grep that stopped
-            // short ({@see stoppedShort()}); 1 is grep saying "no match",
-            // which is one.
-            onExit: fn (int $code, string $out) => self::stoppedShort($code, $out, $process->errorOutput()) ? $fallback() : $this->finish($out, $onDone, $pattern),
+            // with nothing printed is no answer, nor, here, is a grep that
+            // stopped short ({@see GrepExit::stoppedShort()}): the built-in engine
+            // reads every line. A server's lines are all there is to read —
+            // the copy here holds only what was opened — so they stand, and
+            // a grep that died at a limit says the search gave up. 1 is grep
+            // saying "no match", which is an answer.
+            onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where): void {
+                $short = GrepExit::stoppedShort($code, $out, $process->errorOutput());
+                if ($short && ('' === $out || '' === $where)) {
+                    $fallback();
+
+                    return;
+                }
+                $this->gaveUp = GrepExit::died($process->errorOutput());
+                $this->finish($out, $onDone, $pattern);
+            },
             onChunk: function (string $chunk) use ($process, $onDone, $pattern, &$kept, &$counted, &$partial): void {
                 // A server's hits under the vendor dir it moved are dropped by
                 // parse(): counted, they stopped a search before its real hits.
@@ -466,20 +478,6 @@ final class ProjectSearch
     }
 
     /** @param callable(list<array{path: string, line: int, text: string, ranges: list<array{start: int, length: int}>}>): void $onDone */
-    /**
-     * Whether grep stopped before it read every file, so its lines are not
-     * all there are: it printed nothing on its own failure; it died at a
-     * PCRE limit — GNU grep 3.11 printed the files before the line, said
-     * `exceeded PCRE's backtracking limit` and read no file after it, exit 2
-     * (measured), where an unreadable file is said and passed, 2 as well;
-     * or it never got to say (ssh dropped, 255). The built-in engine reads
-     * every line, and says what it gave up on.
-     */
-    private static function stoppedShort(int $code, string $out, string $errors): bool
-    {
-        return $code > 2 || (2 === $code && ('' === $out || \str_contains($errors, needle: 'PCRE')));
-    }
-
     private function finish(string $output, callable $onDone, string $pattern): void
     {
         $results = $this->parse($output, $pattern);
