@@ -316,8 +316,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->index->move($source, $target);
             $this->index->save();
             $this->listed = self::movedKeys($this->listed, $source, $target);
-            $this->unsent = self::movedKeys($this->unsent, $source, $target);
-            // What was at the target is gone: what was written there is not what is there now.
+            // What was at the target is gone: what was refused or forced there is not what is there now.
+            $this->unsent = self::movedKeys(self::without($this->unsent, $target), $source, $target);
+            $this->force = self::movedKeys(self::without($this->force, $target), $source, $target);
             $this->written = self::movedKeys(self::without($this->written, $target), $source, $target);
             $this->change(
                 $target,
@@ -910,6 +911,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     private function removeRemote(string $relative, bool $isDir): void
     {
+        // Removed here: what the server refused of it, or is to be overwritten, went with it.
+        $this->unsent = self::without($this->unsent, $relative);
+        $this->force = self::without($this->force, $relative);
         $this->index->forget($relative);
         $this->index->save();
         $this->change(
