@@ -18,6 +18,7 @@ final class GrepHitsTest extends TestCase
         yield 'the root, with the NUL' => [['.'], "./src/a.php\0001:x", 'src/a.php'];
         yield "a login's banner" => [['.'], 'Last login: Tue Dec  8 12:22:55 2026', null];
         yield 'not from the root as handed' => [['.'], 'src/a.php:1:x', null];
+        yield 'the root, as ugrep names it, with the NUL' => [['.'], "src/a.php\0001:x", 'src/a.php'];
         yield 'a folder' => [['src'], 'src/a.php:1:x', 'src/a.php'];
         yield 'a folder, with the NUL' => [['src'], "src/d/a.php\0001:x", 'src/d/a.php'];
         yield 'a sibling sharing its start' => [['src'], 'src2/a.php:1:x', null];

@@ -106,14 +106,18 @@ final class GrepHits
         return $first ?? [null, '', ''];
     }
 
-    /** Whether $line begins with a path from what grep was handed, as each it printed does. */
+    /**
+     * Whether $line is grep's: it ends a name with a NUL, as no banner does —
+     * ugrep 7.8 names the root's paths `src/a`, not `./src/a` (measured) — or
+     * begins with a path from what grep was handed, as each it printed does.
+     */
     private function fromAnOperand(string $line): bool
     {
         // `./src/a` and `src/a` name one path: a `./` before either is not compared.
         $path = self::clean($line);
 
         // `.` (or `./`, '' once read) is the root: its paths begin `./`.
-        return [] === $this->operands || \array_any($this->operands, static fn (string $operand): bool => \in_array($operand, ['', '.'], strict: true)
+        return [] === $this->operands || \str_contains($line, "\0") || \array_any($this->operands, static fn (string $operand): bool => \in_array($operand, ['', '.'], strict: true)
             ? \str_starts_with($line, './')
             : \str_starts_with($path, $operand) && \in_array(\substr($path, \strlen($operand), length: 1), ['/', "\0", ':'], strict: true));
     }

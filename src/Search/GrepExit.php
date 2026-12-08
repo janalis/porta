@@ -34,7 +34,8 @@ final class GrepExit
     /**
      * Whether the built-in engine reads the search after grep ended so: here,
      * where grep stopped short ({@see stoppedShort()}); on a server, where
-     * it printed no hit ($hits: a login's banner on stdout is none) and
+     * it printed no hit, whole or cut ($hits: a login's banner on stdout is
+     * none) and
      * failed or was killed — what a server's grep
      * printed is all there is to read, the copy here holding only what was
      * opened, and its stderr is not read.

@@ -435,7 +435,7 @@ final class ProjectSearch
             onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where, $pcre): void {
                 $lines = \substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n"));
                 $listed = $this->parse($lines, $pattern);
-                if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput(), '' !== $where && $this->hits->anyHit($lines))) {
+                if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput(), '' !== $where && $this->hits->anyHit($out))) {
                     $fallback($listed);
 
                     return;

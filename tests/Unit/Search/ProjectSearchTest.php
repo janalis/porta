@@ -1335,6 +1335,12 @@ final class ProjectSearchTest extends TestCase
         $this->assertFalse($search->searchedLocalCopyOnly(), 'the server answered: nothing whole');
         $this->assertTrue($search->serverSearchFailed(), 'and may have stopped');
         unset($kept);
+        // Its first hit cut before its newline: an answer still, that may have stopped — not one read here.
+        [$search, $kept] = $this->serverSearchWith("case \" \$* \" in *' -rnH '*) printf './src/A.php\\0001:nee'; exit 255;; esac");
+        $this->assertSame([], $this->awaitSearch($search, query: 'needle'), 'a cut line is not one');
+        $this->assertFalse($search->searchedLocalCopyOnly(), 'the server began to answer');
+        $this->assertTrue($search->serverSearchFailed());
+        unset($kept);
         // A login's banner on stdout reads as `path:line:text` — `12:22:55` — but names no path grep was handed.
         $banner = "echo 'Last login: Tue Dec  8 12:22:55 2026'";
         [$search, $kept] = $this->serverSearchWith($banner);
