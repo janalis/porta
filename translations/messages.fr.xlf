@@ -4070,6 +4070,10 @@
         <source>The search on the server may have stopped early: some results may be missing</source>
         <target>La recherche sur le serveur s’est peut-être arrêtée trop tôt : des résultats peuvent manquer</target>
       </trans-unit>
+      <trans-unit id="1358">
+        <source>%count% file over 1 MiB was not searched|%count% files over 1 MiB were not searched</source>
+        <target>%count% fichier de plus de 1 Mio n’a pas été cherché|%count% fichiers de plus de 1 Mio n’ont pas été cherchés</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

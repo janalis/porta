@@ -44,7 +44,10 @@ use Porta\Widget\TerminalPanelWidget;
 use Porta\Workbench\Dock\BottomDock;
 use Porta\Workbench\Dock\DockToolTab;
 use Porta\Workbench\Dock\ResultsPanelMode;
+use Porta\Workbench\NotificationLog;
 use Porta\Workbench\Notifier;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Tui\Ansi\AnsiUtils;
 use Symfony\Component\Tui\Render\RenderContext;
 use Symfony\Component\Tui\Terminal\VirtualTerminal;
@@ -61,6 +64,9 @@ final class ProjectSearchControllerTest extends TestCase
     private BufferManager $buffers;
     private StatusBarWidget $statusBar;
 
+    /** Every warning, where the status bar shows the last one. */
+    private NotificationLog $log;
+
     private function controller(string $rootDir, ?RemoteFilesystem $remote = null): ProjectSearchController
     {
         $this->panel = new ResultsPanelWidget();
@@ -71,12 +77,13 @@ final class ProjectSearchControllerTest extends TestCase
         $tui = new Tui(terminal: new VirtualTerminal(columns: 100, rows: 20));
         $this->dock = TestBottomDock::create($tui, new TerminalPanelWidget(), $this->panel, new DebugPanelWidget());
         $this->statusBar = new StatusBarWidget();
+        $this->log = new NotificationLog(new MockClock(), new EventDispatcher());
 
         return new ProjectSearchController(
             $projectSearch,
             $this->dock,
             $this->editor,
-            new Notifier($this->statusBar, $tui),
+            new Notifier($this->statusBar, $tui, $this->log),
             $tui,
             new Translator('en'),
             $buffers,
@@ -453,7 +460,7 @@ final class ProjectSearchControllerTest extends TestCase
     public function testARemoteSearchThatMayBeShortSaysSo(): void
     {
         $server = new TempProject(['a.php' => "<?php\n// needle\n"]);
-        $cache = new TempProject();
+        $cache = new TempProject(['big.php' => "<?php\n// needle\n".\str_repeat('x', times: 1_100_000)]); // opened here, too large for the built-in engine
         $transport = new FakeRemoteTransport($server->dir);
         $remote = $transport->filesystem($cache->dir);
         $remote->listed($cache->dir);
@@ -461,7 +468,9 @@ final class ProjectSearchControllerTest extends TestCase
         $controller->open();
 
         $controller->search("<?php\n// needle");
-        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar), 'only the files opened here'), what: 'the warning');
+        $warned = fn (string $text): bool => \array_any($this->log->entries(), static fn (array $entry): bool => \str_ends_with($entry['text'], $text));
+        $this->await(static fn (): bool => $warned(' only the files opened here were'), what: 'the warning');
+        $this->assertTrue($warned(' 1 file over 1 MiB was not searched'), 'nor the large one opened here');
 
         $transport->dropsGrep = true;
         $controller->search('needle');

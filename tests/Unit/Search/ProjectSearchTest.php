@@ -1199,6 +1199,13 @@ final class ProjectSearchTest extends TestCase
         \putenv('PATH='.$noGrep->dir);
         $builtIn = $this->awaitSearch(new ProjectSearch($project->dir), query: 'needle');
         $this->assertNotSame([], $builtIn, 'the premise: the built-in search finds the needle');
+        $project->write('src/Large.php', "<?php // needle\n".\str_repeat('x', times: 1_100_000));
+        $large = new ProjectSearch($project->dir);
+        $this->assertSame($builtIn, $this->awaitSearch($large, query: 'needle'), 'a file over 1 MiB is passed over…');
+        $this->assertSame(1, $large->largeFilesPassed(), '…and counted');
+        $this->awaitSearch($large, query: 'needle', mask: '*.md');
+        $this->assertSame(0, $large->largeFilesPassed(), 'one the mask leaves out is not');
+        \unlink($project->path('src/Large.php'));
 
         $tools = new TempProject([], 'porta-badgrep-');
         $badGrep = $tools->write('grep', content: "\x00\x01 not an executable format");
@@ -1223,8 +1230,8 @@ final class ProjectSearchTest extends TestCase
     public function testAGrepThatStoppedShortHandsTheSearchToTheBuiltInEngine(): void
     {
         $real = (string) new ExecutableFinder()->find('grep'); // before the fake is on the PATH
-        // A.php's second line is past the built-in engine's size cap, as if.
-        $project = new TempProject(['src/A.php' => "tok\n", 'src/B.php' => "tok\n"]);
+        // A.php is past the built-in engine's size cap: grep's lines of it are all there are.
+        $project = new TempProject(['src/A.php' => "tok\n".\str_repeat('x', times: 1_100_000)."\n", 'src/B.php' => "tok\n"]);
         // A FIFO is passed: BSD grep -r opened one and waited on it, a search
         // that never ended, unless handed --devices=skip.
         \posix_mkfifo($project->path('src/pipe'), permissions: 0o600);
@@ -1262,6 +1269,7 @@ final class ProjectSearchTest extends TestCase
             'its line joins: one the built-in engine has too is listed once',
         );
         $this->assertFalse($search->gaveUp(), 'the built-in engine finished every line: nothing to give up');
+        $this->assertSame(0, $search->largeFilesPassed(), 'A.php, too large for it, grep read as far as it got');
         $grep('killed"; kill -9 $$; echo "', code: 0);
         $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'killed: -1');
         $grep('Permission denied', code: 2);
