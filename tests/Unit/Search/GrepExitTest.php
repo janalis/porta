@@ -24,7 +24,16 @@ final class GrepExitTest extends TestCase
         yield 'out of memory' => [2, $line, "grep: memory exhausted\n", true];
         yield 'a message not known' => [2, $line, "grep: stack overflow\n", true];
         yield 'a file it could not read, passed' => [2, $line, "grep: ./src/B.php: Permission denied\n", false];
-        yield 'passed, and warned' => [2, $line, "grep: warning: stray \\ before -\ngrep: ./src/B.php: Input/output error\ngrep: ./out: input file is also the output\n", false];
+        yield 'passed, and warned' => [
+            2,
+            $line,
+            "grep: warning: stray \\ before -\ngrep: ./d/up: warning: recursive directory loop\ngrep: ./x.sock: Operation not supported on socket\ngrep: ./out: input file is also the output\n",
+            false,
+        ];
+        yield 'warned of its colours' => [2, $line, "grep: warning: GREP_COLOR='1;32' is deprecated; use GREP_COLORS='mt=1;32'\n", false];
+        yield 'passed, said with CRLF' => [2, $line, "grep: ./src/B.php: Permission denied\r\n", false];
+        yield 'a file named warning' => [2, $line, "/usr/bin/grep: warning: exceeded PCRE's backtracking limit\n", true];
+        yield 'a file it may not have passed' => [2, $line, "grep: ./var/cache/x: No such file or directory\n", true];
         yield 'a path naming what passes' => [2, $line, "grep: ./Permission denied: exceeded PCRE's heap limit\n", true];
         yield 'died after an unreadable file' => [2, $line, "grep: ./src/C.php: Permission denied\ngrep: ./src/D.php: exhausted PCRE JIT stack\n", true];
         yield 'killed' => [-1, $line, '', true];
@@ -43,5 +52,26 @@ final class GrepExitTest extends TestCase
         $this->assertFalse(GrepExit::died(''));
         $this->assertFalse(GrepExit::died("\n"), 'nothing said');
         $this->assertTrue(GrepExit::died("grep: malloc: Cannot allocate memory\n"));
+    }
+
+    public function testWhereTheBuiltInEngineTakesOver(): void
+    {
+        $died = "grep: ./B.php: exceeded PCRE's backtracking limit\n";
+        $this->assertTrue(GrepExit::handsBack(true, 2, 'a:1:x', $died), 'here, grep that stopped short');
+        $this->assertFalse(GrepExit::handsBack(false, 2, 'a:1:x', $died), "a server's lines stand");
+        $this->assertFalse(GrepExit::handsBack(false, 255, 'a:1:x', ''), 'however it ended');
+        $this->assertTrue(GrepExit::handsBack(false, 2, '', ''), 'a server that failed, nothing printed');
+        $this->assertTrue(GrepExit::handsBack(false, -1, '', ''), 'or killed first');
+        $this->assertFalse(GrepExit::handsBack(false, 1, '', ''), 'no match is an answer');
+        $this->assertFalse(GrepExit::handsBack(false, 0, '', ''));
+    }
+
+    public function testGrepDiedMidWalkOnlyAfterItsLines(): void
+    {
+        $died = "grep: ./B.php: exceeded PCRE's backtracking limit\n";
+        $this->assertTrue(GrepExit::diedMidWalk('a:1:x', $died));
+        $this->assertFalse(GrepExit::diedMidWalk('', 'grep: unrecognized option'), 'a flag refused: no line to give up past');
+        $this->assertFalse(GrepExit::diedMidWalk('a:1:x', ''), 'killed: nothing said');
+        $this->assertFalse(GrepExit::diedMidWalk('a:1:x', "grep: ./B.php: Permission denied\n"));
     }
 }

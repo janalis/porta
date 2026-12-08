@@ -47,8 +47,15 @@ final class ProjectSearch
         return \str_starts_with($relPath, self::HISTORY.'/');
     }
 
-    /** Asks a grep whether it takes --null: 1, no `x` in nothing; 2, a usage error. */
-    private const array ASK_NULL = ['--null', '-q', 'x', '/dev/null'];
+    /**
+     * Asks a grep whether it takes --null, and --devices=skip with it: 1, no
+     * `x` in nothing; 2, a usage error. BSD grep -r opens a FIFO and waits
+     * on it — a search that never ends — and says `Operation not supported
+     * on socket` of one, which reads as grep stopping short (Porta's own
+     * `.porta/mcp.sock`); GNU grep 3.11 -r skips both unasked (measured).
+     * GNU's, BSD's and ugrep take both; BusyBox's takes neither.
+     */
+    private const array ASK_NULL = ['--null', '--devices=skip', '-q', 'x', '/dev/null'];
 
     /** The largest file the PHP walk reads: 1 MiB. */
     private const int MAX_FILE_BYTES = 1_048_576;
@@ -348,7 +355,7 @@ final class ProjectSearch
         // is handed only a regex ERE reads the same (see EreReading); any
         // other goes to the built-in engine before this.
         $argv = fn (string $at): array => [
-            ...($this->answers->takes('--null'.$at) ? ['--null'] : []),
+            ...($this->answers->takes('--null'.$at) ? ['--null', '--devices=skip'] : []),
             ...$args($options->regex && $this->pcre($query, $options, $at) ? '-P' : '-E'),
         ];
         $command = '' === $where ? null : $this->remote?->remoteCommand(['grep', ...$argv('@server')]);
@@ -385,12 +392,14 @@ final class ProjectSearch
             // with nothing printed is no answer, nor, here, is a grep that
             // stopped short ({@see GrepExit::stoppedShort()}): the built-in
             // engine reads every line, and grep's lines join its — a file
-            // past its size cap among them; what it gives up on, it says. A server's lines are all there is
+            // past its size cap among them. A server's lines are all there is
             // to read — the copy here holds only what was opened — so they
             // stand. 1 is grep saying "no match", which is an answer.
             onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where): void {
-                $short = GrepExit::stoppedShort($code, $out, $process->errorOutput());
-                if ('' === $where ? $short : '' === $out && ($code >= 2 || $code < 0)) {
+                if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput())) {
+                    // A file past the built-in engine's size cap, where grep
+                    // died, is read no further: said. (parse() adds its own.)
+                    $this->gaveUp = GrepExit::diedMidWalk($out, $process->errorOutput());
                     $fallback($this->parse($out, $pattern));
 
                     return;

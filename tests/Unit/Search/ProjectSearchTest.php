@@ -315,7 +315,10 @@ final class ProjectSearchTest extends TestCase
         $project = new TempProject(['src/A.php' => "<?php\n// 42\n"]);
         $tools = new TempProject([], 'porta-nopgrep-');
         $log = $tools->path('argv.log');
-        $tools->write('grep', "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then exit 255; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n");
+        $tools->write(
+            'grep',
+            "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$3\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then exit 255; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
+        );
         \chmod($tools->path('grep'), permissions: 0o755);
         \putenv('PATH='.$tools->dir.':/bin');
 
@@ -341,7 +344,7 @@ final class ProjectSearchTest extends TestCase
     {
         $markers = new TempProject();
         $marker = $markers->path('asked');
-        [$search, $kept] = $this->serverSearchWith("if [ \"\$1\" = --null ] && [ \"\$2\" = -q ] && [ ! -e '{$marker}' ]; then : > '{$marker}'; exit 255; fi");
+        [$search, $kept] = $this->serverSearchWith("if [ \"\$1\" = --null ] && [ \"\$3\" = -q ] && [ ! -e '{$marker}' ]; then : > '{$marker}'; exit 255; fi");
 
         $this->assertSame(['src/A.php'], \array_column($this->awaitSearch($search, query: 'needle'), 'path'), 'searched all the same');
         $this->assertFileExists($marker);
@@ -359,7 +362,7 @@ final class ProjectSearchTest extends TestCase
         $logs = new TempProject();
         $log = $logs->path('asked.log');
         // Where it runs is logged: the server's question runs in the server's project dir.
-        [$search, $kept] = $this->serverSearchWith("if [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then pwd -P >> '{$log}'; fi");
+        [$search, $kept] = $this->serverSearchWith("if [ \"\$1\" = --null ] && [ \"\$3\" = -q ]; then pwd -P >> '{$log}'; fi");
 
         $this->awaitSearch($search, query: 'needle');
         $this->awaitSearch($search, query: 'needle');
@@ -1208,7 +1211,8 @@ final class ProjectSearchTest extends TestCase
     /**
      * A grep that stopped short is not the whole answer: GNU grep dies at a
      * PCRE limit, the files after that line unread — and an ssh that dropped
-     * says nothing at all. The built-in engine reads every file then (which
+     * says nothing at all — nor does one waiting on a FIFO. The built-in
+     * engine reads every file then (which
      * exits say so: {@see GrepExitTest}), and grep's lines join its: a file
      * past its size cap stays listed. One that only could not read a file
      * carries on: its lines stand. A server's lines stand however its grep
@@ -1219,11 +1223,15 @@ final class ProjectSearchTest extends TestCase
         $real = (string) new ExecutableFinder()->find('grep'); // before the fake is on the PATH
         // A.php's second line is past the built-in engine's size cap, as if.
         $project = new TempProject(['src/A.php' => "tok\n", 'src/B.php' => "tok\n"]);
+        // A FIFO is passed: BSD grep -r opened one and waited on it, a search
+        // that never ended, unless handed --devices=skip.
+        \posix_mkfifo($project->path('src/pipe'), permissions: 0o600);
+        $this->assertCount(2, $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'), 'the real grep, past a FIFO');
         $tools = new TempProject([], 'porta-shortgrep-');
         $grep = static function (string $said, int $code) use ($tools): void {
             $tools->write(
                 'grep',
-                "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$2\" = -q ] && exit 1\necho './src/A.php:1:tok'\necho './src/A.php:2:tok'\necho \"grep: ./src/B.php: {$said}\" >&2\nexit {$code}\n",
+                "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\necho './src/A.php:1:tok'\necho './src/A.php:2:tok'\necho \"grep: ./src/B.php: {$said}\" >&2\nexit {$code}\n",
             );
             \chmod($tools->path('grep'), permissions: 0o755);
         };
@@ -1238,7 +1246,7 @@ final class ProjectSearchTest extends TestCase
             \array_map(static fn (array $hit): array => [$hit['path'], $hit['line']], $this->awaitSearch($search, query: 'tok')),
             'its line joins: one the built-in engine has too is listed once',
         );
-        $this->assertFalse($search->gaveUp(), 'the built-in engine finished every line: nothing to give up');
+        $this->assertTrue($search->gaveUp(), 'grep died on a file the built-in engine may not read: said');
         $grep('killed"; kill -9 $$; echo "', code: 0);
         $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'killed: -1');
         $grep('Permission denied', code: 2);
@@ -1296,7 +1304,7 @@ final class ProjectSearchTest extends TestCase
             // -P as $pcre says (1, taken: no match) $pcreSlow seconds on, the verb as $possess $slow on; a search says what it was asked.
             $tools->write(
                 'grep',
-                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ] && [ \"\$2\" = '(*NO_AUTO_POSSESS)x' ]; then sleep {$slow}; echo \"probe \$2\" >> '{$log}'; exit {$possess}; fi\nif [ \"\$1\" = -qP ]; then sleep {$pcreSlow}; echo \"probe \$2\" >> '{$log}'; exit {$pcre}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
+                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$3\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ] && [ \"\$2\" = '(*NO_AUTO_POSSESS)x' ]; then sleep {$slow}; echo \"probe \$2\" >> '{$log}'; exit {$possess}; fi\nif [ \"\$1\" = -qP ]; then sleep {$pcreSlow}; echo \"probe \$2\" >> '{$log}'; exit {$pcre}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
             );
             \chmod($tools->path('grep'), permissions: 0o755);
             \file_put_contents($log, data: '');
@@ -1386,7 +1394,7 @@ final class ProjectSearchTest extends TestCase
             // --null is asked too, once: it is taken, and not what this test counts.
             $tools->write(
                 'grep',
-                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$2\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; exit {$probe}; fi\nif [ \"\$1\" = -qixP ]; then echo \"probe \$5\" >> '{$log}'; exit {$oneCase}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
+                "#!/bin/sh\nif [ \"\$1\" = --null ] && [ \"\$3\" = -q ]; then exit 1; fi\nif [ \"\$1\" = -qP ]; then echo \"probe \$2\" >> '{$log}'; exit {$probe}; fi\nif [ \"\$1\" = -qixP ]; then echo \"probe \$5\" >> '{$log}'; exit {$oneCase}; fi\nprintf '%s\\n' \"\$*\" >> '{$log}'\nexit 1\n",
             );
             \chmod($tools->path('grep'), permissions: 0o755);
             \file_put_contents($log, data: '');
@@ -1617,7 +1625,7 @@ final class ProjectSearchTest extends TestCase
         $max = ProjectSearch::MAX_RESULTS;
         $tools->write(
             'grep',
-            content: "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$2\" = -q ] && exit 1\n[ \"\$1\" = -qP ] && exit 2\ni=1; while [ \$i -le {$max} ]; do echo \"./src/a.php:\$i:tok\"; i=\$((i+1)); done\nexec sleep 30\n",
+            content: "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\n[ \"\$1\" = -qP ] && exit 2\ni=1; while [ \$i -le {$max} ]; do echo \"./src/a.php:\$i:tok\"; i=\$((i+1)); done\nexec sleep 30\n",
         );
         \chmod($tools->path('grep'), permissions: 0o755);
         \putenv('PATH='.$tools->dir.':/bin');

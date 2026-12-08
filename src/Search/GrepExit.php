@@ -8,21 +8,44 @@ namespace Porta\Search;
 final class GrepExit
 {
     /**
-     * How grep says it passed a file it could not read (`grep: path: …`,
-     * the system's own words, run in C.UTF-8) and read on: GNU grep 3.11
-     * listed the files after one (measured), as after its own output file.
+     * How grep says it passed a file and read on (`grep: path: …`, run in
+     * C.UTF-8): GNU grep 3.11 listed the files after an unreadable one, and
+     * after a symlink looping back on the command line; it passes its own
+     * output file; BSD grep a socket (measured). Any other message is read
+     * as grep stopping short: the built-in engine then reads every line.
      */
     private const array PASSED = [
         'Permission denied',
-        'No such file or directory',
-        'Input/output error',
-        'Operation not permitted',
-        'Too many levels of symbolic links',
-        'No such device or address',
-        'Device not configured',
-        'Is a directory',
         'input file is also the output',
+        'warning: recursive directory loop',
+        'Operation not supported on socket',
     ];
+
+    /**
+     * How GNU grep warns of the pattern it was handed, then reads on: after
+     * its own name (`grep: warning: stray \ before -`) — a path may be
+     * `warning`, its message no such warning.
+     */
+    private const string WARNED = '/^[^:]*: warning: (?:stray \\\\ before|. at start of expression|\{\.\.\.\} at start of expression|GREP_COLOR)/';
+
+    /**
+     * Whether the built-in engine reads the search after grep ended so: here,
+     * where grep stopped short ({@see stoppedShort()}); on a server, where
+     * it printed nothing and failed or was killed — what a server's grep
+     * printed is all there is to read, the copy here holding only what was
+     * opened, and its stderr is not read.
+     */
+    // @mago-expect lint:no-boolean-flag-parameter -- where grep ran is the one fact the call carries
+    public static function handsBack(bool $local, int $code, string $out, string $errors): bool
+    {
+        return $local ? self::stoppedShort($code, $out, $errors) : '' === $out && ($code >= 2 || $code < 0);
+    }
+
+    /** Whether grep died after it printed lines: past them, it read no further. */
+    public static function diedMidWalk(string $out, string $errors): bool
+    {
+        return '' !== $out && self::died($errors);
+    }
 
     /**
      * Whether grep stopped before it read every file, so its lines are not
@@ -36,8 +59,8 @@ final class GrepExit
     }
 
     /**
-     * Whether grep's $errors say more than that it passed a file it could
-     * not read, or warned: anything else may be grep dying mid-walk — GNU
+     * Whether grep's $errors say more than that it passed a file ({@see
+     * PASSED}), or warned of its pattern ({@see WARNED}): anything else may be grep dying mid-walk — GNU
      * grep 3.11 at a PCRE limit printed the files before the line, said
      * `exceeded PCRE's backtracking limit` and read no file after it, exit
      * 2 (measured); `internal PCRE error: -27`, `memory exhausted`, `stack
@@ -45,8 +68,9 @@ final class GrepExit
      */
     public static function died(string $errors): bool
     {
-        foreach (\explode("\n", $errors) as $said) {
-            $warned = 1 === \preg_match('/^[^:]*: warning: /', $said);
+        foreach (\explode("\n", $errors) as $line) {
+            $said = \rtrim($line, characters: "\r");
+            $warned = 1 === \preg_match(self::WARNED, $said);
             $passed = \array_any(self::PASSED, static fn (string $end): bool => \str_ends_with($said, ': '.$end));
             if ('' !== $said && !$warned && !$passed) {
                 return true;
