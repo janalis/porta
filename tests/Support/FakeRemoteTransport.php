@@ -67,6 +67,9 @@ final class FakeRemoteTransport extends RemoteTransport
     /** While set, the server's grep exits 2 once it has searched — as one that could not read a file, or died at a PCRE limit. */
     public bool $grepFails = false;
 
+    /** @var list<string> the server's own environment, as its login sets it: `NAME=value` each */
+    public array $env = [];
+
     /** The failure that means the login was refused. */
     public const string LOGIN_DENIED = 'login denied';
 
@@ -191,11 +194,11 @@ final class FakeRemoteTransport extends RemoteTransport
     #[\Override]
     public function remoteCommand(array $argv): array
     {
-        $this->calls[] = 'run '.$argv[0];
+        $this->calls[] = 'run '.(\array_find($argv, static fn (string $word): bool => 'env' !== $word && !\str_contains($word, '=')) ?? ''); // the program env runs
 
         $run = $this->grepFails && \in_array('-rnH', $argv, strict: true) ? '"$@"; exit 2' : 'exec "$@"';
 
-        return ['sh', '-c', 'cd -- "$1" && shift && '.$run, 'sh', $this->root, ...$argv];
+        return [...([] === $this->env ? [] : ['env', ...$this->env]), 'sh', '-c', 'cd -- "$1" && shift && '.$run, 'sh', $this->root, ...$argv];
     }
 
     #[\Override]

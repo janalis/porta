@@ -78,13 +78,14 @@ final class ProjectSearchTest extends TestCase
     /**
      * A remote project's cache holds only what was opened; its grep runs on
      * the server, so a file nobody fetched is found — with the same paths a
-     * local search answers.
+     * local search answers, and without the GREP_OPTIONS its login may set.
      */
     public function testARemoteProjectIsSearchedOnTheServer(): void
     {
         $server = new TempProject(['src/Deep.php' => "<?php\n// needle here\n", 'vendor/x.php' => 'needle']);
         $cache = new TempProject(['src/Deep.php' => '']);
         $transport = new FakeRemoteTransport($server->dir);
+        $transport->env = ['GREP_OPTIONS=-c']; // BSD grep read it: a count for each file, no line
         $remote = $transport->filesystem($cache->dir);
 
         $results = $this->awaitSearch($search = new ProjectSearch($cache->dir, $remote), query: 'needle');
@@ -1425,7 +1426,7 @@ final class ProjectSearchTest extends TestCase
         $asked = static fn (): array => \array_values(\array_filter(\explode("\n", (string) \file_get_contents($log))));
         $tail = static fn (string $line): string => \substr($line, (int) \strrpos($line, needle: ' -- ') - 2);
         $regex = new SearchOptions(regex: true, caseSensitive: true);
-        \putenv('PATH='.$tools->dir.':/bin'); // sh for the fake server's command; grep is the stub
+        \putenv('PATH='.$tools->dir.':/bin:/usr/bin'); // sh and env for the fake server's command; grep is the stub, first
 
         $grep(1);
         $search = new ProjectSearch($project->dir);

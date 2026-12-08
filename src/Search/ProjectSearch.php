@@ -58,6 +58,14 @@ final class ProjectSearch
      */
     private const array ASK_NULL = ['--null', '--devices=skip', '-q', 'x', '/dev/null'];
 
+    /**
+     * The server's grep, run without the GREP_OPTIONS its login may set: BSD
+     * grep read `-c` from it, a count where each line was (measured), as it
+     * does here. Set empty rather than unset — POSIX env takes an assignment,
+     * not `-u` — which BSD grep reads as no option (measured).
+     */
+    private const array SERVER_GREP = ['env', 'GREP_OPTIONS=', 'grep'];
+
     /** The largest file the PHP walk reads: 1 MiB. */
     private const int MAX_FILE_BYTES = 1_048_576;
 
@@ -202,7 +210,7 @@ final class ProjectSearch
      */
     private function viaGrep(string $query, string $pattern, callable $onDone, SearchOptions $options, array $paths, string $mask): void
     {
-        $serverAsk = $this->remote?->remoteCommand(['grep', ...self::ASK_NULL]);
+        $serverAsk = $this->remote?->remoteCommand([...self::SERVER_GREP, ...self::ASK_NULL]);
         $where = null === $serverAsk ? '' : '@server';
         $grep = '' === $where ? $this->findGrep() : 'grep';
         if (null === $grep) {
@@ -288,7 +296,7 @@ final class ProjectSearch
      */
     private function putTo(string $where, string $grep, array $argv): ?array
     {
-        return '' === $where ? [$grep, ...$argv] : $this->remote?->remoteCommand(['grep', ...$argv]);
+        return '' === $where ? [$grep, ...$argv] : $this->remote?->remoteCommand([...self::SERVER_GREP, ...$argv]);
     }
 
     /**
@@ -375,7 +383,7 @@ final class ProjectSearch
             ...($this->answers->takes('--null'.$at) ? ['--null', '--devices=skip'] : []),
             ...$args($options->regex && $this->pcre($query, $options, $at) ? '-P' : '-E'),
         ];
-        $command = '' === $where ? null : $this->remote?->remoteCommand(['grep', ...$argv('@server')]);
+        $command = '' === $where ? null : $this->remote?->remoteCommand([...self::SERVER_GREP, ...$argv('@server')]);
         // Run here: a local project, or a remote one's copy, which holds only
         // what was opened — said. A server that stopped building a command
         // mid-search has no grep to run: the built-in engine reads the copy
