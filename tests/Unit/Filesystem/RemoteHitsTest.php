@@ -350,6 +350,40 @@ final class RemoteHitsTest extends TestCase
         $this->assertFileExists($this->server->path('app/App.php'));
     }
 
+    public function testAFileOpenedUnderAFolderWhoseRenameIsOnItsWayIsFetched(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $this->files->rename($this->cache->path('src'), $this->cache->path('app'));
+        $told = [];
+        $this->files->available($this->cache->path('app/App.php'), static function () use (&$told): void {
+            $told[] = 'opens';
+        });
+
+        $this->transport->release(); // the rename's answer, then the fetch's
+
+        $this->assertSame(['opens'], $told, 'asked after the rename was queued: about the file as it is now');
+        $this->assertSame("<?php // server\n", \file_get_contents($this->cache->path('app/App.php')));
+    }
+
+    public function testAFetchAnsweredAfterASaveThereLandedDoesNotWriteOverIt(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $this->transport->actNow = true; // the server reads, then takes the save; the answers wait
+        $told = [];
+        $this->files->available($this->cache->path('src/App.php'), static function () use (&$told): void {
+            $told[] = 'opens';
+        });
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine');
+        $this->transport->held = \array_reverse($this->transport->held); // the save's answer first
+
+        $this->transport->release();
+
+        $this->assertSame(['opens'], $told);
+        $this->assertSame('mine', \file_get_contents($this->cache->path('src/App.php')), 'not the bytes read before the save');
+    }
+
     public function testACopyOfWhatWasWrittenHereIsOfItsBytesNotTheServers(): void
     {
         $this->files->found(['src/App.php', 'lib/Gone.php'], $this->files->changes());

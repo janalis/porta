@@ -15,9 +15,13 @@ namespace Porta\Filesystem;
  * file back as an empty placeholder and dropped its new name, blanking the
  * open buffer, whose next save then sent the blank over the real file: such
  * a listing is dropped, and the folder listed again ({@see changedSince()}).
- * A fetch, a conflict's look at the server, a refusal answered for a path
- * moved or removed since — or under a folder that was — brought the old
- * name back, or kept a refusal under a path that is gone ({@see overtaken()}).
+ *
+ * A move or a remove is kept as it is queued, so an answer about a path asked
+ * before one follows the file ({@see whereNow()}): a refusal or a conflict is
+ * kept under its new name, or only said once it went; a fetch is not landed at
+ * a name it no longer has, nor over a change of ours queued since
+ * ({@see overtaken()}). Only what was queued after the ask counts — a rename
+ * already on its way when a file under it was asked for does not.
  */
 final class ChangeMarks
 {
@@ -28,6 +32,12 @@ final class ChangeMarks
 
     /** @var array<array-key, int> path => the number of the last change of ours to that path itself, its folder not counted */
     private array $touchedAt = [];
+
+    /** @var array<array-key, int> path => the number of the last change of ours to it queued — not answered */
+    private array $queuedAt = [];
+
+    /** @var list<array{int, string, string|null}> each move as it was queued: its number, from, to — null for a remove */
+    private array $moves = [];
 
     /**
      * Number a change of ours, and mark each path it touches and the folder
@@ -43,6 +53,30 @@ final class ChangeMarks
             $this->touchedAt[$relative] = $this->count;
             $this->changedAt[self::parent($relative)] = $this->count;
         }
+    }
+
+    /**
+     * {@see mark()} a change as it is queued.
+     *
+     * @param list<string> $relatives
+     */
+    public function queued(array $relatives): void
+    {
+        $this->mark($relatives);
+        foreach ($relatives as $relative) {
+            $this->queuedAt[$relative] = $this->count;
+        }
+    }
+
+    /**
+     * $from, and all under it, is moved to $to — or, null, removed — by a
+     * change about to be queued: numbered before it, so that change's own
+     * answers are not about a path it moved.
+     */
+    public function moving(string $from, ?string $to): void
+    {
+        ++$this->count;
+        $this->moves[] = [$this->count, $from, $to];
     }
 
     /** The number of the last change of ours: what is asked now carries it. */
@@ -64,17 +98,33 @@ final class ChangeMarks
     }
 
     /**
-     * Whether $relative itself, or a folder above it, was changed by us after
-     * number $asked — written, moved or removed: an answer about it asked
-     * before is about what is no longer there. One beside it in its folder
-     * does not count.
+     * Where what was at $relative when number $asked was asked is now — moved
+     * with it, or under a folder that moved — or null once removed or moved
+     * over.
+     */
+    public function whereNow(string $relative, int $asked): ?string
+    {
+        $now = $relative;
+        foreach ($this->moves as [$at, $from, $to]) {
+            $moved = null === $now || $at <= $asked ? null : RemoteIndex::moved($now, $from, $to ?? $from);
+            $now = match (true) {
+                null === $moved => $now,
+                null === $to => null, // removed, or moved over
+                default => $moved,
+            };
+        }
+
+        return $now;
+    }
+
+    /**
+     * Whether an answer about $relative asked at number $asked is about what
+     * is no longer there: it moved or went since, or a change of ours to it
+     * was queued since.
      */
     public function overtaken(string $relative, int $asked): bool
     {
-        $segments = \explode('/', $relative);
-        $paths = \array_map(static fn (int $length): string => \implode('/', \array_slice($segments, offset: 0, length: $length)), \range(1, \count($segments)));
-
-        return \array_any($paths, fn (string $path): bool => ($this->touchedAt[$path] ?? 0) > $asked);
+        return $relative !== $this->whereNow($relative, $asked) || ($this->queuedAt[$relative] ?? 0) > $asked;
     }
 
     private static function parent(string $relative): string

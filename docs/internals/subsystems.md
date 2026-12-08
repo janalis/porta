@@ -280,10 +280,12 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
 - `pending()` counts what is unsent — queued, or refused and kept — and
   `UnsavedChangesGuard` makes quitting and switching ask twice on it.
 - Each change is numbered (`Filesystem/ChangeMarks`), and what is asked of
-  the server carries the number it was asked at. An answer about a path
-  moved, removed or rewritten since, or under a folder that was, describes a
-  server that is gone: a listing is dropped and asked again, a fetch is not
-  landed at the old name, a conflict or refusal is said but not kept there.
+  the server carries the number it was asked at. A listing that answers after
+  a change of ours in its folder is dropped and asked again. Moves and
+  removes are kept as they are queued, so a late answer follows the file: a
+  refusal or a conflict is kept under its new name, or only said once it
+  went; a fetch is not landed at a name it no longer has, nor over a save
+  queued since. A rename over a file drops that file's upload still queued.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change
