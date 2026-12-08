@@ -552,6 +552,24 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame("<?php // two, longer still\n", \file_get_contents($this->cache->path('src/App.php')));
     }
 
+    public function testACopyRestoredToAStampFetchedBeforeIsFetchedAgain(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->files->listed($this->cache->path('src'));
+        $this->files->poll(); // the session's first round: what the walk needs, read once
+        $this->server->write('src/App.php', content: "<?php // B, longer\n");
+        \touch($this->server->path('src/App.php'), 1_700_000_000);
+        \array_map($this->files->poll(...), \range(1, 2)); // B, fetched
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine, D'); // lands as D
+
+        $this->server->write('src/App.php', content: "<?php // B, longer\n"); // restored, its time with it
+        \touch($this->server->path('src/App.php'), 1_700_000_000);
+        \array_map($this->files->poll(...), \range(1, 2));
+
+        $this->assertSame("<?php // B, longer\n", \file_get_contents($this->cache->path('src/App.php')));
+    }
+
     public function testALateListingUnderAFolderMovedSinceIsDropped(): void
     {
         $this->server->write('a/b/c/f.md', content: 'f');

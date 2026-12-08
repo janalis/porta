@@ -98,7 +98,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, int> path => the number of the last save there, moved with it */
     private array $saves = [];
     private int $saved = 0;
-    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing last asked a fetch for */
+    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing asked a fetch for, until an upload of it lands — a fetch lands that very stamp */
     private array $newer = [];
     /** @var array<int, int> upload => the number of the last save it sends */
     private array $saveOf = [];
@@ -1015,7 +1015,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function landed(string $relative, RemoteStamp $stamp): void
     {
         $this->troubled(null);
-        unset($this->force[$relative], $this->written[$relative], $this->unsent[$relative]);
+        unset($this->force[$relative], $this->written[$relative], $this->unsent[$relative], $this->newer[$relative]);
         $this->index->file($relative, $stamp, fetched: true);
         $this->index->save();
     }
