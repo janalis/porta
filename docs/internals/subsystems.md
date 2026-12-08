@@ -282,17 +282,20 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
 - Each change is numbered (`Filesystem/ChangeMarks`), and what is asked of
   the server carries the number it was asked at. A listing that answers after
   a change of ours in its folder, or a move of a folder above it, is dropped
-  and asked again. Moves and
-  removes are kept as they are queued, so a late answer follows the file: a
-  refusal or a conflict is kept under its new name, or only said once it
-  went; a fetch is not landed at a name it no longer has, nor over a save
-  queued since — unless a listing found theirs newer meanwhile, which is
-  asked for again. A rename over a file or folder drops the uploads there
-  still queued. A save queued behind a conflict was made before it was said:
-  it is checked too, never sent over theirs: a save sealed by a move is
-  checked against the stamp where the file is now. A copy of a placeholder
-  that lands late follows the file too, and is not written over a save
-  made there since — that save is checked against the copy's stamp.
+  and asked again. Moves and removes are kept as they are queued, so a late
+  answer follows the file: a refusal or a conflict is kept under its new
+  name, or only said once it went; a fetch is not landed at a name it no
+  longer has, nor over a save queued since, and one asked again after the
+  link was lost gives up if its file moved or went meanwhile. A listing that
+  finds theirs newer does not touch the stamp a save is checked against: it
+  is recorded as the fetch lands. A rename over a file or folder drops the
+  uploads there still queued.
+- Saves are numbered too. A conflict keeps the number of the last save when
+  its warning was first said: only a save after it overwrites, so one made
+  before — queued behind the conflict, or sealed by a move — is checked
+  against the stamp where the file is now. A copy of a placeholder that lands
+  late is not written over a save made there since; that save is checked
+  against the copy's stamp.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

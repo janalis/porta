@@ -597,6 +597,27 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('after the warning', \file_get_contents($this->server->path('README.md')), 'tried again as it was: to overwrite');
     }
 
+    public function testASecondConflictDoesNotTakeBackTheFirstWarningsLeave(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->server->write('README.md', content: "# someone else, longer\n");
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'A'); // sent
+        $files->dumpFile($this->cache->path('README.md'), content: 'B'); // queued behind it
+        \array_shift($this->transport->held)(); // A: a conflict, the server's copy looked at
+        \array_shift($this->transport->held)(); // said: B goes
+        $files->dumpFile($this->cache->path('other.txt'), content: 'between');
+        $files->dumpFile($this->cache->path('README.md'), content: 'C'); // after the warning: to overwrite
+        \array_shift($this->transport->held)(); // B: a conflict too
+        \array_shift($this->transport->held)(); // said again: other.txt goes
+
+        $this->transport->release();
+
+        $this->assertSame('C', \file_get_contents($this->server->path('README.md')));
+    }
+
     public function testARefusalAfterAnotherChangeThereWasAnsweredIsKept(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);

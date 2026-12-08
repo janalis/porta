@@ -730,19 +730,18 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // names a directory before what it holds.
             $this->fs->touch($path);
         }
-        $changed = null !== $known && !$stamp->equals($known);
-        if ($changed && \array_key_exists($relative, $this->fetching)) {
-            // A fetch on its way is not replaced — its asker would never be
-            // told — nor its file's stamp: what is here is still of the one
-            // known, and a save is checked against it. The fetch lands its
-            // own; the next listing asks again if that was older than this.
+        if (null !== $known && !$stamp->equals($known)) {
+            // Theirs is newer: fetched, and its stamp recorded as it lands.
+            // Until then what is here is still of the stamp known, and a save
+            // is checked against it. A fetch on its way is not replaced — its
+            // asker would never be told: the next listing asks again if what
+            // it lands was older than this.
+            \array_key_exists($relative, $this->fetching) ? null : $this->fetch($relative, static function (): void {});
+
             return;
         }
         // An empty file is all there is to fetch of one.
-        $this->index->file($relative, $stamp, (null !== $known && !$changed) || (0 === $stamp->size && 0 === \filesize($path)));
-        if ($changed) {
-            $this->fetch($relative, static function (): void {});
-        }
+        $this->index->file($relative, $stamp, null !== $known || (0 === $stamp->size && 0 === \filesize($path)));
     }
 
     /**
@@ -782,9 +781,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if ($this->ours($relative) || $this->marks->overtaken($relative, $asked)) {
                 // A change of ours is on its way, or made since it was asked — the file, or a folder above
                 // it, written, moved or removed: the server's copy is not the latest — ours, here, is (a
-                // placeholder, or nothing at all, is not): the tab opens it, or gives up.
+                // placeholder, or nothing at all, is not): the tab opens it, or gives up. Unless a
+                // placeholder was moved there since, and nothing of ours is on its way: that one is asked for.
                 $path = $this->absolute($relative);
-                $this->watchers->end($relative, \is_file($path) && null === $this->placeholder($path), $then, $failed);
+                $again = !$this->ours($relative) && $this->index->isPlaceholder($relative);
+                $again ? $this->fetch($relative, $then, $failed) : $this->watchers->end($relative, \is_file($path) && null === $this->placeholder($path), $then, $failed);
 
                 return;
             }
@@ -977,10 +978,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // was made before this was said, and is not sent over theirs.
             $answered(null);
             $warning = $this->translator->trans('%file% changed on the server — save again to overwrite', ['%file%' => $now[0] ?? $relative]);
-            \array_map(function (string $at) use ($warning): void {
-                $this->force[$at] = $this->saved;
-                $this->unsent[$at] = $warning;
-            }, $now);
+            \array_map(
+                function (string $at) use ($warning): void {
+                    $this->force[$at] ??= $this->saved; // the first warning standing: a save since it is to overwrite
+                    $this->unsent[$at] = $warning;
+                },
+                $now,
+            );
             $this->notifier->warn($warning, slot: self::SLOT);
         });
     }

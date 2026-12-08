@@ -431,6 +431,51 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame('', \file_get_contents($this->cache->path('app/App.php')), 'still a placeholder, fetched when opened again');
     }
 
+    public function testAPlaceholderMovedOverOneBeingFetchedIsFetchedInstead(): void
+    {
+        $this->server->write('lib/Other.php', content: "<?php // other\n");
+        $this->files->found(['src/App.php', 'lib/Other.php'], $this->files->changes());
+        $this->transport->hold = true;
+        $told = [];
+        $this->files->available($this->cache->path('src/App.php'), static function () use (&$told): void {
+            $told[] = 'opens';
+        });
+        $this->files->rename($this->cache->path('lib/Other.php'), $this->cache->path('src/App.php'), overwrite: true);
+        \array_pop($this->transport->held)(); // the rename lands first
+
+        $this->transport->release();
+
+        $this->assertSame(['opens'], $told);
+        $this->assertSame("<?php // other\n", \file_get_contents($this->cache->path('src/App.php')));
+    }
+
+    public function testASaveWhileAListingsFetchOfTheirsIsOnItsWayIsChecked(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->server->write('src/App.php', content: "<?php // theirs, longer\n");
+        $this->transport->hold = true;
+        $this->files->listed($this->cache->path('src'));
+        \array_shift($this->transport->held)(); // finds theirs: fetched, the answer held
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine');
+
+        $this->transport->release();
+
+        $this->assertSame("<?php // theirs, longer\n", \file_get_contents($this->server->path('src/App.php')), 'checked against the stamp known: a conflict');
+    }
+
+    public function testAFileAListingFindsUnchangedStaysCheckedOnItsNextSave(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->files->listed($this->cache->path('src')); // unchanged
+        $this->server->write('src/App.php', content: "<?php // theirs, longer\n");
+
+        $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine');
+
+        $this->assertSame("<?php // theirs, longer\n", \file_get_contents($this->server->path('src/App.php')), 'a conflict, not an overwrite');
+    }
+
     public function testALateListingUnderAFolderMovedSinceIsDropped(): void
     {
         $this->server->write('a/b/c/f.md', content: 'f');
