@@ -40,27 +40,27 @@ final readonly class OpenBuffers
     ) {}
 
     /**
-     * Whether $path is a file here. A remote project's copy holds only what
-     * was opened — a file the server's grep found may not be here yet: it is
-     * fetched first, the calling fiber (a tool's handler) waiting for it, at
-     * most $seconds. Call it before {@see open()} on a path a search gave.
+     * Whether $path is a file here, its content with it. A remote project's
+     * copy holds only what was opened: a file a search found there may be
+     * an empty placeholder still. It is fetched first, the calling fiber (a
+     * tool's handler) waiting for it, at most $seconds — never in place of
+     * whoever else waits for it, a tab the user is opening. False when it
+     * cannot come: refused, or the server out of reach.
      */
     public function here(string $path, float $seconds = 30.0): bool
     {
         $remote = $this->remote;
-        if (null !== $remote) {
-            FiberWait::within(
+        $fetched =
+            null === $remote
+            || true === FiberWait::within(
                 $seconds,
                 static function (\Closure $done) use ($remote, $path): void {
-                    if ($remote->available($path, static fn () => $done(true), static fn () => $done(false))) {
-                        $done(true);
-                    }
+                    $remote->watch($path, $done);
                 },
                 timedOut: false,
             );
-        }
 
-        return \is_file($path);
+        return $fetched && \is_file($path);
     }
 
     /**

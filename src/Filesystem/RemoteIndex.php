@@ -95,10 +95,15 @@ final class RemoteIndex
         $this->entries[$relative] = $entry;
     }
 
-    /** Write what changed since the last save. */
+    /**
+     * Write what changed since the last save — nothing, never read: a search
+     * of a local project lands no file, and writes no index for it either.
+     */
     public function save(): void
     {
-        JsonFile::write($this->fs, $this->file, $this->entries ?? []);
+        if (null !== $this->entries) {
+            JsonFile::write($this->fs, $this->file, $this->entries);
+        }
     }
 
     /** @return array<array-key, array{dir: bool, size: int, mtime: int, fetched: bool}> */

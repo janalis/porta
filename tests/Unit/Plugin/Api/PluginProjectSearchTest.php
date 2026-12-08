@@ -44,22 +44,26 @@ final class PluginProjectSearchTest extends TestCase
 
     public function testAMatchsFileIsFetchedBeforeAToolOpensIt(): void
     {
-        $server = new TempProject(['src/A.php' => "<?php\n// needle\n"]);
+        $server = new TempProject(['src/A.php' => "<?php\n// needle\n", 'src/B.php' => "<?php\n// needle\n"]);
         $cache = new TempProject(); // nothing opened here
         $transport = new FakeRemoteTransport($server->dir);
         $manager = new PluginManager(new EventDispatcher(), new PluginSettings($cache->dir, []));
         $manager->wireRuntime(TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget(), remote: $transport->filesystem($cache->dir)));
-        $buffers = $manager->api('demo', $cache->dir, new PluginSettings($cache->dir, []))->openBuffers();
+        $api = $manager->api('demo', $cache->dir, new PluginSettings($cache->dir, []));
+        $this->found($api->projectSearch(), 'needle');
+        $transport->fail['src/B.php'] = 'permission denied';
+        $this->assertSame('', \file_get_contents($cache->path('src/A.php')), 'a match lands as a placeholder');
+        $buffers = $api->openBuffers();
         $here = [];
         EventLoop::queue(static function () use ($buffers, $cache, &$here): void {
             // A tool's handler, in a fiber of its own: each waits for its fetch.
-            $here = [$buffers->here($cache->path('src/A.php')), $buffers->here($cache->path('nowhere.php')), $buffers->here($cache->path('src'))];
+            $here = [$buffers->here($cache->path('src/A.php')), $buffers->here($cache->path('src/B.php')), $buffers->here($cache->path('nowhere.php')), $buffers->here($cache->path('src'))];
         });
         $this->await(static function () use (&$here): bool {
             return [] !== $here;
         }, what: 'the fetches');
 
-        $this->assertSame([true, false, false], $here, 'fetched; on no side; a folder');
+        $this->assertSame([true, false, false, false], $here, 'fetched; refused (its empty placeholder is no content); on no side; a folder');
         $this->assertSame("<?php\n// needle\n", \file_get_contents($cache->path('src/A.php')));
     }
 

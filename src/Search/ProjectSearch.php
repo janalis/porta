@@ -442,6 +442,9 @@ final class ProjectSearch
                 }
                 $this->serverFailed = '' !== $where && GrepExit::mayHaveStopped($code, $pcre);
                 $this->cancel();
+                // What the server's grep named is there to open, here too: a
+                // hit run here is a file here already, and lands as nothing.
+                $this->remote?->found(\array_column($listed, 'path'));
                 $onDone($listed);
             },
             onChunk: function (string $chunk) use ($process, $onDone, $pattern, &$kept, &$counted, &$partial): void {

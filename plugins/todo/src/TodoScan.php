@@ -46,8 +46,7 @@ final readonly class TodoScan
                 // late answer to a ✖'d tab a silent no-op.
                 $this->api->updateList(self::TOOL, $results);
                 // A list that may not be whole says so, in Find in Files' words
-                // (core's catalogs have them): a tag never spans lines, so here
-                // the copy was read only because the server could not be.
+                // (core's catalogs have them), which it says for the same causes.
                 if ($this->engine->searchedLocalCopyOnly()) {
                     $this->api->notify($this->api->trans('The server could not be searched: only the files opened here were'), ToastSeverity::Warn);
                 }

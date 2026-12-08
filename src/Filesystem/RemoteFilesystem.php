@@ -94,6 +94,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private array $listing = [];
     /** @var array<array-key, array{then: \Closure(): void, failed: (\Closure(): void)|null}> fetches in flight: what runs when each lands, or will not */
     private array $fetching = [];
+    /** Who else waits for a fetch, each told — {@see watch()}. */
+    private readonly FetchWatchers $watchers;
     /** @var array<array-key, int> uploads queued and not started, by path — a later save rides the same one */
     private array $uploading = [];
     /** @var array<int, string> what each queued upload will send */
@@ -139,6 +141,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->realRoot = Files::canonical($rootDir);
         $this->index = new RemoteIndex($this->realRoot.'/'.self::INDEX, $fs);
         $this->queue = new ChangeQueue();
+        $this->watchers = new FetchWatchers();
         $host = $location->remote->host ?? '';
         $this->link = new RemoteLink(
             function (string $why) use ($host): void {
@@ -165,22 +168,80 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     #[\Override]
     public function available(string $path, \Closure $then, ?\Closure $failed = null): bool
     {
-        $relative = $this->relative($path);
-        // Not here yet: a placeholder, or a file in a folder never listed —
-        // which the server's grep finds, and a search hit hands on to open —
-        // but not one removed here, its removal still on its way.
-        $wanted =
-            null !== $relative
-            && match (true) {
-                $this->index->isPlaceholder($relative) => \is_file($path),
-                default => !\file_exists($path) && !$this->ours($relative),
-            };
-        if (!$wanted) {
+        $relative = $this->placeholder($path);
+        if (null === $relative) {
             return true;
         }
         $this->fetch($relative, $then, $failed);
 
         return false;
+    }
+
+    /** $path's project-relative name when what is here of it is a placeholder, its content still on the server; else null. */
+    private function placeholder(string $path): ?string
+    {
+        $relative = $this->relative($path);
+
+        return null !== $relative && $this->index->isPlaceholder($relative) && \is_file($path) ? $relative : null;
+    }
+
+    /**
+     * Files the server's grep named — not here, in a folder never listed —
+     * land as placeholders, as a listing lands them: what opens one, or
+     * replaces in it, fetches it first. Not one removed or changed here.
+     *
+     * @param list<string> $relatives project-relative paths
+     */
+    public function found(array $relatives): void
+    {
+        $new = \array_filter(
+            // A local project's hits are all here: none is new.
+            \array_unique($relatives),
+            fn (string $relative): bool => self::syncable($relative) && !\file_exists($this->absolute($relative)) && !$this->ours($relative),
+        );
+        \array_map(
+            function (string $relative): void {
+                $this->fs->mkdir(\dirname($this->absolute($relative)));
+                // A hit is a line: the file holds a byte at least. Its stamp comes with it.
+                $this->landFile($relative, new RemoteStamp(1, 0));
+            },
+            $new,
+        );
+        $this->index->save();
+    }
+
+    /**
+     * Tell $done whether $path's content is here: at once when it is, or
+     * cannot come now (no server, or out of reach); else once its fetch lands
+     * (true) or is refused (false) — beside whoever else waits for it, whose
+     * place it never takes. Out of reach mid-fetch, it is not told until the
+     * server is back.
+     *
+     * @param \Closure(bool): void $done
+     */
+    public function watch(string $path, \Closure $done): void
+    {
+        $relative = $this->placeholder($path);
+        // A placeholder is here only once a server answered: out of reach, not one is coming.
+        match (true) {
+            null === $relative => $done(true),
+            null !== $this->link->down() => $done(false),
+            default => $this->watchFetch($relative, $done),
+        };
+    }
+
+    /**
+     * Wait beside whoever waits for $relative: a fetch in flight is asked
+     * again with ITS OWN callbacks — the latest ask is the one answered, and
+     * that must stay theirs.
+     *
+     * @param \Closure(bool): void $done
+     */
+    private function watchFetch(string $relative, \Closure $done): void
+    {
+        $this->watchers->add($relative, $done);
+        $asked = $this->fetching[$relative] ?? ['then' => static function (): void {}, 'failed' => null];
+        $this->fetch($relative, $asked['then'], $asked['failed']);
     }
 
     #[\Override]
@@ -675,18 +736,23 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $this->link->failed($transport, $answer, fn () => $this->fetch($relative, $then, $failed), function () use ($relative, $answer, $failed): void {
                     $this->cannotRead($relative, $answer);
                     $failed?->__invoke();
+                    $this->watchers->answer($relative, here: false);
                 });
 
                 return;
             }
             if ($this->ours($relative)) {
-                return; // a change of ours is on its way: the server's copy is not the latest
+                // A change of ours is on its way: the server's copy is not the latest — ours, here, is.
+                $this->watchers->answer($relative, here: true);
+
+                return;
             }
             $this->troubled(null);
             $this->fs->dumpFile($this->absolute($relative), $answer->bytes);
             $this->index->file($relative, $answer->stamp, fetched: true);
             $this->index->save();
             $then();
+            $this->watchers->answer($relative, here: true);
         });
     }
 

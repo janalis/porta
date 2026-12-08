@@ -135,7 +135,7 @@ final class RemoteFilesystemTest extends TestCase
         $this->assertSame(['list '], $this->transport->calls);
     }
 
-    public function testOpeningAPlaceholderOrAFileNeverListedFetchesItThenAsksAgain(): void
+    public function testOpeningAPlaceholderFetchesItThenAsksAgain(): void
     {
         $files = $this->files();
         $files->listed($this->cache->dir);
@@ -149,29 +149,6 @@ final class RemoteFilesystemTest extends TestCase
         $this->assertSame("# hi\n", \file_get_contents($this->cache->path('README.md')));
         $this->assertTrue($files->available($this->cache->path('README.md'), static fn (): null => null), 'and fetched once only');
         $this->assertStringContainsString('Fetching README.md', $this->flashText($this->status));
-
-        // A file in a folder never listed — what the server's grep finds, and
-        // a search hit hands on to open — is fetched as a placeholder is.
-        $opened = 0;
-        $this->assertFalse($files->available($this->cache->path('src/App.php'), static function () use (&$opened): void {
-            ++$opened;
-        }));
-
-        $this->assertSame(1, $opened);
-        $this->assertFileExists($this->cache->path('src/App.php'));
-        $this->assertSame(['list ', 'fetch README.md', 'fetch src/App.php'], $this->transport->calls);
-        $this->assertTrue($files->available($this->cache->path('src/App.php'), static fn (): null => null), 'and fetched once only');
-
-        $gone = 0;
-        $this->assertFalse($files->available($this->cache->path('nowhere.txt'), static fn (): null => null, static function () use (&$gone): void {
-            ++$gone;
-        }));
-        $this->assertSame(1, $gone, 'on no side: whoever waited is told');
-
-        $this->transport->hold = true;
-        $files->remove($this->cache->path('src/App.php'));
-        $this->assertTrue($files->available($this->cache->path('src/App.php'), static fn (): null => null), 'removed here, its removal on its way: not fetched back');
-        $this->assertNotContains('fetch src/App.php', \array_slice($this->transport->calls, offset: 3));
     }
 
     public function testAnEmptyFileOnTheServerIsAlreadyAllThereIs(): void

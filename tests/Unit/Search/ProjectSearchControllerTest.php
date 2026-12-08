@@ -400,11 +400,12 @@ final class ProjectSearchControllerTest extends TestCase
      * A remote search runs on the server and finds files never fetched: their
      * placeholder is empty here, and a replace over it would skip them in
      * silence. They are fetched first, and the replace runs — once — when the
-     * last one lands, reaching the server as any save does.
+     * last one lands, reaching the server as any save does. A hit in a folder
+     * never listed here lands as a placeholder, as a listing would land it.
      */
     public function testAReplaceOverFilesNeverFetchedFetchesThemFirst(): void
     {
-        $server = new TempProject(['a.php' => "<?php // needle\n", 'b.php' => "<?php // needle\n"]);
+        $server = new TempProject(['a.php' => "<?php // needle\n", 'sub/b.php' => "<?php // needle\n"]);
         $cache = new TempProject();
         $transport = new FakeRemoteTransport($server->dir);
         $remote = $transport->filesystem($cache->dir);
@@ -413,6 +414,7 @@ final class ProjectSearchControllerTest extends TestCase
         $controller->open();
         $controller->search('needle');
         $this->awaitModalShows('b.php');
+        $this->assertSame('', \file_get_contents($cache->path('sub/b.php')), 'never listed: a placeholder now');
         $transport->hold = true;
 
         $controller->replaceAll('found');
@@ -422,7 +424,7 @@ final class ProjectSearchControllerTest extends TestCase
         $transport->release();
 
         $this->assertSame("<?php // found\n", \file_get_contents($server->path('a.php')), 'replaced, and sent');
-        $this->assertSame("<?php // found\n", \file_get_contents($server->path('b.php')));
+        $this->assertSame("<?php // found\n", \file_get_contents($server->path('sub/b.php')));
         $this->assertCount(1, \array_filter($transport->calls, static fn (string $call): bool => 'put a.php' === $call), 'once');
     }
 
