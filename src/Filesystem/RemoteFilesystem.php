@@ -98,6 +98,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, int> path => the number of the last save there, moved with it */
     private array $saves = [];
     private int $saved = 0;
+    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing last asked a fetch for */
+    private array $newer = [];
     /** @var array<int, int> upload => the number of the last save it sends */
     private array $saveOf = [];
     /** @var array<array-key, int> path => the number of the last save when its conflict was said: a save after it overwrites what the server has */
@@ -736,7 +738,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // is checked against it. A fetch on its way is not replaced — its
             // asker would never be told: the next listing asks again if what
             // it lands was older than this.
-            \array_key_exists($relative, $this->fetching) ? null : $this->fetch($relative, static function (): void {});
+            // A fetch refused, or overtaken, is not asked for again by every listing of the same stamp.
+            $asked = \array_key_exists($relative, $this->fetching) || true === ($this->newer[$relative] ?? null)?->equals($stamp);
+            $this->newer[$relative] = $stamp;
+            $asked ? null : $this->fetch($relative, static function (): void {});
 
             return;
         }
@@ -781,11 +786,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if ($this->ours($relative) || $this->marks->overtaken($relative, $asked)) {
                 // A change of ours is on its way, or made since it was asked — the file, or a folder above
                 // it, written, moved or removed: the server's copy is not the latest — ours, here, is (a
-                // placeholder, or nothing at all, is not): the tab opens it, or gives up. Unless a
-                // placeholder was moved there since, and nothing of ours is on its way: that one is asked for.
-                $path = $this->absolute($relative);
-                $again = !$this->ours($relative) && $this->index->isPlaceholder($relative);
-                $again ? $this->fetch($relative, $then, $failed) : $this->watchers->end($relative, \is_file($path) && null === $this->placeholder($path), $then, $failed);
+                // placeholder, or nothing at all, is not): the tab opens it, or gives up.
+                $this->settle($relative, $then, $failed);
 
                 return;
             }
@@ -885,6 +887,32 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
+     * A fetch of $relative overtaken: what is here now is what the asker
+     * gets — the file, or nothing — unless it is a placeholder, moved there
+     * since: that one is asked for, after the change of ours on its way
+     * there, if any, lands.
+     *
+     * @param \Closure(): void       $then
+     * @param (\Closure(): void)|null $failed
+     */
+    private function settle(string $relative, \Closure $then, ?\Closure $failed): void
+    {
+        $path = $this->absolute($relative);
+        match (true) {
+            null === $this->placeholder($path) => $this->watchers->end($relative, \is_file($path), $then, $failed),
+            $this->ours($relative) => $this->change(
+                $relative,
+                function (RemoteTransport $transport, \Closure $answered) use ($relative, $then, $failed): void {
+                    $answered(null);
+                    $this->fetch($relative, $then, $failed);
+                },
+                static function (): void {},
+            ),
+            default => $this->fetch($relative, $then, $failed),
+        };
+    }
+
+    /**
      * Ask again, once the link is back, for $relative, asked at number
      * $asked — unless it moved or went meanwhile: whoever waited is told it
      * is not here. Asked at the old name it would land there; at the new
@@ -895,7 +923,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function fetchNow(string $relative, int $asked, \Closure $then, ?\Closure $failed): void
     {
-        $relative === $this->marks->whereNow($relative, $asked) ? $this->fetch($relative, $then, $failed) : $this->watchers->end($relative, here: false, then: $then, failed: $failed);
+        $relative === $this->marks->whereNow($relative, $asked) ? $this->fetch($relative, $then, $failed) : $this->settle($relative, $then, $failed);
     }
 
     /**

@@ -224,7 +224,7 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame([true], $answers);
         $this->assertSame('mine', \file_get_contents($this->cache->path('lib/Gone.php')));
 
-        // A placeholder moved over it meanwhile: what is here is nothing yet.
+        // A placeholder moved over it meanwhile: that one is fetched once the move lands, and is here.
         $this->server->write('lib/Other.php', content: "<?php // other\n");
         $this->server->write('lib/Moved.php', content: "<?php // moved\n");
         $this->files->found(['lib/Other.php', 'lib/Moved.php'], $this->files->changes());
@@ -235,7 +235,8 @@ final class RemoteHitsTest extends TestCase
         });
         $this->files->rename($this->cache->path('lib/Moved.php'), $this->cache->path('lib/Other.php'), overwrite: true);
         $this->transport->release();
-        $this->assertSame([false], $answers);
+        $this->assertSame([true], $answers);
+        $this->assertSame("<?php // moved\n", \file_get_contents($this->cache->path('lib/Other.php')));
     }
 
     public function testATabIsToldWhenAChangeOfOursOvertakesItsFetch(): void
@@ -279,8 +280,8 @@ final class RemoteHitsTest extends TestCase
             [
                 'lib/Gone.php opens',
                 'lib/Gone.php is here',
-                'lib/Other.php gives up',
-                'lib/Other.php is not', // a placeholder moved over it: nothing to open yet
+                'lib/Other.php opens', // what was moved over it, fetched once the move lands
+                'lib/Other.php is here', // a placeholder moved over it: nothing to open yet
                 'src/App.php gives up',
                 'src/App.php is not', // removed: nothing to open
                 'lib/Emptied.php opens',
@@ -474,6 +475,43 @@ final class RemoteHitsTest extends TestCase
         $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine');
 
         $this->assertSame("<?php // theirs, longer\n", \file_get_contents($this->server->path('src/App.php')), 'a conflict, not an overwrite');
+    }
+
+    public function testAFileFoundNewerButRefusedIsNotAskedForByEveryListing(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->server->write('src/App.php', content: "<?php // theirs, unreadable\n");
+        $this->transport->fail['src/App.php'] = 'permission denied';
+        $this->files->listed($this->cache->path('src')); // finds theirs: fetched, refused
+        $this->transport->calls = [];
+
+        \array_map($this->files->poll(...), \range(1, 6));
+
+        $this->assertContains('list src', $this->transport->calls, 'listed again');
+        $this->assertNotContains('fetch src/App.php', $this->transport->calls, 'the same stamp: not asked for again');
+
+        $this->server->write('src/App.php', content: "<?php // theirs, readable again and longer\n");
+        \array_map($this->files->poll(...), \range(1, 6));
+        $this->assertSame("<?php // theirs, readable again and longer\n", \file_get_contents($this->cache->path('src/App.php')), 'a newer stamp is');
+    }
+
+    public function testAPlaceholderMovedOverOneWhileTheLinkWasDownIsFetched(): void
+    {
+        $this->server->write('lib/Other.php', content: "<?php // other\n");
+        $this->files->found(['src/App.php', 'lib/Other.php'], $this->files->changes());
+        $this->transport->down = 'connection lost';
+        $told = [];
+        $this->files->available($this->cache->path('src/App.php'), static function () use (&$told): void {
+            $told[] = 'opens';
+        });
+        $this->files->rename($this->cache->path('lib/Other.php'), $this->cache->path('src/App.php'), overwrite: true);
+        $this->transport->down = null;
+
+        $this->files->reconnect();
+
+        $this->assertSame(['opens'], $told);
+        $this->assertSame("<?php // other\n", \file_get_contents($this->cache->path('src/App.php')));
     }
 
     public function testALateListingUnderAFolderMovedSinceIsDropped(): void
