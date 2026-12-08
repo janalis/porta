@@ -1226,7 +1226,9 @@ final class ProjectSearchTest extends TestCase
         // A FIFO is passed: BSD grep -r opened one and waited on it, a search
         // that never ended, unless handed --devices=skip.
         \posix_mkfifo($project->path('src/pipe'), permissions: 0o600);
-        $this->assertCount(2, $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'), 'the real grep, past a FIFO');
+        \putenv('GREP_OPTIONS=-c'); // BSD grep read it: a count for each file, no line
+        $this->assertCount(2, $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'), 'the real grep, past a FIFO, without GREP_OPTIONS');
+        \putenv('GREP_OPTIONS');
         $tools = new TempProject([], 'porta-shortgrep-');
         $grep = static function (string $said, int $code) use ($tools): void {
             $tools->write(
@@ -1251,6 +1253,9 @@ final class ProjectSearchTest extends TestCase
         $this->assertSame(['src/A.php', 'src/B.php'], $paths(), 'killed: -1');
         $grep('Permission denied', code: 2);
         $this->assertSame(['src/A.php'], $paths(), 'a file it could not read, passed: its lines stand');
+        $tools->write('grep', "#!/bin/sh\n[ \"\$1\" = --null ] && [ \"\$3\" = -q ] && exit 1\nprintf './src/A.php:1:tok\\n./src/A.php:3:tok-cut'\nkill -9 \$\$\n");
+        $lines = \array_map(static fn (array $hit): array => [$hit['path'], $hit['line']], $this->awaitSearch(new ProjectSearch($project->dir), query: 'tok'));
+        $this->assertSame([['src/A.php', 0], ['src/B.php', 0]], $lines, 'killed mid-line: its cut line is not one');
 
         $dies = "case \" \$* \" in *' -rnH '*) '{$real}' \"\$@\"; echo \"grep: ./src/B.php: exceeded PCRE's backtracking limit\" >&2; exit 2;; esac";
         \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH); // the server's wrapper wraps the real grep

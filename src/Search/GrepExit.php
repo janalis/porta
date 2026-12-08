@@ -46,13 +46,13 @@ final class GrepExit
 
     /**
      * Whether grep stopped before it read every file, so its lines are not
-     * all there are: it printed nothing on its own failure; it said more
+     * all there are: it failed and said nothing; it said more
      * than that it passed a file ({@see died()}); or it never got to say —
      * killed (-1), or exit past 2.
      */
     public static function stoppedShort(int $code, string $out, string $errors): bool
     {
-        return $code < 0 || $code > 2 || (2 === $code && ('' === $out || self::died($errors)));
+        return $code < 0 || $code > 2 || (2 === $code && (('' === $out && '' === $errors) || self::died($errors)));
     }
 
     /**

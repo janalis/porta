@@ -387,7 +387,12 @@ final class ProjectSearch
         // where /ui does — a miss no filter of grep's lines can bring back.
         // stderr is read here only: an ssh that turns control master may keep
         // it open as it detaches, and no timeout bounds a search.
-        $process = new AsyncProcess($command, $this->rootDir, captureStderr: '' === $where, env: [...\getenv(), 'LC_ALL' => 'C.UTF-8', 'LANGUAGE' => '']); // its messages in English: GrepExit reads them
+        $process = new AsyncProcess($command, $this->rootDir, captureStderr: '' === $where, env: [
+            // No GREP_OPTIONS: BSD grep read `--color=always` from it into each line.
+            ...\array_diff_key(\getenv(), ['GREP_OPTIONS' => true]),
+            'LC_ALL' => 'C.UTF-8',
+            'LANGUAGE' => '', // its messages in English: GrepExit reads them
+        ]);
         $started = $process->start(
             // grep's own failure (2, or 126/127 for a binary that cannot run)
             // with nothing printed is no answer, nor, here, is a grep that
@@ -398,7 +403,8 @@ final class ProjectSearch
             // stand. 1 is grep saying "no match", which is an answer.
             onExit: function (int $code, string $out) use ($process, $fallback, $onDone, $pattern, $where): void {
                 if (GrepExit::handsBack('' === $where, $code, $out, $process->errorOutput())) {
-                    $fallback($this->parse($out, $pattern));
+                    // Its whole lines: a grep killed mid-write cut its last one short.
+                    $fallback($this->parse(\substr($out, offset: 0, length: (int) \strrpos($out, needle: "\n")), $pattern));
 
                     return;
                 }

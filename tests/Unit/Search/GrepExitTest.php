@@ -19,6 +19,8 @@ final class GrepExitTest extends TestCase
         yield 'no match' => [1, '', '', false];
         yield 'matched' => [0, $line, '', false];
         yield 'failed, nothing printed' => [2, '', 'grep: bad', true];
+        yield 'failed, nothing said' => [2, '', '', true];
+        yield 'no match, a file passed' => [2, '', "grep: ./var/cache: Permission denied\n", false];
         yield 'died at a PCRE limit' => [2, $line, "grep: ./src/B.php: exceeded PCRE's backtracking limit\n", true];
         yield 'an internal PCRE error' => [2, $line, "grep: ./src/B.php: internal PCRE error: -27\n", true];
         yield 'out of memory' => [2, $line, "grep: memory exhausted\n", true];
