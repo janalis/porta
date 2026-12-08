@@ -17,6 +17,7 @@ use Porta\Support\ProjectPaths;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\PreservesPath;
 use Porta\Tests\Support\PumpsLoop;
+use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Tests\Support\TestBottomDock;
 use Porta\Tests\Support\TestPluginRuntime;
@@ -42,9 +43,11 @@ final class TodoScanTest extends TestCase
 {
     use PreservesPath;
     use PumpsLoop;
+    use StatusReads;
 
     private BottomDock $dock;
     private ResultsPanelWidget $results;
+    private StatusBarWidget $status;
 
     protected function setUp(): void
     {
@@ -66,7 +69,7 @@ final class TodoScanTest extends TestCase
         $this->dock = TestBottomDock::create($tui, new TerminalPanelWidget(), $this->results, new DebugPanelWidget());
         $manager->wireRuntime(TestPluginRuntime::create(
             new CodeEditorWidget(),
-            new StatusBarWidget(),
+            $this->status = new StatusBarWidget(),
             $tui,
             dock: new DockToolController($manager, $this->dock, new ProjectPaths($project->dir)),
             remote: $remote,
@@ -149,6 +152,18 @@ final class TodoScanTest extends TestCase
         $this->await(fn (): bool => !\str_contains($this->results->statusText(), 'searching'), what: 'the scan to finish');
 
         $this->assertStringContainsString('TODO on the server', $this->panel(), 'every file is on the server, not here');
+        $this->assertStringNotContainsString('server', $this->flashText($this->status), 'a whole list says nothing');
+
+        $transport->dropsGrep = true;
+        $scan();
+        $this->await(fn (): bool => !\str_contains($this->results->statusText(), 'searching'), what: 'the scan to finish');
+        $this->assertSame('The search on the server may have stopped early: some results may be missing', $this->flashText($this->status), 'a list that may not be whole says so');
+
+        $transport->dropsGrep = false;
+        $transport->env = ['PATH=/nonexistent']; // a server with no grep
+        $scan();
+        $this->await(fn (): bool => !\str_contains($this->results->statusText(), 'searching'), what: 'the scan to finish');
+        $this->assertSame('The server could not be searched: only the files opened here were', $this->flashText($this->status));
     }
 
     public function testARescanReusesTheSameTabRatherThanAppending(): void

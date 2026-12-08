@@ -122,6 +122,7 @@ final class AbstractToolPluginTest extends TestCase
             TestWorkspaceEditor::create(),
             TestParticipants::create(),
             TestProjectSwitcher::create(),
+            null,
         ));
 
         return $manager->api($pluginName, $this->project->dir, $settings);

@@ -158,6 +158,7 @@ final class PluginApiTest extends TestCase
                     TestWorkspaceEditor::create($this->buffers, \sys_get_temp_dir()),
                     TestParticipants::create(),
                     TestProjectSwitcher::create($projectEvents = new EventDispatcher(), buffers: $this->buffers),
+                    null,
                 ),
             );
             $projectEvents->addListener(ProjectOpenRequested::class, function (ProjectOpenRequested $e): void {
@@ -520,6 +521,7 @@ final class PluginApiTest extends TestCase
                 workspaceEditor: TestWorkspaceEditor::create(),
                 participants: TestParticipants::create(),
                 projects: TestProjectSwitcher::create(),
+                remote: null,
             ),
         );
         $api = $manager->api('demo', $project->dir, $settings);
@@ -1303,6 +1305,7 @@ final class PluginApiTest extends TestCase
             TestWorkspaceEditor::create(),
             TestParticipants::create(),
             TestProjectSwitcher::create(),
+            null,
         ));
         $api = $manager->api('demo', $project->dir, new PluginSettings($project->dir, [], null, self::projectScope($project->dir)));
 
@@ -1443,6 +1446,7 @@ final class PluginApiTest extends TestCase
             TestWorkspaceEditor::create(),
             TestParticipants::create(),
             TestProjectSwitcher::create(),
+            null,
         ));
 
         return $manager->api('demo', rootDir: '/p', settings: new PluginSettings('/p', [], null, self::projectScope('/p')));

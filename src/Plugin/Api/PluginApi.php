@@ -1452,7 +1452,7 @@ final class PluginApi
     {
         $runtime = ($this->runtime)();
 
-        return new OpenBuffers($runtime->buffers, $runtime->saver, $runtime->documents, $runtime->files, $runtime->workspaceEditor);
+        return new OpenBuffers($runtime->buffers, $runtime->saver, $runtime->documents, $runtime->files, $runtime->workspaceEditor, $runtime->remote);
     }
 
     /**

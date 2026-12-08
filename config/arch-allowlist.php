@@ -375,6 +375,7 @@ return [
         'SymfonyLsp>Support',
         'Terminal>Support',
         'Terminal>Ui',
+        'Todo>Overlay', // the warning a partial list raises
         'Todo>Plugin',
         'Todo>Search',
         'Todo>Workbench',

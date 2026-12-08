@@ -123,6 +123,7 @@ final class AbstractAnalyzerPluginTest extends TestCase
             TestWorkspaceEditor::create(),
             TestParticipants::create(),
             TestProjectSwitcher::create(),
+            null,
         ));
 
         return $this->manager->api('demo', $this->project->dir, $settings);

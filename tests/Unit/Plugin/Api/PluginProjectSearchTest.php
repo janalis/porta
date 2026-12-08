@@ -14,6 +14,7 @@ use Porta\Tests\Support\TempProject;
 use Porta\Tests\Support\TestPluginRuntime;
 use Porta\Widget\CodeEditorWidget;
 use Porta\Widget\StatusBarWidget;
+use Revolt\EventLoop;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
@@ -39,6 +40,27 @@ final class PluginProjectSearchTest extends TestCase
         $this->assertFalse($engine->searchedLocalCopyOnly());
         $this->assertSame([], $this->found($engine, "<?php\n// needle"), 'across lines, the copy here is read…');
         $this->assertTrue($engine->searchedLocalCopyOnly(), '…and the engine says so');
+    }
+
+    public function testAMatchsFileIsFetchedBeforeAToolOpensIt(): void
+    {
+        $server = new TempProject(['src/A.php' => "<?php\n// needle\n"]);
+        $cache = new TempProject(); // nothing opened here
+        $transport = new FakeRemoteTransport($server->dir);
+        $manager = new PluginManager(new EventDispatcher(), new PluginSettings($cache->dir, []));
+        $manager->wireRuntime(TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget(), remote: $transport->filesystem($cache->dir)));
+        $buffers = $manager->api('demo', $cache->dir, new PluginSettings($cache->dir, []))->openBuffers();
+        $here = [];
+        EventLoop::queue(static function () use ($buffers, $cache, &$here): void {
+            // A tool's handler, in a fiber of its own: each waits for its fetch.
+            $here = [$buffers->here($cache->path('src/A.php')), $buffers->here($cache->path('nowhere.php')), $buffers->here($cache->path('src'))];
+        });
+        $this->await(static function () use (&$here): bool {
+            return [] !== $here;
+        }, what: 'the fetches');
+
+        $this->assertSame([true, false, false], $here, 'fetched; on no side; a folder');
+        $this->assertSame("<?php\n// needle\n", \file_get_contents($cache->path('src/A.php')));
     }
 
     /** @return list<array{path: string, line: int, text: string, ranges: list<array{start: int, length: int}>}> */

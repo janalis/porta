@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\Todo;
 
+use Porta\Overlay\State\ToastSeverity;
 use Porta\Plugin\Api\PluginApi;
 use Porta\Search\ProjectSearch;
 use Porta\Search\SearchOptions;
@@ -44,6 +45,15 @@ final readonly class TodoScan
                 // No staleness check here: publishing by id is what makes a
                 // late answer to a ✖'d tab a silent no-op.
                 $this->api->updateList(self::TOOL, $results);
+                // A list that may not be whole says so, in Find in Files' words
+                // (core's catalogs have them): a tag never spans lines, so here
+                // the copy was read only because the server could not be.
+                if ($this->engine->searchedLocalCopyOnly()) {
+                    $this->api->notify($this->api->trans('The server could not be searched: only the files opened here were'), ToastSeverity::Warn);
+                }
+                if ($this->engine->serverSearchFailed()) {
+                    $this->api->notify($this->api->trans('The search on the server may have stopped early: some results may be missing'), ToastSeverity::Warn);
+                }
             },
             new SearchOptions(regex: true, caseSensitive: true),
         );

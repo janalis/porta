@@ -71,6 +71,6 @@ final readonly class PluginRuntime
         public Participants $participants,
         public ProjectSwitcher $projects,
         /** Where a remote project's commands run: its grep, for {@see PluginApi::projectSearch()}. */
-        public ?RemoteFilesystem $remote = null,
+        public ?RemoteFilesystem $remote,
     ) {}
 }

@@ -899,6 +899,8 @@ $engine->search('TODO', function (array $rows) use ($api, $engine): void {
   a scan that replaces itself, take a new one for searches that must not. Pass
   one `GrepAnswers` to every engine so grep is asked what it takes only once.
 - Not during `activate()`: build it on the first search.
+- A match's file may not be in the copy here: `openBuffers()->here($path)`
+  fetches it before you open it.
 
 ### Ambient state in the status bar
 
@@ -1017,6 +1019,7 @@ $why = $buffers->save($path);             // null once saved
 | --- | --- |
 | `files(): list<array>` | Every open TEXT tab in tab order, `['path' => absolute, 'dirty' => bool]`; viewer tabs are left out |
 | `text(string $path): ?string` | An open buffer's text, unsaved edits included; null when no text tab has it open |
+| `here(string $path, float $seconds = 30.0): bool` | Whether `$path` is a file here. On a project opened on a server, the copy here holds only what was opened, and a path a search gave may not be here yet: it is fetched first, your handler's fiber waiting for it (at most `$seconds`). Ask it before `open()` or `$api->openFile()` on such a path |
 | `open(string $path): ?string` | Open a file as a text tab BEHIND the one in front — no tab comes forward, no focus moves — so it can be changed where the user sees it without being taken there. Null once it is open as text, else why not (not a file, an image, too large) |
 | `selection(string $path): ?array` | What is selected in it: `['line', 'column', 'endLine', 'endColumn', 'text']`, 0-based line and byte column as `caretPosition()` gives them, the start first. Null when nothing is |
 | `edit(string $path, int $line, int $column, int $endLine, int $endColumn, string $text): ?string` | Replace a range with `$text`, in the same 0-based lines and byte columns, the end exclusive; an empty range inserts. It is ONE undo step and it is not saved; the editor and the language server hear of it. Null once applied, else why not: not open as text, or not a range of the document |

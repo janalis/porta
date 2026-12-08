@@ -166,7 +166,16 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function available(string $path, \Closure $then, ?\Closure $failed = null): bool
     {
         $relative = $this->relative($path);
-        if (null === $relative || !$this->index->isPlaceholder($relative) || !\is_file($path)) {
+        // Not here yet: a placeholder, or a file in a folder never listed —
+        // which the server's grep finds, and a search hit hands on to open —
+        // but not one removed here, its removal still on its way.
+        $wanted =
+            null !== $relative
+            && match (true) {
+                $this->index->isPlaceholder($relative) => \is_file($path),
+                default => !\file_exists($path) && !$this->ours($relative),
+            };
+        if (!$wanted) {
             return true;
         }
         $this->fetch($relative, $then, $failed);

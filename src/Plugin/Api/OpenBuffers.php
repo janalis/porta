@@ -9,9 +9,11 @@ use Porta\Editor\BufferSaver;
 use Porta\Editor\DocumentReplacer;
 use Porta\Editor\FileOpener;
 use Porta\Editor\OpenFocus;
+use Porta\Filesystem\RemoteFilesystem;
 use Porta\Lsp\Uri;
 use Porta\Lsp\WorkspaceEditor;
 use Porta\Lsp\WorkspaceEditOutcome;
+use Porta\Support\FiberWait;
 
 /**
  * The open buffers, for a plugin: which files are open and which hold edits
@@ -34,7 +36,32 @@ final readonly class OpenBuffers
         private DocumentReplacer $replacer,
         private FileOpener $files,
         private WorkspaceEditor $workspace,
+        private ?RemoteFilesystem $remote,
     ) {}
+
+    /**
+     * Whether $path is a file here. A remote project's copy holds only what
+     * was opened — a file the server's grep found may not be here yet: it is
+     * fetched first, the calling fiber (a tool's handler) waiting for it, at
+     * most $seconds. Call it before {@see open()} on a path a search gave.
+     */
+    public function here(string $path, float $seconds = 30.0): bool
+    {
+        $remote = $this->remote;
+        if (null !== $remote) {
+            FiberWait::within(
+                $seconds,
+                static function (\Closure $done) use ($remote, $path): void {
+                    if ($remote->available($path, static fn () => $done(true), static fn () => $done(false))) {
+                        $done(true);
+                    }
+                },
+                timedOut: false,
+            );
+        }
+
+        return \is_file($path);
+    }
 
     /**
      * Open a file as a text tab BEHIND the one the user is on — no tab comes
