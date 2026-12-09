@@ -291,9 +291,10 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   of ours is queued, else the tab gives up. A listing that finds theirs
   newer does not touch the stamp a save is checked against: it is recorded
   as the fetch lands. A rename or a copy over a file or folder, a remove,
-  and a move out of the project drop the uploads there still queued; a late
-  answer about what was replaced is only said. A conflict check the link
-  dropped is made again once it is back, not called a conflict.
+  and a move out of the project drop the uploads there still queued; after
+  a rename over or a remove, a late answer about what was there is only
+  said (one under a copy lands there: the copy is checked against it). A
+  conflict check the link dropped is made again once it is back.
 - Saves are numbered too. A conflict keeps the number of the last save when
   its warning was first said: only a save after it overwrites, so one made
   before — queued behind the conflict, or sealed by a move — is checked
@@ -312,7 +313,9 @@ refused login (`RemoteTransport::refusesLogin()`) waits `LOGIN_PAUSE` instead,
 or until the transport calls `retryNow()` — the ftp plugin does once a
 password is kept — or the cell's **Reconnect Now**. A conflict is checked
 against the server's bytes first: an upload that landed and lost its answer
-with the link is adopted, not reported.
+with the link is adopted, not reported. A remove that fails where its
+folder's listing shows nothing by that name is done: never sent, or gone
+already (FTP's `DELE` answers 550).
 
 **The whole tree is walked once a session.** The first poll after the tree's
 own listings asks the transport's optional `walk()` for every entry. Like

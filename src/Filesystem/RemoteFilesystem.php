@@ -1046,6 +1046,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->force = self::without($this->force, $relative);
         $this->written = self::without($this->written, $relative);
         $this->saves = self::without($this->saves, $relative);
+        $this->newer = self::without($this->newer, $relative);
     }
 
     private function landed(string $relative, RemoteStamp $stamp): void
@@ -1080,7 +1081,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index->save();
         $this->change(
             $relative,
-            static fn (RemoteTransport $transport, \Closure $answered) => $transport->remove($relative, $isDir, $answered),
+            fn (RemoteTransport $transport, \Closure $answered) => $this->link->remove($transport, $relative, $isDir, $answered),
             fn (string $why) => $this->cannotChange($relative, $why),
         );
     }
@@ -1101,9 +1102,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        // What was queued there is not what is there now, and a save from now on is queued behind this;
-        // an answer still on its way for what was there is no longer about this file.
-        $this->marks->moving($target, to: null);
+        // What was queued there is not what is there now, and a save from now on is queued behind this.
+        // One on its way still lands there — this one is checked against what it left — or is refused
+        // over theirs, which this one is too.
         $this->drop($target);
         $this->seal($target);
         // What was refused or forced there is not what is there now: its upload's own answer is.

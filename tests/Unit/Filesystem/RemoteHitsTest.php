@@ -588,6 +588,27 @@ final class RemoteHitsTest extends TestCase
         $this->assertNotContains('fetch src/B.php', $this->transport->calls, 'asked for once: the refusal is not said again under the new name');
     }
 
+    public function testANewerCopyRefusedIsNotAskedForAgainWhenMovedOverAnotherRefused(): void
+    {
+        $this->server->write('src/B.php', content: "<?php // b\n");
+        $this->files->found(['src/App.php', 'src/B.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->files->available($this->cache->path('src/B.php'), static fn (): null => null);
+        $this->files->listed($this->cache->path('src'));
+        $this->files->poll(); // the session's first round: what the walk needs, read once
+        $this->server->write('src/App.php', content: "<?php // theirs, longer\n");
+        $this->server->write('src/B.php', content: "<?php // theirs too, longer\n");
+        $this->transport->fail = ['src/App.php' => 'Permission denied', 'src/B.php' => 'Permission denied'];
+        \array_map($this->files->poll(...), \range(1, 2));
+        $this->assertSame([], $this->transport->fail, 'both found newer, both refused');
+
+        $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/B.php'), overwrite: true);
+        $this->transport->calls = [];
+        \array_map($this->files->poll(...), \range(1, 2));
+
+        $this->assertNotContains('fetch src/B.php', $this->transport->calls, 'what was refused at B went with it: the moved one is not asked for again');
+    }
+
     public function testALateListingUnderAFolderMovedSinceIsDropped(): void
     {
         $this->server->write('a/b/c/f.md', content: 'f');

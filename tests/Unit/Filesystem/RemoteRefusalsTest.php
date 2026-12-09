@@ -683,7 +683,6 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'what was refused there is not what is there now');
     }
 
-    /** README.md saved over a change on the server: refused as a conflict, the server's copy being looked at — that answer held. */
     public function testALinkLostWhileAConflictIsCheckedIsWaitedOutNotCalledOne(): void
     {
         $status = new StatusBarWidget();
@@ -705,15 +704,65 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertStringNotContainsString('changed on the server', $this->flashText($status));
     }
 
-    public function testAnAnswerForWhatACopyReplacedIsNotKeptOnTheCopy(): void
+    public function testACopyOverASaveOnItsWayIsCheckedAgainstWhatThatSaveLeft(): void
     {
-        $files = $this->inConflict(new StatusBarWidget()); // refused as changed, theirs being read
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, saved'); // on its way
         $files->dumpFile($this->cache->path('OTHER.md'), content: 'other');
         $files->copy($this->cache->path('OTHER.md'), $this->cache->path('README.md'));
+        $this->transport->hold = false;
 
-        \array_shift($this->transport->held)(); // theirs: a conflict — about what the copy replaced
+        $this->transport->release();
 
-        $this->assertSame(2, $files->pending(), 'the two uploads still queued; nothing kept for bytes no longer there');
+        $this->assertSame('other', \file_get_contents($this->server->path('README.md')), 'the save landed, then the copy over it');
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'no conflict with our own save');
+    }
+
+    public function testARemoveOfWhatTheServerNeverGotIsDone(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->mkdir($this->cache->path('n')); // on its way first
+        $files->dumpFile($this->cache->path('docs/other.txt'), content: 'x'); // queued behind it — the root has an other.txt
+        $files->remove($this->cache->path('docs/other.txt'));
+        $this->transport->fail['docs/other.txt'] = 'docs/other.txt: 550 No such file'; // as FTP's DELE answers
+        $this->transport->hold = false;
+
+        $this->transport->release();
+
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing there to remove: done');
+        $this->assertStringNotContainsString('Cannot change', $this->flashText($status));
+    }
+
+    public function testARemoveRefusedOfWhatIsThereIsStillRefused(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $this->transport->fail['other.txt'] = 'denied';
+
+        $files->remove($this->cache->path('other.txt'));
+
+        $this->assertFileExists($this->server->path('other.txt'));
+        $this->assertSame('Cannot change other.txt on the server: denied', $this->flashText($status));
+    }
+
+    public function testARemoveRefusedWhoseFolderCannotBeListedIsStillRefused(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $this->transport->fail = ['other.txt' => 'denied', '' => 'cannot list']; // the root lists again for the link
+
+        $files->remove($this->cache->path('other.txt'));
+
+        $this->assertSame('Cannot change other.txt on the server: denied', $this->flashText($status));
     }
 
     public function testASaveQueuedBeforeItsFileWasRemovedIsNotSent(): void
@@ -734,6 +783,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame(0, $files->pending());
     }
 
+    /** README.md saved over a change on the server: refused as a conflict, the server's copy being looked at — that answer held. */
     private function inConflict(StatusBarWidget $status): RemoteFilesystem
     {
         $files = $this->transport->filesystem($this->cache->dir, $status);

@@ -476,10 +476,9 @@ final class RemoteFilesystemTest extends TestCase
     {
         $files = $this->files();
         $this->transport->hold = true;
-        $files->mkdir($this->cache->path('a'));
-        $files->dumpFile($this->cache->path('b.txt'), content: 'x');
-        $files->remove($this->cache->path('b.txt'));
         $this->transport->fail['b.txt'] = 'quota exceeded';
+        $files->dumpFile($this->cache->path('b.txt'), content: 'x'); // sent, its answer held
+        $files->remove($this->cache->path('b.txt'));
 
         $this->transport->release();
 
