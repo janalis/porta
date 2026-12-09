@@ -346,7 +346,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if (null !== $target) {
             // What it replaced goes first: what the new one lacks is not put back by the next listing.
             null === $over ? null : $this->removeRemote($target, $over['dir']);
-            $this->uploadTree($target, source: null);
+            $this->uploadTree($target, from: null);
         }
         if (null !== $source) {
             $this->removeRemote($source, \is_dir($to));
@@ -370,7 +370,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         \is_dir($source) ? $this->fs->mirror($source, $target, options: ['override' => true]) : $this->fs->copy($source, $target, overwriteNewerFiles: true);
         $relative = $this->relative($target);
         if (null !== $relative) {
-            $this->uploadTree($relative, $this->relative($source));
+            $this->uploadTree($relative, $source);
         }
     }
 
@@ -1091,18 +1091,27 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * Send what now sits at $target, a file or a directory with all it holds.
-     * $source is where it was copied from: a placeholder there has no content
-     * here to send, so the copy's content comes from the server's original.
+     * $from is the path here it was copied from, in the project or outside
+     * it — null for what moved in: then all of it is new there. A
+     * placeholder at $from has no content here to send, so the copy's
+     * content comes from the server's original.
      */
-    private function uploadTree(string $target, ?string $source): void
+    private function uploadTree(string $target, ?string $from): void
     {
         $path = $this->absolute($target);
         if (\is_dir($path)) {
-            $this->mkdirs($target);
+            // A folder the server has already — copied over — is neither made again nor taken as listed.
+            null === $this->index->get($target) ? $this->mkdirs($target) : null;
             foreach (RemotePaths::names($path) as $name) {
-                $this->uploadTree(RemotePaths::join($target, $name), null === $source ? null : RemotePaths::join($source, $name));
+                $this->uploadTree(RemotePaths::join($target, $name), null === $from ? null : $from.'/'.$name);
             }
 
+            return;
+        }
+        // Only the target held it — a folder copied over one holding more — and nothing was written to it
+        // here since it last landed: the server has what is here, or more. Sent, a placeholder would empty
+        // the server's, and a copy fetched before would be checked against a stamp that may have moved.
+        if (null !== $from && !\array_key_exists($target, $this->written) && !\file_exists($from)) {
             return;
         }
         // What was queued there is not what is there now, and a save from now on is queued behind this.
@@ -1113,14 +1122,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // What was refused or forced there is not what is there now: its upload's own answer is.
         unset($this->unsent[$target], $this->force[$target]);
         // A copy of what was written here is of those bytes — refused or not —
-        // never of the server's original ('' for none: the root is no placeholder).
-        match (true) {
-            // Only the target held it — a folder copied over one holding more — and never fetched or written
-            // here: the server has it, and the placeholder sent back would empty the server's.
-            !\file_exists($this->absolute((string) $source)) && null !== $this->placeholder($path) => null,
-            null !== $this->placeholder($this->absolute((string) $source)) => $this->copyRemote((string) $source, $target),
-            default => $this->upload($target, (string) \file_get_contents($path)),
-        };
+        // never of the server's original (outside the project, or moved in: no placeholder).
+        null !== $this->placeholder((string) $from) ? $this->copyRemote((string) $this->relative((string) $from), $target) : $this->upload($target, (string) \file_get_contents($path));
     }
 
     /**

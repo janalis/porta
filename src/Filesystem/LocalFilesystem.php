@@ -60,7 +60,7 @@ final readonly class LocalFilesystem implements ProjectFilesystem
     #[\Override]
     public function copy(string $source, string $target): void
     {
-        \is_dir($source) ? $this->fs->mirror($source, $target) : $this->fs->copy($source, $target, overwriteNewerFiles: true);
+        \is_dir($source) ? $this->fs->mirror($source, $target, options: ['override' => true]) : $this->fs->copy($source, $target, overwriteNewerFiles: true);
     }
 
     #[\Override]

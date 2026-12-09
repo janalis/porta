@@ -791,6 +791,38 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('', \file_get_contents($this->server->path('dst/e.md')), 'an empty file is what was copied');
     }
 
+    public function testAFolderCopiedFromOutsideOverAnotherLeavesWhatOnlyThatOneHeld(): void
+    {
+        $outside = new TempProject(['docs/new.md' => 'new']);
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+
+        $files->copy($outside->path('docs'), $this->cache->path('dst'));
+
+        $this->assertSame('keep', \file_get_contents($this->server->path('dst/keep.md')), 'never fetched here: not sent back empty');
+        $this->assertSame('new', \file_get_contents($this->server->path('dst/new.md')));
+    }
+
+    public function testAFolderCopiedOverAnotherLeavesItsOwnFilesAsTheyAre(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('dst/keep.md'), static fn (): null => null); // fetched, untouched
+        $this->server->write('dst/keep.md', content: 'keep, changed there since');
+        $this->transport->fail['README.md dst/p.md'] = 'denied';
+        $files->rename($this->cache->path('README.md'), $this->cache->path('dst/p.md')); // refused: kept
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
+
+        $files->copy($this->cache->path('docs'), $this->cache->path('dst'));
+
+        $this->assertSame('keep, changed there since', \file_get_contents($this->server->path('dst/keep.md')), 'not sent: no conflict over a file the copy never touched');
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'what was refused there is still kept');
+        $this->assertFalse($files->listed($this->cache->path('dst/sub')), 'a folder only found there, never listed: still to list');
+    }
+
     public function testAFolderCopiedOverAnotherLeavesWhatOnlyThatOneHeld(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);

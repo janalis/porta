@@ -65,6 +65,11 @@ final class LocalFilesystemTest extends TestCase
 
         $files->copy($project->path('old.txt'), $project->path('new.txt'));
         $this->assertSame('old', \file_get_contents($project->path('new.txt')), 'the caller decided the target may go');
+        $project->write('src/a.txt', content: 'src');
+        $project->write('dst/a.txt', content: 'dst, newer');
+        \touch($project->path('src/a.txt'), \time() - 100);
+        $files->copy($project->path('src'), $project->path('dst'));
+        $this->assertSame('src', \file_get_contents($project->path('dst/a.txt')), 'a folder copied over one: its files too');
 
         $project->write('x.txt', content: 'x');
         try {
