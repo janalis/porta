@@ -98,7 +98,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, int> path => the number of the last save there, moved with it */
     private array $saves = [];
     private int $saved = 0;
-    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing asked a fetch for, until an upload of it lands — a fetch lands that very stamp */
+    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing asked a fetch for, until an upload of it lands — a fetch lands that very stamp — or it moves or goes */
     private array $newer = [];
     /** @var array<int, int> upload => the number of the last save it sends */
     private array $saveOf = [];
@@ -328,7 +328,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->force = self::movedKeys($this->force, $source, $target);
             $this->written = self::movedKeys($this->written, $source, $target);
             $this->saves = self::movedKeys($this->saves, $source, $target);
-            // Not $newer: a fetch of it this move overtakes is asked for again under the new name.
+            // Not $newer: a fetch of it this move overtakes is asked for again under the new name, and a
+            // name moved onto later forgets what was asked there, as any target does.
             $this->change(
                 $target,
                 // Not settled() — a rename moves the server's file, it does not
@@ -1046,6 +1047,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->force = self::without($this->force, $relative);
         $this->written = self::without($this->written, $relative);
         $this->saves = self::without($this->saves, $relative);
+        $this->newer = self::without($this->newer, $relative);
     }
 
     private function landed(string $relative, RemoteStamp $stamp): void

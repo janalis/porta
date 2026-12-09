@@ -572,20 +572,65 @@ final class RemoteHitsTest extends TestCase
 
     public function testANewerCopyWhoseFetchARenameOvertookIsFetchedUnderItsNewName(): void
     {
-        $this->files->found(['src/App.php'], $this->files->changes());
-        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
-        $this->files->listed($this->cache->path('src'));
-        $this->files->poll(); // the session's first round: what the walk needs, read once
-        $this->server->write('src/App.php', content: "<?php // theirs, longer\n");
-        $this->transport->hold = true;
-        $this->files->poll();
-        \array_shift($this->transport->held)(); // the listing: theirs newer, its fetch on its way
+        $this->newerOnItsWay();
         $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/B.php'));
 
         $this->transport->release(); // the move, and the fetch it overtook
         \array_map($this->files->poll(...), \range(1, 2));
 
         $this->assertSame("<?php // theirs, longer\n", \file_get_contents($this->cache->path('src/B.php')));
+    }
+
+    public function testANewerCopyWhoseFetchARenameAwayAndBackOvertookIsFetched(): void
+    {
+        $this->newerOnItsWay();
+        $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/B.php'));
+        $this->files->rename($this->cache->path('src/B.php'), $this->cache->path('src/App.php')); // back: the server's keeps its time
+
+        $this->transport->release();
+        \array_map($this->files->poll(...), \range(1, 2));
+
+        $this->assertSame("<?php // theirs, longer\n", \file_get_contents($this->cache->path('src/App.php')));
+    }
+
+    public function testARefusedNewerCopyIsAskedForOnceMoreUnderItsNewName(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->files->listed($this->cache->path('src'));
+        $this->files->poll(); // the session's first round: what the walk needs, read once
+        $this->server->write('src/App.php', content: "<?php // theirs, longer\n");
+        $this->transport->fail['src/App.php'] = 'Permission denied';
+        \array_map($this->files->poll(...), \range(1, 2));
+        $this->transport->fail['src/B.php'] = 'Permission denied';
+
+        $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/B.php'));
+        $this->transport->calls = [];
+        \array_map($this->files->poll(...), \range(1, 4));
+
+        $this->assertCount(1, \array_filter($this->transport->calls, static fn (string $call): bool => 'fetch src/B.php' === $call), 'once, not on every listing');
+    }
+
+    public function testWhatIsMovedOverAFileWhoseNewerCopyWasRefusedIsFetched(): void
+    {
+        $this->server->write('src/B.php', content: "<?php // b\n");
+        $this->files->found(['src/App.php', 'src/B.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->files->available($this->cache->path('src/B.php'), static fn (): null => null);
+        $this->files->listed($this->cache->path('src'));
+        $this->files->poll(); // the session's first round: what the walk needs, read once
+        // Both changed there, the same size in the same second: the same stamp.
+        $this->server->write('src/App.php', content: "<?php // app, theirs\n");
+        $this->server->write('src/B.php', content: "<?php // b, theirs!!\n");
+        \touch($this->server->path('src/App.php'), 1_700_000_000);
+        \touch($this->server->path('src/B.php'), 1_700_000_000);
+        $this->transport->fail = ['src/App.php' => 'Permission denied', 'src/B.php' => 'Permission denied'];
+        \array_map($this->files->poll(...), \range(1, 2));
+
+        $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/B.php'), overwrite: true);
+        \array_map($this->files->poll(...), \range(1, 2));
+
+        $this->assertSame("<?php // app, theirs\n", \file_get_contents($this->cache->path('src/B.php')), 'what was refused at B went with it');
     }
 
     public function testALateListingUnderAFolderMovedSinceIsDropped(): void
@@ -764,5 +809,18 @@ final class RemoteHitsTest extends TestCase
         $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine');
 
         return $told;
+    }
+
+    /** src/App.php found newer on the server by a listing — its fetch sent, the answer held. */
+    private function newerOnItsWay(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->files->listed($this->cache->path('src'));
+        $this->files->poll(); // the session's first round: what the walk needs, read once
+        $this->server->write('src/App.php', content: "<?php // theirs, longer\n");
+        $this->transport->hold = true;
+        $this->files->poll();
+        \array_shift($this->transport->held)(); // the listing: theirs newer, its fetch on its way
     }
 }
