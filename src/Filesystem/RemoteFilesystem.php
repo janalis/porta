@@ -1099,15 +1099,22 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function copyHere(string $source, string $target): void
     {
-        if (\is_dir($source)) {
-            $this->fs->mkdir($target);
-            foreach (RemotePaths::names($source) as $name) {
-                $this->copyHere($source.'/'.$name, $target.'/'.$name);
-            }
+        match (true) {
+            // A link is made again, as mirror() makes it: followed, a dangling one would stop the copy, and
+            // one pointing back above itself would never end.
+            \is_link($source) => $this->fs->symlink((string) \readlink($source), $target),
+            \is_dir($source) => $this->copyFolderHere($source, $target),
+            null !== $this->placeholder($source) && \is_file($target) => null,
+            default => $this->fs->copy($source, $target, overwriteNewerFiles: true),
+        };
+    }
 
-            return;
+    private function copyFolderHere(string $source, string $target): void
+    {
+        $this->fs->mkdir($target);
+        foreach (RemotePaths::names($source) as $name) {
+            $this->copyHere($source.'/'.$name, $target.'/'.$name);
         }
-        null !== $this->placeholder($source) && \is_file($target) ? null : $this->fs->copy($source, $target, overwriteNewerFiles: true);
     }
 
     /**
@@ -1120,7 +1127,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function uploadTree(string $target, ?string $from): void
     {
         $path = $this->absolute($target);
-        if (\is_dir($path)) {
+        if (\is_dir($path) && !\is_link($path)) {
             // A folder there already — copied over — is made again: its make may have been refused, the
             // server's removed since, or the index may hold a file there. Not taken as listed, though:
             // what only it held is listed again.
@@ -1135,22 +1142,47 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        // Only the target held it — a folder copied over one holding more — the server has it, and nothing
-        // was written to it here since it last landed: the server has what is here, or more. Sent, a placeholder would empty
-        // the server's, and a copy fetched before would be checked against a stamp that may have moved.
-        if (null !== $from && !\array_key_exists($target, $this->written) && null !== $this->index->get($target) && !\file_exists($from)) {
+        if ($this->leftAsItIs($target, $from, $path)) {
             return;
         }
-        // What was queued there is not what is there now, and a save from now on is queued behind this.
-        // One on its way still lands there — this one is checked against what it left — or is refused
-        // over theirs, which this one is too.
-        $this->drop($target);
-        $this->seal($target);
-        // What was refused or forced there is not what is there now: its upload's own answer is.
-        unset($this->unsent[$target], $this->force[$target]);
         // A copy of what was written here is of those bytes — refused or not —
         // never of the server's original (outside the project, or moved in: no placeholder).
-        null !== $this->placeholder((string) $from) ? $this->copyRemote((string) $this->relative((string) $from), $target) : $this->upload($target, (string) \file_get_contents($path));
+        null !== $this->placeholder((string) $from) ? $this->copyOver((string) $this->relative((string) $from), $target) : $this->replace($target, (string) \file_get_contents($path));
+    }
+
+    /**
+     * Whether $target, at $path here, is not sent: a link — no transport
+     * makes one, and followed it may dangle or loop — or what only the target
+     * held, a folder copied over one holding more, which the server has and
+     * nothing was written to here since it last landed: the server has what
+     * is here, or more. Sent, a placeholder would empty the server's, and a
+     * copy fetched before would be checked against a stamp that may have moved.
+     */
+    private function leftAsItIs(string $target, ?string $from, string $path): bool
+    {
+        return \is_link($path) || (null !== $from && !\array_key_exists($target, $this->written) && null !== $this->index->get($target) && !\file_exists($from));
+    }
+
+    /** $target a copy of placeholder $source: what is there stays, with what was queued or refused of it, until it lands. */
+    private function copyOver(string $source, string $target): void
+    {
+        $this->seal($target); // a save from now on is queued behind this
+        $this->copyRemote($source, $target);
+    }
+
+    /**
+     * Send $bytes, now at $target in place of what was there. A copy of a
+     * placeholder does not come here: what was there stays here until its
+     * copy lands, and with it what was queued or refused of it.
+     */
+    private function replace(string $target, string $bytes): void
+    {
+        // What was queued there is not what is there now. One on its way still lands there — this one
+        // is checked against what it left — or is refused over theirs, which this one is too.
+        $this->drop($target);
+        // What was refused or forced there is not what is there now: its upload's own answer is.
+        unset($this->unsent[$target], $this->force[$target]);
+        $this->upload($target, $bytes);
     }
 
     /**

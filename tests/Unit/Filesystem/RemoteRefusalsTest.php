@@ -350,7 +350,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->cache->path('moved.txt')), 'the save moved with it');
     }
 
-    public function testACopyDropsTheUploadQueuedThereAndGoesBeforeTheNextSave(): void
+    public function testACopyOfAPlaceholderGoesAfterTheUploadQueuedThereAndBeforeTheNextSave(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
@@ -365,7 +365,28 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->assertSame('mine', \file_get_contents($this->server->path('README.md')), 'the last save is the last word');
         $this->assertSame('mine', \file_get_contents($this->cache->path('README.md')));
-        $this->assertCount(2, \array_keys($this->transport->calls, 'put README.md', strict: true), 'the copy, then the save: what was queued before the copy is dropped');
+        $this->assertCount(
+            3,
+            \array_keys($this->transport->calls, 'put README.md', strict: true),
+            'what was queued, the copy of a placeholder over it, then the save: refused, the copy would not take the queued one with it',
+        );
+    }
+
+    public function testACopyOfWhatIsHereDropsTheUploadQueuedThere(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $files->available($this->cache->path('other.txt'), static fn (): null => null); // here: its bytes are sent
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('empty.txt'), content: 'first'); // what goes first, held
+        $files->dumpFile($this->cache->path('README.md'), content: 'one'); // queued, not started
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('README.md'));
+
+        $this->transport->release();
+
+        $this->assertSame('other', \file_get_contents($this->server->path('README.md')));
+        $this->assertCount(1, \array_keys($this->transport->calls, 'put README.md', strict: true), 'the copy alone: what was queued before it is dropped');
     }
 
     public function testACopyMovedOverAPathSavedBeforeLandsThere(): void
@@ -824,6 +845,37 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('other', \file_get_contents($this->cache->path('other.txt')), 'a single file too');
         $this->assertSame('a', \file_get_contents($this->server->path('dst/a.md')), 'the copy that could read its original landed');
         $this->assertSame('a', \file_get_contents($this->cache->path('dst/a.md')), 'and is here');
+    }
+
+    public function testAFolderCopiedFromOutsideKeepsItsLinksAsLinks(): void
+    {
+        $outside = new TempProject(['docs/new.md' => 'new']);
+        \symlink('nowhere', $outside->path('docs/dangling'));
+        \symlink('.', $outside->path('docs/self'));
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+
+        $files->copy($outside->path('docs'), $this->cache->path('docs2'));
+
+        $this->assertSame('nowhere', \readlink($this->cache->path('docs2/dangling')), 'made again, not followed');
+        $this->assertSame('.', \readlink($this->cache->path('docs2/self')));
+        $this->assertSame('new', \file_get_contents($this->server->path('docs2/new.md')));
+        $this->assertSame([], \preg_grep('#docs2/(dangling|self)#', $this->transport->calls), 'not sent: neither emptied nor walked');
+    }
+
+    public function testARefusedCopyOfAPlaceholderLeavesWhatWasRefusedThereKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->server->write('README.md', content: "# theirs, longer\n");
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine'); // a conflict: kept
+        $this->transport->fail['other.txt'] = 'denied'; // the copy cannot read its original
+
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('README.md'));
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('README.md')));
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'still not on the server: still said');
     }
 
     public function testAFolderCopiedFromOutsideOverAnotherLeavesWhatOnlyThatOneHeld(): void
