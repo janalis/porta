@@ -177,6 +177,12 @@ final class RemotePaths
         return \is_link($path) || (null !== $from && \is_link($from));
     }
 
+    /** Whether $path is a file holding nothing. */
+    public static function isEmpty(string $path): bool
+    {
+        return \is_file($path) && 0 === \filesize($path);
+    }
+
     /** @return array{'%file%': string, '%error%': string} what a toast says of $relative refused with $error */
     public static function about(string $relative, string $error): array
     {
