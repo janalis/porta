@@ -6,6 +6,7 @@ namespace Porta\Filesystem;
 
 use Porta\Support\Files;
 use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 
 /**
  * Paths relative to a remote project's root, as {@see RemoteFilesystem} reads
@@ -174,6 +175,33 @@ final class RemotePaths
     public static function linked(string $path, ?string $from): bool
     {
         return \is_link($path) || (null !== $from && \is_link($from));
+    }
+
+    /** @return array{'%file%': string, '%error%': string} what a toast says of $relative refused with $error */
+    public static function about(string $relative, string $error): array
+    {
+        return ['%file%' => '' === $relative ? '/' : $relative, '%error%' => $error];
+    }
+
+    /**
+     * Whether $write wrote what it writes here; if not, $otherwise runs. A
+     * throw from the disk is caught: in an answer from the server it would
+     * land in the loop.
+     *
+     * @param \Closure(): mixed $write
+     * @param \Closure(): void  $otherwise
+     */
+    public static function wrote(\Closure $write, \Closure $otherwise): bool
+    {
+        try {
+            $write();
+
+            return true;
+        } catch (IOExceptionInterface) {
+            $otherwise();
+
+            return false;
+        }
     }
 
     /**

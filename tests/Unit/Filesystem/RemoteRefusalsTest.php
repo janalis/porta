@@ -976,6 +976,69 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertFileDoesNotExist($this->cache->path('src'));
     }
 
+    public function testACopyThatCannotBeWrittenHereDoesNotStopWhatIsQueuedAfterIt(): void
+    {
+        $this->server->write('docs/b.md', content: 'b');
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs')); // docs/a.md a placeholder
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('dst/keep.md'), static fn (): null => null); // fetched: kept until the copy lands
+        \chmod($this->cache->path('dst'), 0o555); // and then its bytes cannot be written here
+        if (0 === \posix_geteuid()) {
+            \chmod($this->cache->path('dst'), 0o755);
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $this->transport->hold = true;
+
+        try {
+            $files->copy($this->cache->path('docs/a.md'), $this->cache->path('dst/keep.md'));
+            $files->dumpFile($this->cache->path('README.md'), content: 'mine');
+            $this->transport->release();
+        } finally {
+            \chmod($this->cache->path('dst'), 0o755);
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->server->path('README.md')), 'the save after it is sent');
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing left on its way');
+        $this->assertSame('Could not write dst/keep.md', $this->flashText($status), 'the copy said it failed');
+        $this->assertSame('keep', \file_get_contents($this->server->path('dst/keep.md')), 'nor sent: the server would hold what is not here');
+    }
+
+    public function testAFetchThatCannotBeWrittenHereTellsWhoeverWaits(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs')); // docs/a.md a placeholder
+        \chmod($this->cache->path('docs'), 0o555);
+        if (0 === \posix_geteuid()) {
+            \chmod($this->cache->path('docs'), 0o755);
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $told = null;
+
+        try {
+            $files->available(
+                $this->cache->path('docs/a.md'),
+                static function () use (&$told): void {
+                    $told = 'here';
+                },
+                static function () use (&$told): void {
+                    $told = 'failed';
+                },
+            );
+        } finally {
+            \chmod($this->cache->path('docs'), 0o755);
+        }
+
+        $this->assertSame('failed', $told, 'not left waiting');
+        $this->assertSame('Could not write docs/a.md', $this->flashText($status));
+        $this->assertFalse($files->available($this->cache->path('docs/a.md'), static fn (): null => null), 'still to fetch');
+        $this->assertSame('a', \file_get_contents($this->cache->path('docs/a.md')), 'and fetched once it can be written');
+    }
+
     public function testALinkMovedInIsRefusedBeforeAnythingMoves(): void
     {
         $outside = new TempProject(['real.md' => 'real']);

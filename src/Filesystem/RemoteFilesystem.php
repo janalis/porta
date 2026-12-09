@@ -795,11 +795,21 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 return;
             }
             $this->troubled(null);
-            $this->fs->dumpFile($this->absolute($relative), $answer->bytes);
-            $this->index->file($relative, $answer->stamp, fetched: true);
+            $here = $this->wroteHere($relative, fn () => $this->fs->dumpFile($this->absolute($relative), $answer->bytes));
+            $this->index->file($relative, $answer->stamp, fetched: $here); // not written: still a placeholder
             $this->index->save();
-            $this->watchers->end($relative, here: true, then: $then, failed: $failed);
+            $this->watchers->end($relative, here: $here, then: $then, failed: $failed); // not written: told, not left waiting
         });
+    }
+
+    /**
+     * Whether $write wrote $relative here; if not, it is said. Run in an
+     * answer from the server, a throw would land in the loop and leave
+     * whoever waits on that answer — the change queue, a tab — waiting for good.
+     */
+    private function wroteHere(string $relative, \Closure $write): bool
+    {
+        return RemotePaths::wrote($write, fn () => $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => $relative]), slot: self::SLOT));
     }
 
     /**
@@ -1216,7 +1226,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
                         return;
                     }
-                    \array_map(fn (string $at) => $this->fs->dumpFile($this->absolute($at), $answer->bytes), $this->unwritten($target, $queuedAt, $savedAt));
+                    if (!$this->wroteHere($target, fn (): array => \array_map(
+                        fn (string $at) => $this->fs->dumpFile($this->absolute($at), $answer->bytes),
+                        $this->unwritten($target, $queuedAt, $savedAt),
+                    ))) {
+                        $answered(null); // not sent either: the server would hold what is not here
+
+                        return;
+                    }
                     // Sent with no stamp to check, so never refused as a conflict.
                     $transport->put($target, $answer->bytes, expected: null, done: function (RemoteStamp|string|null $stamp) use ($target, $answered, $queuedAt, $savedAt): void {
                         if (\is_string($stamp)) {
@@ -1365,19 +1382,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function cannotRead(string $relative, string $error): void
     {
         $this->troubled($error);
-        $this->notifier->error($this->translator->trans('Cannot read %file% from the server: %error%', self::about($relative, $error)), slot: self::SLOT);
+        $this->notifier->error($this->translator->trans('Cannot read %file% from the server: %error%', RemotePaths::about($relative, $error)), slot: self::SLOT);
     }
 
     private function cannotChange(string $relative, string $error): void
     {
         $this->troubled($error);
-        $this->notifier->error($this->translator->trans('Cannot change %file% on the server: %error%', self::about($relative, $error)), slot: self::SLOT);
-    }
-
-    /** @return array{'%file%': string, '%error%': string} */
-    private static function about(string $relative, string $error): array
-    {
-        return ['%file%' => '' === $relative ? '/' : $relative, '%error%' => $error];
+        $this->notifier->error($this->translator->trans('Cannot change %file% on the server: %error%', RemotePaths::about($relative, $error)), slot: self::SLOT);
     }
 
     /**
