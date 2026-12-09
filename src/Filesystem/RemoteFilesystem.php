@@ -98,7 +98,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, int> path => the number of the last save there, moved with it */
     private array $saves = [];
     private int $saved = 0;
-    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing asked a fetch for, until the fetch answers — not written, the next listing asks again — an upload of it lands, or something is moved over it or it goes; moved away, it stays at the old name */
+    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing asked a fetch for, so a listing of that stamp does not ask again — forgotten when the fetch is not written here (asked again), an upload of it lands, or something is moved over it or it goes; moved away, it stays at the old name */
     private array $newer = [];
     /** @var array<int, int> upload => the number of the last save it sends */
     private array $saveOf = [];
@@ -801,15 +801,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // Not written — nor its index, on a full disk — what was here stays as it was, under the stamp
             // it had: a placeholder is fetched when next opened, a copy fetched before is saved against it.
             $this->troubled(null); // the server answered: what fails now is this disk
-            $asked = $this->newer;
+            $listedFor = $this->newer;
             unset($this->newer[$relative]); // not written: asked for again by the next listing
             $here = $this->wroteHere(
                 $relative,
-                function () use ($relative, $answer, $asked): void {
+                function () use ($relative, $answer, $listedFor): void {
                     $this->fs->dumpFile($this->absolute($relative), $answer->bytes);
                     $this->index->file($relative, $answer->stamp, fetched: true);
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
-                    $this->newer = $asked; // written: the stamp listed stays asked for
+                    $this->newer = $listedFor; // written: the stamp listed stays asked for
                 },
             );
             // Not written: what was here stays, under the stamp it had — asked for again, or a copy here

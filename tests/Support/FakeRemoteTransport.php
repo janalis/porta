@@ -179,7 +179,8 @@ final class FakeRemoteTransport extends RemoteTransport
                     if ($isDir && (\in_array($name, $skip, strict: true) || \in_array($child, $skipPaths, strict: true))) {
                         continue;
                     }
-                    $entries[] = new RemoteEntry($child, $isDir, $this->stamp(\ltrim($path.'/'.$child, characters: '/')));
+                    $at = \ltrim($path.'/'.$child, characters: '/');
+                    $entries[] = new RemoteEntry($child, $isDir, $this->listedAs[$at] ?? $this->stamp($at));
                     if ($isDir) {
                         $walk($child);
                     }
