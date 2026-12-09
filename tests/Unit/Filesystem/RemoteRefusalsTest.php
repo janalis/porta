@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteFilesystem;
 use Porta\Filesystem\RemoteStamp;
 use Porta\Tests\Support\FakeRemoteTransport;
+use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
@@ -21,6 +22,7 @@ use Symfony\Component\Filesystem\Filesystem;
  */
 final class RemoteRefusalsTest extends TestCase
 {
+    use PumpsLoop;
     use StatusReads;
 
     /** Held for the test's length: dropped, a TempProject deletes its tree. */
@@ -1080,20 +1082,60 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertCount(1, $fetches, 'one stamp listed, one fetch');
     }
 
-    public function testAListingThatCannotBeWrittenHereIsToldAndTriedAgain(): void
+    public function testAListingLandsAllButWhatCannotBeWrittenAndTriesItAgain(): void
     {
         $disk = self::failingDisk();
         $status = new StatusBarWidget();
         $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
-        $disk->fail = ['other.txt']; // full: its placeholder is not made
+        $disk->fail = ['empty.txt']; // full, or a name this disk refuses: its placeholder is not made
         $files->listed($this->cache->dir); // no throw into the loop
 
-        $this->assertSame('Could not write /', $this->flashText($status));
-        $this->assertFileDoesNotExist($this->cache->path('other.txt'));
+        $this->assertSame('Could not write empty.txt', $this->flashText($status), 'said once, by name');
+        $this->assertFileDoesNotExist($this->cache->path('empty.txt'));
+        $this->assertFileExists($this->cache->path('README.md'), 'what comes before it lands');
+        $this->assertFileExists($this->cache->path('other.txt'), 'and what comes after');
         $disk->fail = [];
         $files->poll();
         $files->poll();
-        $this->assertFileExists($this->cache->path('other.txt'), 'listed again: landed');
+        $this->assertFileExists($this->cache->path('empty.txt'), 'listed again: landed');
+    }
+
+    public function testANameGoneThatCannotBeRemovedHereIsRemovedByTheNextListing(): void
+    {
+        $disk = self::failingDisk();
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
+        $files->listed($this->cache->dir);
+        $files->poll(); // the session's first round
+        \unlink($this->server->path('other.txt'));
+        \unlink($this->server->path('empty.txt'));
+        $disk->failRemove = ['other.txt'];
+
+        $files->poll();
+
+        $this->assertSame('Could not write other.txt', $this->flashText($status));
+        $this->assertFileExists($this->cache->path('other.txt'));
+        $this->assertFileDoesNotExist($this->cache->path('empty.txt'), 'the rest goes');
+        $disk->failRemove = [];
+        $files->poll();
+        $files->poll();
+        $this->assertFileDoesNotExist($this->cache->path('other.txt'), 'still known: removed by the next listing');
+    }
+
+    public function testAWalkLandsAllButWhatCannotBeWritten(): void
+    {
+        $disk = self::failingDisk();
+        $status = new StatusBarWidget();
+        $this->transport->walks = true;
+        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
+        $disk->fail = ['docs/a.md'];
+
+        $files->poll(); // the session's first round: the walk
+        $last = $this->cache->path('dst/sub/s.md');
+        $this->await(static fn (): bool => \is_file($last), what: 'the walk landed');
+
+        $this->assertSame('Could not write docs/a.md', $this->flashText($status));
+        $this->assertFileDoesNotExist($this->cache->path('docs/a.md'));
     }
 
     public function testAFetchWhoseIndexCannotBeSavedStillTellsWhoeverWaits(): void
@@ -1360,9 +1402,22 @@ final class RemoteRefusalsTest extends TestCase
                 parent::touch($files, $time, $atime);
             }
 
-            private function full(string $filename): void
+            /** @var list<string> */
+            public array $failRemove = [];
+
+            #[\Override]
+            public function remove(string|iterable $files): void
             {
-                foreach ($this->fail as $end) {
+                if (\is_string($files)) {
+                    $this->full($files, $this->failRemove);
+                }
+                parent::remove($files);
+            }
+
+            /** @param list<string>|null $fail */
+            private function full(string $filename, ?array $fail = null): void
+            {
+                foreach ($fail ?? $this->fail as $end) {
                     if (\str_ends_with($filename, $end)) {
                         throw new IOException('No space left on device', path: $filename);
                     }

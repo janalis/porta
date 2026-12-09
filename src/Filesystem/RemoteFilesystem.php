@@ -618,13 +618,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function landWalked(array $entries, int $asked): void
     {
+        $failed = [];
         foreach (\array_splice($entries, offset: 0, length: self::WALK_CHUNK) as $entry) {
             if (!RemotePaths::syncable($entry->name) || $this->ours($entry->name) || $this->marks->changedSince($entry->name, $asked)) {
                 continue;
             }
-            $entry->isDir ? $this->landDirectory($entry->name) : $this->landFile($entry->name, $entry->stamp);
+            $failed[] = $this->land($entry->name, $entry);
         }
         $this->index->save();
+        $this->notWritten($failed);
         if ([] === $entries) {
             $this->files->refresh();
 
@@ -672,9 +674,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             /** @var list<RemoteEntry> $answer */
             $this->troubled(null);
             unset($this->retry[$relative]);
-            // Not written here — a full disk: told, not thrown into the loop; what landed stays, the rest is
-            // landed by the next listing of it.
-            $this->wroteHere(RemotePaths::shown($relative), fn () => $this->reconcile($relative, $answer));
+            $this->reconcile($relative, $answer);
         });
     }
 
@@ -692,6 +692,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $local = $this->absolute($dir);
         $seen = [];
+        $failed = [];
         foreach ($entries as $entry) {
             $relative = RemotePaths::join($dir, $entry->name);
             if (!RemotePaths::isName($entry->name) || !RemotePaths::syncable($relative)) {
@@ -699,18 +700,41 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             }
             $seen[$entry->name] = true;
             if (!$this->ours($relative)) {
-                $entry->isDir ? $this->landDirectory($relative) : $this->landFile($relative, $entry->stamp);
+                $failed[] = $this->land($relative, $entry);
             }
         }
         foreach (RemotePaths::names($local) as $name) {
             $relative = RemotePaths::join($dir, $name);
             $gone = !\array_key_exists($name, $seen) && RemotePaths::syncable($relative);
             if ($gone && !$this->ours($relative) && !$this->holdsUnsent($relative) && null !== $this->index->get($relative)) {
-                $this->fs->remove($local.'/'.$name);
-                $this->index->forget($relative);
+                $failed[] = RemotePaths::notWrittenAt($relative, function () use ($local, $name, $relative): void {
+                    $this->fs->remove($local.'/'.$name);
+                    $this->index->forget($relative); // not removed: still known, and removed by the next listing
+                });
             }
         }
         $this->index->save();
+        $this->notWritten($failed);
+    }
+
+    /**
+     * $entry landed here at $relative; its name if it could not be — a full
+     * disk, a name this one refuses. Run in a server's answer, a throw would
+     * land in the loop; one entry that cannot be written does not stop the
+     * rest, and the next listing tries it again.
+     */
+    private function land(string $relative, RemoteEntry $entry): ?string
+    {
+        return RemotePaths::notWrittenAt($relative, fn () => $entry->isDir ? $this->landDirectory($relative) : $this->landFile($relative, $entry->stamp));
+    }
+
+    /** @param list<?string> $failed what a listing could not write here, said once */
+    private function notWritten(array $failed): void
+    {
+        $named = \array_filter($failed, static fn (?string $relative): bool => null !== $relative);
+        if ([] !== $named) {
+            $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => \implode(', ', $named)]), slot: self::SLOT);
+        }
     }
 
     private function landDirectory(string $relative): void

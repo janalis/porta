@@ -190,6 +190,12 @@ final class RemotePaths
         }
     }
 
+    /** Null if $write wrote, $relative if it could not ({@see wrote()}). */
+    public static function notWrittenAt(string $relative, \Closure $write): ?string
+    {
+        return self::wrote($write, static fn (): null => null) ? null : $relative;
+    }
+
     /** Whether $path is a file holding nothing: no link, no folder, nothing written in it. */
     public static function isEmpty(string $path): bool
     {
@@ -199,7 +205,7 @@ final class RemotePaths
     /** @return array{'%file%': string, '%error%': string} what a toast says of $relative refused with $error */
     public static function about(string $relative, string $error): array
     {
-        return ['%file%' => self::shown($relative), '%error%' => $error];
+        return ['%file%' => '' === $relative ? '/' : $relative, '%error%' => $error];
     }
 
     /**
@@ -237,11 +243,5 @@ final class RemotePaths
         } finally {
             \restore_error_handler();
         }
-    }
-
-    /** $relative as a toast names it: the root, `/`. */
-    public static function shown(string $relative): string
-    {
-        return '' === $relative ? '/' : $relative;
     }
 }
