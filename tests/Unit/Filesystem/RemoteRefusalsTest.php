@@ -10,6 +10,7 @@ use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
+use Symfony\Component\Filesystem\Exception\IOException;
 
 /**
  * What the server refused of a file — the upload kept unsent, the next save
@@ -866,20 +867,58 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('real', \file_get_contents($this->server->path('linked.md')), 'what it points to');
     }
 
-    public function testALinkMovedInOverAFileSendsWhatItPointsToAndNoLinkInAFolderMovedIn(): void
+    public function testALinkMovedInIsRefusedBeforeAnythingMoves(): void
     {
-        $outside = new TempProject(['real.md' => 'real', 'dir/kept.md' => 'kept']);
-        \symlink($outside->path('real.md'), $outside->path('link.md'));
+        $outside = new TempProject(['real.md' => 'real']);
+        \symlink('nowhere', $outside->path('link.md'));
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+
+        try {
+            $files->rename($outside->path('link.md'), $this->cache->path('README.md'), overwrite: true);
+            $this->fail('moved in');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('is a link', $e->getMessage());
+        }
+
+        $this->assertTrue(\is_link($outside->path('link.md')), 'still where it was');
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')), 'not removed with nothing in its place');
+        $files->rename($outside->path('real.md'), $this->cache->path('real.md'));
+        $this->assertSame('real', \file_get_contents($this->server->path('real.md')), 'a file is moved in as before');
+    }
+
+    public function testALinkInAFolderMovedInIsNotWalked(): void
+    {
+        $outside = new TempProject(['dir/kept.md' => 'kept']);
         \symlink('.', $outside->path('dir/self'));
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
 
-        $files->rename($outside->path('link.md'), $this->cache->path('README.md'), overwrite: true);
         $files->rename($outside->path('dir'), $this->cache->path('dir'));
 
-        $this->assertSame('real', \file_get_contents($this->server->path('README.md')), 'not removed with nothing in its place');
         $this->assertSame('kept', \file_get_contents($this->server->path('dir/kept.md')));
-        $this->assertSame([], \preg_grep('#dir/self#', $this->transport->calls), 'a link in it is not walked');
+        $this->assertSame([], \preg_grep('#dir/self#', $this->transport->calls));
+        $files->rename($this->cache->path('dir/self'), $this->cache->path('dir/me'));
+        $this->assertTrue(\is_link($this->cache->path('dir/me')), 'a link here moves where it is');
+    }
+
+    public function testAFolderIsNotCopiedIntoItselfThroughALink(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        \symlink('..', $this->cache->path('docs/up'));
+
+        try {
+            $files->copy($this->cache->path('docs/up'), $this->cache->path('dst/up'));
+            $this->fail('copied into itself');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('is inside', $e->getMessage());
+        }
+
+        $this->assertFileDoesNotExist($this->cache->path('dst/up'));
+        $files->copy($this->cache->path('docs'), $this->cache->path('dst/docs'));
+        $this->assertFileExists($this->cache->path('dst/docs/a.md'), 'a folder copied beside itself is copied');
     }
 
     public function testARefusedCopyOfAPlaceholderLeavesWhatWasRefusedThereKept(): void

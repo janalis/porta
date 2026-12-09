@@ -300,6 +300,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function rename(string $from, string $to, bool $overwrite = false): void
     {
         $source = $this->relative($from);
+        RemotePaths::refuseALinkIn($from, null === $source && null !== $this->relative($to));
         $this->fs->rename($from, $to, $overwrite);
         $target = $this->relative($to);
         if ($source === $target) {
@@ -367,6 +368,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     #[\Override]
     public function copy(string $source, string $target): void
     {
+        RemotePaths::refuseIntoItself($source, $target);
         $this->copyHere($source, $target);
         $relative = $this->relative($target);
         if (null !== $relative) {
@@ -1107,10 +1109,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * A link in a folder copied is left out: no server is sent one
-     * ({@see uploadTree()}), and made here, it would be a file the server
-     * never has, dangle or loop. Linked from the top, what it points to is
-     * copied, as in a project on the disk.
+     * A link in a folder copied is left out — unlike a project on the disk,
+     * which makes it again: no server is sent one ({@see uploadTree()}), and
+     * made here, it would be a file the server never has, dangle or loop.
+     * Linked from the top, what it points to is copied, as on the disk.
      */
     private function copyFolderHere(string $source, string $target): void
     {

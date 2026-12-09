@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Porta\Filesystem;
 
 use Porta\Support\Files;
+use Porta\Support\ProjectPaths;
+use Symfony\Component\Filesystem\Exception\IOException;
 
 /**
  * Paths relative to a remote project's root, as {@see RemoteFilesystem} reads
  * and keys them: which are the server's, how they join and split, and the
- * per-path maps that follow a move or go with a path.
+ * per-path maps that follow a move or go with a path — and what is never
+ * moved or copied into one.
  */
 final class RemotePaths
 {
@@ -95,5 +98,32 @@ final class RemotePaths
         }
 
         return $moved;
+    }
+
+    /**
+     * A link from outside is not moved in: no server is sent one, and sent
+     * as what it points to, it may point nowhere — sending nothing over
+     * what was there — and the cache would still reach through it, outside
+     * the project. Refused before anything moves.
+     */
+    // @mago-expect lint:no-boolean-flag-parameter -- whether it moves in is the one fact the call carries
+    public static function refuseALinkIn(string $from, bool $movesIn): void
+    {
+        if ($movesIn && \is_link($from)) {
+            throw new IOException(\sprintf('"%s" is a link: a remote project holds none.', $from), path: $from);
+        }
+    }
+
+    /**
+     * A folder is not copied into itself, however either path is spelled:
+     * through a link, it would be walked as it grows, never ending.
+     */
+    public static function refuseIntoItself(string $source, string $target): void
+    {
+        $from = \realpath($source);
+        $into = \realpath(\dirname($target));
+        if (false !== $from && false !== $into && ProjectPaths::isUnder($into, $from)) {
+            throw new IOException(\sprintf('"%s" is inside "%s".', $target, $source), path: $target);
+        }
     }
 }
