@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Porta\Filesystem;
 
 use Porta\Support\Files;
-use Porta\Support\ProjectPaths;
 use Symfony\Component\Filesystem\Exception\IOException;
 
 /**
@@ -115,15 +114,26 @@ final class RemotePaths
     }
 
     /**
-     * A folder is not copied into itself, however either path is spelled:
-     * through a link, it would be walked as it grows, never ending.
+     * A folder is not copied into itself, however either path is spelled —
+     * through a link, in another case, or under folders not made yet: it
+     * would be walked as it grows, never ending. Told by the disk: the
+     * nearest of $target and its folders that is there, resolved, and each
+     * folder above it, is checked against $source by device and inode.
      */
     public static function refuseIntoItself(string $source, string $target): void
     {
-        $from = \realpath($source);
-        $into = \realpath(\dirname($target));
-        if (false !== $from && false !== $into && ProjectPaths::isUnder($into, $from)) {
-            throw new IOException(\sprintf('"%s" is inside "%s".', $target, $source), path: $target);
+        $from = \is_dir($source) ? \stat($source) : false;
+        $at = $target;
+        while (false !== $from && !\file_exists($at) && \dirname($at) !== $at) {
+            $at = \dirname($at);
+        }
+        $at = false === $from ? false : \realpath($at);
+        while (false !== $from && false !== $at) {
+            $here = \stat($at);
+            if (false !== $here && $here['dev'] === $from['dev'] && $here['ino'] === $from['ino']) {
+                throw new IOException(\sprintf('"%s" is inside "%s".', $target, $source), path: $target);
+            }
+            $at = \dirname($at) === $at ? false : \dirname($at);
         }
     }
 }

@@ -1143,7 +1143,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             }
             foreach (RemotePaths::names($path) as $name) {
                 // A link in it is not sent — no transport makes one, and followed it may dangle or
-                // loop — one moved in from the top is: what it points to.
+                // loop. One copied from the top is what it points to; one moved in is refused.
                 \is_link($path.'/'.$name) ? null : $this->uploadTree(RemotePaths::join($target, $name), null === $from ? null : $from.'/'.$name);
             }
 

@@ -917,6 +917,23 @@ final class RemoteRefusalsTest extends TestCase
         }
 
         $this->assertFileDoesNotExist($this->cache->path('dst/up'));
+        $into = static function (string $source, string $target) use ($files): void {
+            try {
+                $files->copy($source, $target);
+                self::fail('copied into itself: '.$target);
+            } catch (IOException $e) {
+                self::assertStringContainsString('is inside', $e->getMessage());
+            }
+        };
+        $into($this->cache->path('docs/up'), $this->cache->path('dst/new/deeper/up')); // under folders not made yet
+        $this->assertFileDoesNotExist($this->cache->path('dst/new'));
+        \mkdir($this->cache->path('docs/sub'));
+        \symlink($this->cache->path('docs/sub'), $this->cache->path('dst/docs'));
+        $into($this->cache->path('docs'), $this->cache->path('dst/docs')); // a target linked into the source
+        \unlink($this->cache->path('dst/docs'));
+        if (\file_exists($this->cache->path('DOCS'))) { // a disk that ignores case
+            $into($this->cache->path('docs'), $this->cache->path('DOCS/inner'));
+        }
         $files->copy($this->cache->path('docs'), $this->cache->path('dst/docs'));
         $this->assertFileExists($this->cache->path('dst/docs/a.md'), 'a folder copied beside itself is copied');
     }
