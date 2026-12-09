@@ -936,9 +936,9 @@ final class RemoteRefusalsTest extends TestCase
         $outside = new TempProject(['src/a.md' => 'a', 'src/z/b.md' => 'b', 'src/zz/c.md' => 'c', 'src/zzz.md' => 'locked']);
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
-        foreach (['z' => 0o000, 'zz' => 0o644, 'zzz.md' => 0o000] as $sub => $mode) {
+        foreach ([['z', 0o000], ['zz', 0o644], ['zzz.md', 0o000], ['z', 0o311]] as [$sub, $mode]) { // 0311: entered, not listed
             \chmod($outside->path('src/'.$sub), $mode);
-            if (\is_readable($outside->path('src/'.$sub.'/'.('z' === $sub ? 'b' : 'c').'.md')) || ('zzz.md' === $sub && \is_readable($outside->path('src/zzz.md')))) {
+            if (0 === \posix_geteuid()) {
                 \chmod($outside->path('src/'.$sub), 0o755);
                 $this->markTestSkipped('run as root: nothing is unreadable');
             }
@@ -965,7 +965,7 @@ final class RemoteRefusalsTest extends TestCase
             $files->copy($outside->path('src'), $this->cache->path('src'));
             $this->fail('copied');
         } catch (IOException $e) {
-            $this->assertStringContainsString('pipe" cannot be read', $e->getMessage());
+            $this->assertStringContainsString('pipe" is not a file or a folder', $e->getMessage());
         }
         $this->assertFileDoesNotExist($this->cache->path('src'));
     }

@@ -153,9 +153,11 @@ final class RemotePaths
     public static function refuseUncopyable(string $source, ?\Closure $unfetched): void
     {
         $dir = \is_dir($source);
-        $names = $dir && \is_executable($source) ? \scandir($source) : [];
+        $open = \is_readable($source) && (!$dir || \is_executable($source));
+        $names = $open && $dir ? \scandir($source) : []; // listed only once it may be: refused, it warns
         $why = match (true) {
-            !\is_readable($source) || (!$dir && !\is_file($source)) || false === $names || ($dir && !\is_executable($source)) => 'cannot be read',
+            !$open || false === $names => 'cannot be read',
+            !$dir && !\is_file($source) => 'is not a file or a folder',
             null !== $unfetched && $unfetched($source) => 'is not fetched yet',
             default => null,
         };
