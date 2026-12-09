@@ -121,7 +121,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private array $retry = [];
     private readonly string $realRoot;
     private readonly RemoteLink $link;
-    /** @var array<array-key, true> empty files a copy of a placeholder made here, until its fetch answers: taken away if not read or not written, a stub no more if written */
+    /** @var array<array-key, true> empty files a copy of a placeholder made here, until its fetch answers — taken away, while still empty, if refused or not written; a lost link keeps them for the retry — or the project closes, which takes them away */
     private array $stubs = [];
     /** @var array<array-key, string> changes the server refused, and why: here, not there, until saved again */
     private array $unsent = [];
@@ -162,6 +162,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** The project is closing: whatever the transport has in flight is not waited for. */
     public function close(): void
     {
+        $this->takeAway(\array_keys($this->stubs)); // copies never answered: never made there, nor here
         $this->link->close();
         $this->transport?->close();
     }
@@ -1138,7 +1139,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * A placeholder copied where nothing was: made here empty, to be written
-     * as the copy lands — and taken away if it is not read or written. Where no server
+     * as the copy lands — and taken away, if still empty, when the read is refused, the write fails or the project closes first. Where no server
      * copy lands it was refused before ({@see RemotePaths::refuseUncopyable()}).
      */
     private function stub(string $source, string $target): void
@@ -1304,15 +1305,20 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function undoStubs(string $target, int $queuedAt, int $savedAt): void
     {
-        $stubs = \array_keys(\array_intersect_key($this->stubs, \array_flip($this->unwritten($target, $queuedAt, $savedAt))));
-        \array_map(
-            fn (int|string $path): bool => RemotePaths::wrote(
-                fn () => $this->fs->remove($this->absolute((string) $path)), // a file named `0` is an int key
-                static fn (): null => null,
-            ),
-            \array_filter($stubs, fn (int|string $path): bool => RemotePaths::isEmpty($this->absolute((string) $path))),
-        );
+        $this->takeAway(\array_keys(\array_intersect_key($this->stubs, \array_flip($this->unwritten($target, $queuedAt, $savedAt)))));
         $this->stubsNoMore($target, $queuedAt);
+    }
+
+    /**
+     * Each of $stubs that still is one — an empty file — removed, looked at
+     * just before: one written outside Porta, a link or a folder made there
+     * stays. Not removed, it stays as it is.
+     *
+     * @param list<array-key> $stubs a file named `0` is an int key
+     */
+    private function takeAway(array $stubs): void
+    {
+        \array_map(fn (int|string $stub) => RemotePaths::removeIfEmpty($this->absolute((string) $stub), $this->fs), $stubs);
     }
 
     /** None of the names a copy to $target has had since $queuedAt is a stub of it any more: its fetch answered. */

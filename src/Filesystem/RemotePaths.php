@@ -7,6 +7,7 @@ namespace Porta\Filesystem;
 use Porta\Support\Files;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * Paths relative to a remote project's root, as {@see RemoteFilesystem} reads
@@ -175,6 +176,14 @@ final class RemotePaths
     public static function linked(string $path, ?string $from): bool
     {
         return \is_link($path) || (null !== $from && \is_link($from));
+    }
+
+    /** $path removed if it is empty — looked at just before — and left as it is if it cannot be. */
+    public static function removeIfEmpty(string $path, Filesystem $fs): void
+    {
+        if (self::isEmpty($path)) {
+            self::wrote(static fn () => $fs->remove($path), static fn (): null => null);
+        }
     }
 
     /** Whether $path is a file holding nothing: no link, no folder, nothing written in it. */

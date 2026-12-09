@@ -1174,7 +1174,11 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->assertFileExists($this->cache->path('new.txt'), 'not refused: tried again once the link is back');
         $this->assertSame(1, $files->pending());
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('drafted.txt'));
+        \file_put_contents($this->cache->path('drafted.txt'), 'draft'); // in another editor, while it waits
         $files->close();
+        $this->assertFileDoesNotExist($this->cache->path('new.txt'), 'closed first: never made there, nor here');
+        $this->assertSame('draft', \file_get_contents($this->cache->path('drafted.txt')), 'written since: not its stub');
     }
 
     public function testACopyNotReadLeavesWhatWasMadeAtItsStubOutsidePorta(): void
