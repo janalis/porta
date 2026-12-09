@@ -11,6 +11,7 @@ use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
 use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * What the server refused of a file — the upload kept unsent, the next save
@@ -1037,6 +1038,101 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('Could not write docs/a.md', $this->flashText($status));
         $this->assertFalse($files->available($this->cache->path('docs/a.md'), static fn (): null => null), 'still to fetch');
         $this->assertSame('a', \file_get_contents($this->cache->path('docs/a.md')), 'and fetched once it can be written');
+    }
+
+    public function testANewerCopyThatCannotBeWrittenLeavesWhatWasFetchedUnderItsStamp(): void
+    {
+        $disk = self::failingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null); // fetched
+        $files->poll(); // the session's first round
+        $this->server->write('README.md', content: "# theirs, longer\n");
+        $disk->fail = ['README.md']; // full: neither it nor the index is written
+
+        $files->poll(); // the listing finds theirs newer: fetched, and not written
+
+        $this->assertSame("# hi\n", \file_get_contents($this->cache->path('README.md')), 'what was fetched stays');
+        $disk->fail = [];
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine');
+        $this->assertSame("# theirs, longer\n", \file_get_contents($this->server->path('README.md')), 'a save is still checked against the stamp it was fetched at');
+    }
+
+    public function testAFetchWhoseIndexCannotBeSavedStillTellsWhoeverWaits(): void
+    {
+        $disk = self::failingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $disk->fail = ['remote-index.json']; // the file is written; the index, on the same full disk, is not
+        $told = null;
+
+        $files->available(
+            $this->cache->path('README.md'),
+            static function () use (&$told): void {
+                $told = 'here';
+            },
+            static function () use (&$told): void {
+                $told = 'failed';
+            },
+        );
+
+        $this->assertNotNull($told, 'not left waiting');
+    }
+
+    public function testACopyToANewNameThatCannotBeWrittenLeavesNothingHere(): void
+    {
+        $disk = self::failingDisk();
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
+        $files->listed($this->cache->dir); // other.txt a placeholder
+        $this->transport->hold = true;
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('new.txt')); // made here empty, to land
+        $disk->fail = ['new.txt'];
+
+        $this->transport->release();
+
+        $this->assertFileDoesNotExist($this->cache->path('new.txt'), 'nothing tracks it, and the server never has it');
+        $this->assertFileDoesNotExist($this->server->path('new.txt'));
+        $this->assertSame('Could not write new.txt', $this->flashText($status));
+    }
+
+    public function testACopyOverAFileThatCannotBeWrittenLeavesWhatWasThere(): void
+    {
+        $disk = self::failingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null); // fetched
+        $files->available($this->cache->path('empty.txt'), static fn (): null => null); // fetched, and empty
+        \file_put_contents($this->cache->path('mine.txt'), 'mine'); // made outside Porta: no index entry
+        $disk->fail = ['README.md', 'mine.txt', 'empty.txt'];
+
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('README.md'));
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('mine.txt'));
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('empty.txt'));
+
+        $this->assertSame("# hi\n", \file_get_contents($this->cache->path('README.md')), 'not the copy\'s to take away');
+        $this->assertSame('mine', \file_get_contents($this->cache->path('mine.txt')));
+        $this->assertFileExists($this->cache->path('empty.txt'), 'empty, but the server\'s');
+    }
+
+    /** A disk whose dumpFile() fails for any path ending in one of $fail, as a full one does. */
+    private static function failingDisk(): Filesystem
+    {
+        return new class extends Filesystem {
+            /** @var list<string> */
+            public array $fail = [];
+
+            #[\Override]
+            public function dumpFile(string $filename, $content): void
+            {
+                foreach ($this->fail as $end) {
+                    if (\str_ends_with($filename, $end)) {
+                        throw new IOException('No space left on device', path: $filename);
+                    }
+                }
+                parent::dumpFile($filename, $content);
+            }
+        };
     }
 
     public function testALinkMovedInIsRefusedBeforeAnythingMoves(): void

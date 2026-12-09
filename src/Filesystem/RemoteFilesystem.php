@@ -794,11 +794,19 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
                 return;
             }
-            $this->troubled(null);
-            $here = $this->wroteHere($relative, fn () => $this->fs->dumpFile($this->absolute($relative), $answer->bytes));
-            $this->index->file($relative, $answer->stamp, fetched: $here); // not written: still a placeholder
-            $this->index->save();
-            $this->watchers->end($relative, here: $here, then: $then, failed: $failed); // not written: told, not left waiting
+            // Not written — nor its index, on a full disk — what was here stays as it was, under the stamp
+            // it had: a placeholder is fetched when next opened, a copy fetched before is saved against it.
+            $here = $this->wroteHere(
+                $relative,
+                function () use ($relative, $answer): void {
+                    $this->fs->dumpFile($this->absolute($relative), $answer->bytes);
+                    $this->troubled(null);
+                    $this->index->file($relative, $answer->stamp, fetched: true);
+                    $this->index->save();
+                },
+                static fn (): null => null,
+            );
+            $this->watchers->end($relative, here: $here, then: $then, failed: $failed); // told, not left waiting
         });
     }
 
@@ -807,9 +815,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * answer from the server, a throw would land in the loop and leave
      * whoever waits on that answer — the change queue, a tab — waiting for good.
      */
-    private function wroteHere(string $relative, \Closure $write): bool
+    private function wroteHere(string $relative, \Closure $write, \Closure $undo): bool
     {
-        return RemotePaths::wrote($write, fn () => $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => $relative]), slot: self::SLOT));
+        return RemotePaths::wrote($write, function () use ($relative, $undo): void {
+            $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => $relative]), slot: self::SLOT);
+            $undo();
+        });
     }
 
     /**
@@ -1226,10 +1237,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
                         return;
                     }
-                    if (!$this->wroteHere($target, fn (): array => \array_map(
-                        fn (string $at) => $this->fs->dumpFile($this->absolute($at), $answer->bytes),
-                        $this->unwritten($target, $queuedAt, $savedAt),
-                    ))) {
+                    $at = $this->unwritten($target, $queuedAt, $savedAt); // where it is now
+                    // What the copy made here, new — nothing tracks it — goes with it: the server never has it.
+                    $made = \array_filter($at, fn (string $path): bool => RemotePaths::isStub($this->index->get($path), $this->absolute($path)));
+                    if (!$this->wroteHere(
+                        \implode(', ', $at),
+                        fn (): array => \array_map(fn (string $path) => $this->fs->dumpFile($this->absolute($path), $answer->bytes), $at),
+                        fn (): array => \array_map(fn (string $path): bool => RemotePaths::wrote(fn () => $this->fs->remove($this->absolute($path)), static fn (): null => null), $made),
+                    )) {
                         $answered(null); // not sent either: the server would hold what is not here
 
                         return;

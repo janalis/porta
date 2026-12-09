@@ -223,14 +223,20 @@ final class FakeRemoteTransport extends RemoteTransport
      * A remote project at $cacheDir served by this fake — what a test needs
      * when the remote filesystem is a collaborator, not the thing tested.
      */
-    public function filesystem(string $cacheDir, ?StatusBarWidget $status = null, ?EventDispatcherInterface $events = null): RemoteFilesystem
+    public function filesystem(string $cacheDir, ?StatusBarWidget $status = null, ?EventDispatcherInterface $events = null, ?Filesystem $disk = null): RemoteFilesystem
     {
-        return self::over($this, new RemoteSpec('ssh', 'example.org', '/srv'), $cacheDir, $status, $events);
+        return self::over($this, new RemoteSpec('ssh', 'example.org', '/srv'), $cacheDir, $status, $events, $disk);
     }
 
     /** A remote project at $cacheDir served by $transport — a fake one, or a real one against a real server. */
-    public static function over(RemoteTransport $transport, RemoteSpec $spec, string $cacheDir, ?StatusBarWidget $status = null, ?EventDispatcherInterface $events = null): RemoteFilesystem
-    {
+    public static function over(
+        RemoteTransport $transport,
+        RemoteSpec $spec,
+        string $cacheDir,
+        ?StatusBarWidget $status = null,
+        ?EventDispatcherInterface $events = null,
+        ?Filesystem $disk = null,
+    ): RemoteFilesystem {
         return new RemoteFilesystem(
             new ProjectLocation($spec),
             $cacheDir,
@@ -249,6 +255,7 @@ final class FakeRemoteTransport extends RemoteTransport
             new BufferManager(),
             new FileIndex($cacheDir),
             $events ?? new EventDispatcher(),
+            $disk ?? new Filesystem(),
         );
     }
 
