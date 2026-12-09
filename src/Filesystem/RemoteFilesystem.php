@@ -121,6 +121,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private array $retry = [];
     private readonly string $realRoot;
     private readonly RemoteLink $link;
+    /** @var array<array-key, true> empty files a copy of a placeholder made here, until it lands: taken away if it cannot be written */
+    private array $stubs = [];
     /** @var array<array-key, string> changes the server refused, and why: here, not there, until saved again */
     private array $unsent = [];
 
@@ -329,6 +331,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->force = RemotePaths::movedKeys($this->force, $source, $target);
             $this->written = RemotePaths::movedKeys($this->written, $source, $target);
             $this->saves = RemotePaths::movedKeys($this->saves, $source, $target);
+            $this->stubs = RemotePaths::movedKeys($this->stubs, $source, $target);
             // Not $newer: a fetch of it this move overtakes is asked for again under the new name, and a
             // name moved onto later forgets what was asked there, as any target does.
             $this->change(
@@ -797,6 +800,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // Not written — nor its index, on a full disk — what was here stays as it was, under the stamp
             // it had: a placeholder is fetched when next opened, a copy fetched before is saved against it.
             $this->troubled(null); // the server answered: what fails now is this disk
+            // Asked for again by the next listing if it is not written: kept, a copy here behind it would never
+            // be — and a save would be checked against the old stamp, then pushed over theirs unseen.
+            unset($this->newer[$relative]);
             $here = $this->wroteHere(
                 $relative,
                 function () use ($relative, $answer): void {
@@ -805,8 +811,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
                 },
             );
-            // Not written: what was here stays, under the stamp it had. What was found newer stays asked for —
-            // asked again, on a disk that stays full, every listing would fetch it and fail — the next stamp is.
+            // Not written: what was here stays, under the stamp it had.
             $this->watchers->end($relative, here: $here, then: $then, failed: $failed); // told, not left waiting
         });
     }
@@ -1072,12 +1077,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->written = RemotePaths::without($this->written, $relative);
         $this->saves = RemotePaths::without($this->saves, $relative);
         $this->newer = RemotePaths::without($this->newer, $relative);
+        $this->stubs = RemotePaths::without($this->stubs, $relative);
     }
 
     private function landed(string $relative, RemoteStamp $stamp): void
     {
         $this->troubled(null);
-        unset($this->force[$relative], $this->written[$relative], $this->unsent[$relative], $this->newer[$relative]);
+        unset($this->force[$relative], $this->written[$relative], $this->unsent[$relative], $this->newer[$relative], $this->stubs[$relative]);
         $this->index->file($relative, $stamp, fetched: true);
         $this->index->save();
     }
@@ -1125,8 +1131,20 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         match (true) {
             \is_dir($source) => $this->copyFolderHere($source, $target),
             null !== $this->placeholder($source) && \is_file($target) => null,
+            null !== $this->placeholder($source) => $this->stub($source, $target),
             default => $this->fs->copy($source, $target, overwriteNewerFiles: true),
         };
+    }
+
+    /**
+     * A placeholder copied where nothing was: made here empty, to be written
+     * as the copy lands — and taken away if it cannot be. Where no server
+     * copy lands it was refused before ({@see RemotePaths::refuseUncopyable()}).
+     */
+    private function stub(string $source, string $target): void
+    {
+        $this->fs->copy($source, $target);
+        $this->stubs[(string) $this->relative($target)] = true;
     }
 
     /**
@@ -1219,7 +1237,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * it at $target there and here. A refusal adds nothing unsent: there is
      * no content here that the server lacks, only a copy it would not make —
      * what was refused at $target before stays so ({@see copyOver()}). Not
-     * written here, it is still made there: here is behind, not ahead.
+     * written here, it is undone: not sent, and its stub taken away.
      */
     private function copyRemote(string $source, string $target): void
     {
@@ -1237,24 +1255,32 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         return;
                     }
                     $at = $this->unwritten($target, $queuedAt, $savedAt); // where it is now
-                    // Not written here, it is sent all the same — the copy is the server's to make — and
-                    // what is here is behind the server, as it is when someone else changes a file there.
-                    $wrote = $this->wroteHere(\implode(', ', $at), fn (): array => \array_map(fn (string $path) => $this->fs->dumpFile($this->absolute($path), $answer->bytes), $at));
+                    if (!$this->wroteHere(\implode(', ', $at), fn (): array => \array_map(fn (string $path) => $this->fs->dumpFile($this->absolute($path), $answer->bytes), $at))) {
+                        // Undone: not sent — the server would hold what is not here — and the stub it made here
+                        // goes. What was there before it stays as it was: the copy never wrote over it.
+                        \array_map(
+                            fn (int|string $path): bool => RemotePaths::wrote(
+                                fn () => $this->fs->remove($this->absolute((string) $path)), // a file named `0` is an int key
+                                static fn (): null => null,
+                            ),
+                            \array_keys(\array_intersect_key($this->stubs, \array_flip($at))),
+                        );
+                        $this->stubs = \array_diff_key($this->stubs, \array_flip($at));
+                        $answered(null);
+
+                        return;
+                    }
                     // Sent with no stamp to check, so never refused as a conflict.
-                    $transport->put($target, $answer->bytes, expected: null, done: function (RemoteStamp|string|null $stamp) use ($target, $answered, $queuedAt, $savedAt, $wrote): void {
+                    $transport->put($target, $answer->bytes, expected: null, done: function (RemoteStamp|string|null $stamp) use ($target, $answered, $queuedAt, $savedAt): void {
                         if (\is_string($stamp)) {
                             $answered($stamp);
 
                             return;
                         }
                         if (null !== $stamp) {
-                            $behind = $wrote ? [] : $this->unwritten($target, $queuedAt, $savedAt);
                             // The server's stamp wherever it is — a save there since is checked against it — and landed where none was made.
-                            \array_map(fn (string $at) => $this->index->file($at, $stamp, fetched: true), \array_diff($this->where($target, $queuedAt), $behind));
-                            \array_map(fn (string $at) => $this->landed($at, $stamp), \array_diff($this->unwritten($target, $queuedAt, $savedAt), $behind));
-                            // Behind: an empty one — the copy's own stub — is a placeholder of it, fetched when opened;
-                            // one that holds what it held keeps the stamp it had, the server's newer, a save a conflict.
-                            \array_map(fn (string $at) => $this->index->file($at, $stamp, fetched: false), \array_filter($behind, fn (string $at): bool => RemotePaths::isEmpty($this->absolute($at))));
+                            \array_map(fn (string $at) => $this->index->file($at, $stamp, fetched: true), $this->where($target, $queuedAt));
+                            \array_map(fn (string $at) => $this->landed($at, $stamp), $this->unwritten($target, $queuedAt, $savedAt));
                         }
                         $answered(null);
                     });

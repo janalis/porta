@@ -1004,8 +1004,8 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->server->path('README.md')), 'the save after it is sent');
         $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing left on its way');
         $this->assertSame('Could not write dst/keep.md', $this->flashText($status), 'the copy said it failed');
-        $this->assertSame('a', \file_get_contents($this->server->path('dst/keep.md')), 'made there all the same');
-        $this->assertSame('keep', \file_get_contents($this->cache->path('dst/keep.md')), 'behind it here');
+        $this->assertSame('keep', \file_get_contents($this->server->path('dst/keep.md')), 'undone: not sent, the server would hold what is not here');
+        $this->assertSame('keep', \file_get_contents($this->cache->path('dst/keep.md')), 'and what was here stays');
     }
 
     public function testAFetchThatCannotBeWrittenHereTellsWhoeverWaits(): void
@@ -1054,12 +1054,11 @@ final class RemoteRefusalsTest extends TestCase
         $files->poll(); // the listing finds theirs newer: fetched, and not written
 
         $this->assertSame("# hi\n", \file_get_contents($this->cache->path('README.md')), 'what was fetched stays');
-        $calls = \count($this->transport->calls);
-        $files->poll();
-        $this->assertNotContains('fetch README.md', \array_slice($this->transport->calls, $calls), 'not fetched again by every listing of the same stamp');
         $disk->fail = [];
+        $files->poll();
+        $this->assertSame("# theirs, longer\n", \file_get_contents($this->cache->path('README.md')), 'asked for again: kept behind, a save would push over theirs unseen');
         $files->dumpFile($this->cache->path('README.md'), content: 'mine');
-        $this->assertSame("# theirs, longer\n", \file_get_contents($this->server->path('README.md')), 'a save is still checked against the stamp it was fetched at');
+        $this->assertSame('mine', \file_get_contents($this->server->path('README.md')), 'saved over what it was fetched as');
     }
 
     public function testAFetchWhoseIndexCannotBeSavedStillTellsWhoeverWaits(): void
@@ -1084,7 +1083,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame("# hi\n", \file_get_contents($this->cache->path('README.md')));
     }
 
-    public function testACopyToANewNameThatCannotBeWrittenIsMadeThereAndFetchedWhenOpened(): void
+    public function testACopyToANewNameThatCannotBeWrittenIsUndone(): void
     {
         $disk = self::failingDisk();
         $status = new StatusBarWidget();
@@ -1096,12 +1095,47 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->transport->release();
 
-        $this->assertSame('other', \file_get_contents($this->server->path('new.txt')), 'the copy is the server\'s to make');
+        $this->assertFileDoesNotExist($this->server->path('new.txt'), 'not sent: the server would hold what is not here');
+        $this->assertFileDoesNotExist($this->cache->path('new.txt'), 'the stub it made goes with it');
         $this->assertSame('Could not write new.txt', $this->flashText($status));
-        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing of ours unsent');
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing left on its way');
+    }
+
+    public function testAFailedCopyTakesAwayOnlyTheStubItMadeWhereverItIs(): void
+    {
+        $this->server->write('docs/a.md', content: 'docs a, longer'); // a stamp of its own
+        $disk = self::failingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs')); // docs/a.md and other.txt placeholders
+
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('landed.txt')); // lands: a stub no more
+        $disk->fail = ['landed.txt'];
+        $files->copy($this->cache->path('docs/a.md'), $this->cache->path('landed.txt'));
+        $this->assertSame('other', \file_get_contents($this->cache->path('landed.txt')), 'landed: the copy\'s, not a stub');
+
+        $disk->fail = ['twice.txt'];
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('twice.txt')); // fails: the stub goes
         $disk->fail = [];
-        $this->assertFalse($files->available($this->cache->path('new.txt'), static fn (): null => null), 'a placeholder of it');
-        $this->assertSame('other', \file_get_contents($this->cache->path('new.txt')), 'fetched when opened');
+        $this->transport->fail['twice.txt'] = 'denied';
+        $files->dumpFile($this->cache->path('twice.txt'), content: 'mine'); // saved there since, and refused: never landed
+        $disk->fail = ['twice.txt'];
+        $files->copy($this->cache->path('docs/a.md'), $this->cache->path('twice.txt')); // fails again
+        $this->assertSame('mine', \file_get_contents($this->cache->path('twice.txt')), 'not the first copy\'s stub any more');
+
+        $this->transport->hold = true;
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('gone.txt'));
+        $files->remove($this->cache->path('gone.txt'));
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('moving.txt'));
+        $files->rename($this->cache->path('moving.txt'), $this->cache->path('moved.txt'));
+        $disk->fail = ['moved.txt'];
+        $this->transport->release();
+        $this->assertFileDoesNotExist($this->cache->path('moved.txt'), 'its stub, moved: taken away where it is');
+
+        \file_put_contents($this->cache->path('gone.txt'), 'made again outside Porta');
+        $disk->fail = ['gone.txt'];
+        $files->copy($this->cache->path('docs/a.md'), $this->cache->path('gone.txt'));
+        $this->assertSame('made again outside Porta', \file_get_contents($this->cache->path('gone.txt')), 'removed and made again: not its stub');
     }
 
     public function testACopyWhoseStubWasDeletedOutsidePortaIsMadeThereQuietly(): void
@@ -1116,7 +1150,7 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->transport->release(); // no warning that it is not there
 
-        $this->assertSame('other', \file_get_contents($this->server->path('new.txt')));
+        $this->assertFileDoesNotExist($this->server->path('new.txt'));
     }
 
     public function testACopyOverAFileThatCannotBeWrittenLeavesWhatWasThere(): void
@@ -1136,12 +1170,9 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->assertSame("# hi\n", \file_get_contents($this->cache->path('README.md')), 'not the copy\'s to take away');
         $this->assertSame('mine', \file_get_contents($this->cache->path('mine.txt')));
-        $this->assertSame('other, longer', \file_get_contents($this->server->path('README.md')), 'made there all the same');
-        $disk->fail = [];
-        $files->dumpFile($this->cache->path('README.md'), content: 'mine');
-        $this->assertSame('other, longer', \file_get_contents($this->server->path('README.md')), 'behind it here: a save is a conflict');
-        $this->assertFalse($files->available($this->cache->path('empty.txt'), static fn (): null => null), 'empty here: a placeholder of the copy');
-        $this->assertSame('other, longer', \file_get_contents($this->cache->path('empty.txt')));
+        $this->assertFileExists($this->cache->path('empty.txt'), 'empty, but the server\'s: no stub of the copy\'s');
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')), 'undone there too');
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text);
     }
 
     /** A disk whose dumpFile() fails for any path ending in one of $fail, as a full one does. */
