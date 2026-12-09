@@ -1250,7 +1250,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $transport->fetch($source, function (RemoteFile|string $answer) use ($transport, $target, $answered, &$read, $queuedAt, $savedAt): void {
                     $read = !\is_string($answer);
                     if (\is_string($answer)) {
-                        $this->undoStubs($target, $queuedAt, $savedAt); // not read: nothing to write in it
                         $answered($answer);
 
                         return;
@@ -1263,7 +1262,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
                         return;
                     }
-                    $this->stubs = \array_diff_key($this->stubs, \array_flip($this->where($target, $queuedAt))); // written: stubs no more
+                    $this->stubsNoMore($target, $queuedAt); // written
                     // Sent with no stamp to check, so never refused as a conflict.
                     $transport->put($target, $answer->bytes, expected: null, done: function (RemoteStamp|string|null $stamp) use ($target, $answered, $queuedAt, $savedAt): void {
                         if (\is_string($stamp)) {
@@ -1280,27 +1279,45 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     });
                 });
             },
-            function (string $why, ?string $now) use ($target, &$read): void {
+            function (string $why, ?string $now) use ($target, &$read, $queuedAt, $savedAt): void {
                 $at = $now ?? $target; // gone since: still said, by the name it had
-                $read ? $this->cannotChange($at, $why) : $this->cannotRead($at, $why);
+                $read ? $this->cannotChange($at, $why) : $this->notRead($at, $why, $target, $queuedAt, $savedAt);
             },
         );
     }
 
     /**
-     * A copy undone: the stubs it made here go — where it is now, saved there
-     * since or not ({@see unwritten()}): what was there before it, or saved
-     * there since, stays as it was — and none of its names is a stub any more.
+     * A copy whose original the server refused to read — not a lost link,
+     * that is tried again: nothing will be written in its stub.
+     */
+    private function notRead(string $at, string $why, string $target, int $queuedAt, int $savedAt): void
+    {
+        $this->undoStubs($target, $queuedAt, $savedAt);
+        $this->cannotRead($at, $why);
+    }
+
+    /**
+     * A copy undone: the stubs it made here go — where it is now and not
+     * saved there since ({@see unwritten()}), and still empty files: one
+     * written outside Porta, or a folder made there, is not its stub any more
+     * — and none of its names is a stub any more.
      */
     private function undoStubs(string $target, int $queuedAt, int $savedAt): void
     {
+        $stubs = \array_keys(\array_intersect_key($this->stubs, \array_flip($this->unwritten($target, $queuedAt, $savedAt))));
         \array_map(
             fn (int|string $path): bool => RemotePaths::wrote(
                 fn () => $this->fs->remove($this->absolute((string) $path)), // a file named `0` is an int key
                 static fn (): null => null,
             ),
-            \array_keys(\array_intersect_key($this->stubs, \array_flip($this->unwritten($target, $queuedAt, $savedAt)))),
+            \array_filter($stubs, fn (int|string $path): bool => RemotePaths::isEmpty($this->absolute((string) $path))),
         );
+        $this->stubsNoMore($target, $queuedAt);
+    }
+
+    /** None of the names a copy to $target has had since $queuedAt is a stub of it any more: its fetch answered. */
+    private function stubsNoMore(string $target, int $queuedAt): void
+    {
         $this->stubs = \array_diff_key($this->stubs, \array_flip($this->where($target, $queuedAt)));
     }
 

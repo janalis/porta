@@ -1165,6 +1165,42 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->cache->path('new.txt')), 'no stub of the refused copy: kept');
     }
 
+    public function testACopyWhoseLinkIsLostKeepsItsStubToBeTriedAgain(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->down = 'Network is unreachable';
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('new.txt'));
+
+        $this->assertFileExists($this->cache->path('new.txt'), 'not refused: tried again once the link is back');
+        $this->assertSame(1, $files->pending());
+        $files->close();
+    }
+
+    public function testACopyNotReadLeavesWhatWasMadeAtItsStubOutsidePorta(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $this->transport->hold = true;
+        $this->transport->fail = ['other.txt' => 'permission denied', 'README.md' => 'permission denied', 'docs/a.md' => 'permission denied'];
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('drafted.txt'));
+        $files->copy($this->cache->path('README.md'), $this->cache->path('folder'));
+        $files->copy($this->cache->path('docs/a.md'), $this->cache->path('linked.txt'));
+        \file_put_contents($this->cache->path('drafted.txt'), 'draft'); // in another editor, while the copy waits
+        \unlink($this->cache->path('folder'));
+        \mkdir($this->cache->path('folder'));
+        \file_put_contents($this->cache->path('folder/inside.txt'), 'inside');
+        \unlink($this->cache->path('linked.txt'));
+        \symlink($this->cache->path('empty.txt'), $this->cache->path('linked.txt')); // empty, but a link
+        $this->transport->release();
+
+        $this->assertSame([], $this->transport->fail, 'each read refused');
+        $this->assertTrue(\is_link($this->cache->path('linked.txt')), 'a link made there: not its stub');
+        $this->assertSame('draft', \file_get_contents($this->cache->path('drafted.txt')), 'written outside Porta: not its stub');
+        $this->assertSame('inside', \file_get_contents($this->cache->path('folder/inside.txt')), 'a folder made there: not its stub');
+    }
+
     public function testACopyNotReadKeepsWhatWasSavedInItsStubAndMarksItNoMore(): void
     {
         $this->server->write('docs/a.md', content: 'docs a, longer');
