@@ -98,7 +98,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, int> path => the number of the last save there, moved with it */
     private array $saves = [];
     private int $saved = 0;
-    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing asked a fetch for, until an upload of it lands — a fetch lands that very stamp — or it moves or goes */
+    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing asked a fetch for, until an upload of it lands — a fetch lands that very stamp — or something is moved over it or it goes; moved away, it stays at the old name */
     private array $newer = [];
     /** @var array<int, int> upload => the number of the last save it sends */
     private array $saveOf = [];
