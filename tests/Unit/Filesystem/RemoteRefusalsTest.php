@@ -1136,8 +1136,10 @@ final class RemoteRefusalsTest extends TestCase
         $disk->fail = [];
         $files->copy($this->cache->path('other.txt'), $this->cache->path('kept.txt'));
         $files->dumpFile($this->cache->path('kept.txt'), content: 'mine'); // saved while the copy waits
-        $this->transport->fail['kept.txt'] = 'denied'; // and refused: only here
+        \array_shift($this->transport->held)(); // the copy's fetch: written, and put
+        $this->transport->fail['kept.txt'] = 'denied'; // the save after it is refused: only here
         $this->transport->release();
+        $this->assertSame('other', \file_get_contents($this->server->path('kept.txt')));
         $disk->fail = ['kept.txt'];
         $files->copy($this->cache->path('docs/a.md'), $this->cache->path('kept.txt'));
         $this->assertSame('mine', \file_get_contents($this->cache->path('kept.txt')), 'saved there: the user\'s, not a stub');
@@ -1146,6 +1148,63 @@ final class RemoteRefusalsTest extends TestCase
         $disk->fail = ['gone.txt'];
         $files->copy($this->cache->path('docs/a.md'), $this->cache->path('gone.txt'));
         $this->assertSame('made again outside Porta', \file_get_contents($this->cache->path('gone.txt')), 'removed and made again: not its stub');
+    }
+
+    public function testACopyNotReadTakesItsStubAwayAndLeavesNoneMarked(): void
+    {
+        $disk = self::failingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $this->transport->fail['other.txt'] = 'permission denied';
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('new.txt'));
+        $this->assertFileDoesNotExist($this->cache->path('new.txt'), 'not read: the stub it made goes');
+
+        $files->dumpFile($this->cache->path('new.txt'), content: 'mine'); // made by the user since, and landed
+        $disk->fail = ['new.txt'];
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('new.txt'));
+        $this->assertSame('mine', \file_get_contents($this->cache->path('new.txt')), 'no stub of the refused copy: kept');
+    }
+
+    public function testACopyNotReadKeepsWhatWasSavedInItsStubAndMarksItNoMore(): void
+    {
+        $this->server->write('docs/a.md', content: 'docs a, longer');
+        $disk = self::failingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $this->transport->hold = true;
+        $this->transport->fail['other.txt'] = 'permission denied';
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('y.txt'));
+        $files->dumpFile($this->cache->path('y.txt'), content: 'mine'); // saved while the copy waits
+        $this->transport->fail['y.txt'] = 'denied'; // and refused: only here
+        $this->transport->release();
+        $this->assertSame('mine', \file_get_contents($this->cache->path('y.txt')), 'saved there since: not the stub any more');
+
+        $disk->fail = ['y.txt'];
+        $files->copy($this->cache->path('docs/a.md'), $this->cache->path('y.txt'));
+        $this->assertSame('mine', \file_get_contents($this->cache->path('y.txt')), 'nor marked one');
+    }
+
+    public function testAStubMovedWhoseCopyLandsIsAStubNoMore(): void
+    {
+        $this->server->write('docs/a.md', content: 'docs a, longer');
+        $disk = self::failingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $this->transport->hold = true;
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('moving.txt'));
+        $files->rename($this->cache->path('moving.txt'), $this->cache->path('moved.txt'));
+        $files->dumpFile($this->cache->path('moved.txt'), content: 'mine'); // saved there since: the copy lands under it
+        \array_shift($this->transport->held)(); // the copy's fetch
+        \array_shift($this->transport->held)(); // the rename
+        $this->transport->fail['moved.txt'] = 'denied'; // the save after it is refused: only here
+        $this->transport->release();
+        $this->assertSame('other', \file_get_contents($this->server->path('moved.txt')));
+
+        $disk->fail = ['moved.txt'];
+        $files->copy($this->cache->path('docs/a.md'), $this->cache->path('moved.txt'));
+        $this->assertSame('mine', \file_get_contents($this->cache->path('moved.txt')), 'landed under a save: not a stub');
     }
 
     public function testACopyWhoseStubWasDeletedOutsidePortaIsUndoneQuietly(): void

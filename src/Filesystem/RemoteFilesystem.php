@@ -121,7 +121,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private array $retry = [];
     private readonly string $realRoot;
     private readonly RemoteLink $link;
-    /** @var array<array-key, true> empty files a copy of a placeholder made here, until it lands: taken away if it cannot be written */
+    /** @var array<array-key, true> empty files a copy of a placeholder made here, until its fetch answers: taken away if not read or not written, a stub no more if written */
     private array $stubs = [];
     /** @var array<array-key, string> changes the server refused, and why: here, not there, until saved again */
     private array $unsent = [];
@@ -1138,7 +1138,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * A placeholder copied where nothing was: made here empty, to be written
-     * as the copy lands — and taken away if it cannot be. Where no server
+     * as the copy lands — and taken away if it is not read or written. Where no server
      * copy lands it was refused before ({@see RemotePaths::refuseUncopyable()}).
      */
     private function stub(string $source, string $target): void
@@ -1237,7 +1237,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * it at $target there and here. A refusal adds nothing unsent: there is
      * no content here that the server lacks, only a copy it would not make —
      * what was refused at $target before stays so ({@see copyOver()}). Not
-     * written here, it is undone: not sent, and its stub taken away.
+     * read, or not written here, it is undone: not sent, its stub taken away.
      */
     private function copyRemote(string $source, string $target): void
     {
@@ -1250,28 +1250,20 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $transport->fetch($source, function (RemoteFile|string $answer) use ($transport, $target, $answered, &$read, $queuedAt, $savedAt): void {
                     $read = !\is_string($answer);
                     if (\is_string($answer)) {
+                        $this->undoStubs($target, $queuedAt, $savedAt); // not read: nothing to write in it
                         $answered($answer);
 
                         return;
                     }
                     $at = $this->unwritten($target, $queuedAt, $savedAt); // where it is now
-                    // Answered: a stub of it is one no more — written now, or taken away below.
-                    $stubs = \array_keys(\array_intersect_key($this->stubs, \array_flip($at)));
-                    $this->stubs = \array_diff_key($this->stubs, \array_flip($this->where($target, $queuedAt)));
                     if (!$this->wroteHere(\implode(', ', $at), fn (): array => \array_map(fn (string $path) => $this->fs->dumpFile($this->absolute($path), $answer->bytes), $at))) {
-                        // Undone: not sent — the server would hold what is not here — and the stub it made here
-                        // goes. What was there before it stays as it was: the copy never wrote over it.
-                        \array_map(
-                            fn (int|string $path): bool => RemotePaths::wrote(
-                                fn () => $this->fs->remove($this->absolute((string) $path)), // a file named `0` is an int key
-                                static fn (): null => null,
-                            ),
-                            $stubs,
-                        );
+                        // Undone: not sent — the server would hold what is not here.
+                        $this->undoStubs($target, $queuedAt, $savedAt);
                         $answered(null);
 
                         return;
                     }
+                    $this->stubs = \array_diff_key($this->stubs, \array_flip($this->where($target, $queuedAt))); // written: stubs no more
                     // Sent with no stamp to check, so never refused as a conflict.
                     $transport->put($target, $answer->bytes, expected: null, done: function (RemoteStamp|string|null $stamp) use ($target, $answered, $queuedAt, $savedAt): void {
                         if (\is_string($stamp)) {
@@ -1293,6 +1285,23 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $read ? $this->cannotChange($at, $why) : $this->cannotRead($at, $why);
             },
         );
+    }
+
+    /**
+     * A copy undone: the stubs it made here go — where it is now, saved there
+     * since or not ({@see unwritten()}): what was there before it, or saved
+     * there since, stays as it was — and none of its names is a stub any more.
+     */
+    private function undoStubs(string $target, int $queuedAt, int $savedAt): void
+    {
+        \array_map(
+            fn (int|string $path): bool => RemotePaths::wrote(
+                fn () => $this->fs->remove($this->absolute((string) $path)), // a file named `0` is an int key
+                static fn (): null => null,
+            ),
+            \array_keys(\array_intersect_key($this->stubs, \array_flip($this->unwritten($target, $queuedAt, $savedAt)))),
+        );
+        $this->stubs = \array_diff_key($this->stubs, \array_flip($this->where($target, $queuedAt)));
     }
 
     /**
