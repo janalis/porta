@@ -1100,18 +1100,23 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $path = $this->absolute($target);
         if (\is_dir($path)) {
-            // A folder the server has already — copied over — is neither made again nor taken as listed.
-            null === $this->index->get($target) ? $this->mkdirs($target) : null;
+            // A folder there already — copied over — is made again (a refused make is tried again), but
+            // not taken as listed: what only it held is listed again.
+            $found = null !== $this->index->get($target);
+            $this->mkdirs($target);
+            if ($found) {
+                unset($this->listed[$target]);
+            }
             foreach (RemotePaths::names($path) as $name) {
                 $this->uploadTree(RemotePaths::join($target, $name), null === $from ? null : $from.'/'.$name);
             }
 
             return;
         }
-        // Only the target held it — a folder copied over one holding more — and nothing was written to it
-        // here since it last landed: the server has what is here, or more. Sent, a placeholder would empty
+        // Only the target held it — a folder copied over one holding more — the server has it, and nothing
+        // was written to it here since it last landed: the server has what is here, or more. Sent, a placeholder would empty
         // the server's, and a copy fetched before would be checked against a stamp that may have moved.
-        if (null !== $from && !\array_key_exists($target, $this->written) && !\file_exists($from)) {
+        if (null !== $from && !\array_key_exists($target, $this->written) && null !== $this->index->get($target) && !\file_exists($from)) {
             return;
         }
         // What was queued there is not what is there now, and a save from now on is queued behind this.

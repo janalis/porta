@@ -57,6 +57,41 @@ final class LocalFilesystemTest extends TestCase
         $this->assertFileDoesNotExist($project->path('a.txt'));
     }
 
+    public function testAFolderCopiedOntoItselfUnderAnotherSpellingIsLeftWhole(): void
+    {
+        $project = new TempProject(['src/a.txt' => 'a']);
+        $alias = $project->dir.'-alias';
+        \symlink($project->dir, $alias);
+        $files = new ProjectFiles(
+            new ProjectLocation(),
+            new RemoteFilesystem(
+                new ProjectLocation(),
+                $project->dir,
+                new class implements RemoteTransportSource {
+                    public function remoteTransport(RemoteSpec $spec): ?RemoteTransport
+                    {
+                        return null;
+                    }
+                },
+                new Notifier(new StatusBarWidget(), TestTui::create()),
+                new Translator('en'),
+                new BufferManager(),
+                new FileIndex($project->dir),
+                new EventDispatcher(),
+            ),
+            new LocalFilesystem(),
+        );
+
+        try {
+            $files->copy($project->path('src'), $alias.'/src');
+            $files->copy($project->path('src/a.txt'), $alias.'/src/a.txt');
+        } finally {
+            \unlink($alias);
+        }
+
+        $this->assertSame('a', \file_get_contents($project->path('src/a.txt')), 'not emptied');
+    }
+
     public function testACopyReplacesANewerTargetAndARenameRefusesATakenNameUnlessAllowed(): void
     {
         $project = new TempProject(['old.txt' => 'old', 'new.txt' => 'new']);

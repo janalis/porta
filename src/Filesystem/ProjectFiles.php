@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\Filesystem;
 
+use Porta\Support\Files;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
 /**
@@ -60,7 +61,11 @@ final readonly class ProjectFiles implements ProjectFilesystem
     #[\Override]
     public function copy(string $source, string $target): void
     {
-        $this->files->copy($source, $target);
+        // Onto itself, however its path is spelled: a copy opens the target to write before it reads
+        // the source, and would empty every file it holds.
+        if (Files::canonical($source) !== Files::canonical($target)) {
+            $this->files->copy($source, $target);
+        }
     }
 
     #[\Override]

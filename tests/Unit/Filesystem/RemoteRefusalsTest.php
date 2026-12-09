@@ -791,6 +791,20 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('', \file_get_contents($this->server->path('dst/e.md')), 'an empty file is what was copied');
     }
 
+    public function testAFolderCopiedOverOneTheServerRefusedToMakeMakesItAgain(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->fail['made'] = 'denied';
+        $files->mkdir($this->cache->path('made'));
+        $this->assertDirectoryDoesNotExist($this->server->path('made'), 'refused');
+
+        $files->copy($this->cache->path('docs'), $this->cache->path('made'));
+
+        $this->assertDirectoryExists($this->server->path('made'), 'made this time');
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing left refused');
+    }
+
     public function testAFolderCopiedFromOutsideOverAnotherLeavesWhatOnlyThatOneHeld(): void
     {
         $outside = new TempProject(['docs/new.md' => 'new']);
@@ -816,11 +830,13 @@ final class RemoteRefusalsTest extends TestCase
         $files->rename($this->cache->path('README.md'), $this->cache->path('dst/p.md')); // refused: kept
         $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
 
+        $this->cache->write('dst/sub/made.md', content: 'made');
         $files->copy($this->cache->path('docs'), $this->cache->path('dst'));
 
         $this->assertSame('keep, changed there since', \file_get_contents($this->server->path('dst/keep.md')), 'not sent: no conflict over a file the copy never touched');
         $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'what was refused there is still kept');
         $this->assertFalse($files->listed($this->cache->path('dst/sub')), 'a folder only found there, never listed: still to list');
+        $this->assertFileExists($this->server->path('dst/sub/made.md'), 'made here outside Porta, never on the server: sent');
     }
 
     public function testAFolderCopiedOverAnotherLeavesWhatOnlyThatOneHeld(): void
