@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Porta\Filesystem;
+
+use Porta\Support\Files;
+
+/**
+ * Paths relative to a remote project's root, as {@see RemoteFilesystem} reads
+ * and keys them: which are the server's, how they join and split, and the
+ * per-path maps that follow a move or go with a path.
+ */
+final class RemotePaths
+{
+    /**
+     * Whether $relative is the server's: not Porta's own `.porta/` or
+     * `.porta.json`, however the server cases them ({@see Files::asTheDiskReadsIt()}:
+     * its `.PORTA/remote.json` would be this copy's marker), and well-formed.
+     */
+    public static function syncable(string $relative): bool
+    {
+        $segments = \explode('/', $relative);
+        $first = Files::asTheDiskReadsIt($segments[0]) ?? $segments[0];
+
+        return '.porta' !== $first && '.porta.json' !== $first && \array_all($segments, self::isName(...));
+    }
+
+    /** Whether $name is one entry's name — never `.`, `..`, or anything with a separator or NUL in it. */
+    public static function isName(string $name): bool
+    {
+        return !\in_array($name, ['', '.', '..'], strict: true) && 1 !== \preg_match('#[/\x00]#', $name);
+    }
+
+    /** @return list<string> the entries of $dir, none when it is not one */
+    public static function names(string $dir): array
+    {
+        $names = \is_dir($dir) ? \scandir($dir) : false;
+
+        return \array_values(\array_filter(false === $names ? [] : $names, self::isName(...)));
+    }
+
+    public static function join(string $dir, string $name): string
+    {
+        return '' === $dir ? $name : $dir.'/'.$name;
+    }
+
+    public static function parent(string $relative): string
+    {
+        $slash = \strrpos($relative, needle: '/');
+
+        return false === $slash ? '' : \substr($relative, offset: 0, length: $slash);
+    }
+
+    /**
+     * The relative paths an array is keyed by, as strings: PHP turns a key of
+     * digits — a top-level `2024/` — into an int, which strict types then
+     * refused where a path was asked for, throwing in the middle of a rename.
+     *
+     * @param array<array-key, mixed> $keyed
+     *
+     * @return list<string>
+     */
+    public static function paths(array $keyed): array
+    {
+        return \array_map(static fn (int|string $key): string => (string) $key, \array_keys($keyed));
+    }
+
+    /**
+     * $keyed without what is at or under $relative.
+     *
+     * @template T
+     *
+     * @param array<array-key, T> $keyed keyed by paths, a path of digits an int
+     *
+     * @return array<array-key, T>
+     */
+    public static function without(array $keyed, string $relative): array
+    {
+        return \array_filter($keyed, static fn (int|string $key): bool => null === RemoteIndex::moved((string) $key, $relative, $relative), \ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * @template T
+     *
+     * @param array<array-key, T> $keys keyed by paths, a path of digits an int
+     *
+     * @return array<array-key, T>
+     */
+    public static function movedKeys(array $keys, string $from, string $to): array
+    {
+        $moved = [];
+        foreach ($keys as $key => $value) {
+            $moved[RemoteIndex::moved((string) $key, $from, $to) ?? $key] = $value;
+        }
+
+        return $moved;
+    }
+}

@@ -90,7 +90,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private array $uploading = [];
     /** @var array<int, string> what each queued upload will send */
     private array $bytes = [];
-    /** @var array<int, true> queued uploads of a path moved over before they went: what they would send is no longer there */
+    /** @var array<int, true> queued uploads of a path moved over, copied over or gone before they went: what they would send is no longer there */
     private array $dropped = [];
     private int $uploads = 0;
     /** @var array<array-key, true> paths whose content here was written here, until an upload of it lands — refused, still */
@@ -200,7 +200,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     public function found(array $relatives, int $asked): void
     {
-        $syncable = \array_values(\array_filter($this->location->isRemote() ? $relatives : [], self::syncable(...)));
+        $syncable = \array_values(\array_filter($this->location->isRemote() ? $relatives : [], RemotePaths::syncable(...)));
         if ($this->landing->land($syncable, $this->marks->touched(), $asked)) {
             $this->index->save();
         }
@@ -321,13 +321,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->marks->moving($source, $target);
             $this->index->move($source, $target);
             $this->index->save();
-            $this->listed = self::movedKeys($this->listed, $source, $target);
-            $this->wanted = self::movedKeys($this->wanted, $source, $target);
-            $this->retry = self::movedKeys($this->retry, $source, $target);
-            $this->unsent = self::movedKeys($this->unsent, $source, $target);
-            $this->force = self::movedKeys($this->force, $source, $target);
-            $this->written = self::movedKeys($this->written, $source, $target);
-            $this->saves = self::movedKeys($this->saves, $source, $target);
+            $this->listed = RemotePaths::movedKeys($this->listed, $source, $target);
+            $this->wanted = RemotePaths::movedKeys($this->wanted, $source, $target);
+            $this->retry = RemotePaths::movedKeys($this->retry, $source, $target);
+            $this->unsent = RemotePaths::movedKeys($this->unsent, $source, $target);
+            $this->force = RemotePaths::movedKeys($this->force, $source, $target);
+            $this->written = RemotePaths::movedKeys($this->written, $source, $target);
+            $this->saves = RemotePaths::movedKeys($this->saves, $source, $target);
             // Not $newer: a fetch of it this move overtakes is asked for again under the new name, and a
             // name moved onto later forgets what was asked there, as any target does.
             $this->change(
@@ -367,7 +367,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     #[\Override]
     public function copy(string $source, string $target): void
     {
-        \is_dir($source) ? $this->fs->mirror($source, $target) : $this->fs->copy($source, $target, overwriteNewerFiles: true);
+        \is_dir($source) ? $this->fs->mirror($source, $target, options: ['override' => true]) : $this->fs->copy($source, $target, overwriteNewerFiles: true);
         $relative = $this->relative($target);
         if (null !== $relative) {
             $this->uploadTree($relative, $this->relative($source));
@@ -488,7 +488,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             unset($this->retry[$dir]);
             $this->wanted[$dir] = true;
         }
-        $wanted = self::paths($this->wanted);
+        $wanted = RemotePaths::paths($this->wanted);
         $this->wanted = [];
         foreach ($wanted as $dir) {
             $this->listed[$dir] = true;
@@ -501,10 +501,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         foreach ($this->buffers->all() as $buffer) {
             $relative = $this->relative($buffer->path);
             if (null !== $relative) {
-                $dirs[] = self::parent($relative);
+                $dirs[] = RemotePaths::parent($relative);
             }
         }
-        $others = self::paths($this->listed);
+        $others = RemotePaths::paths($this->listed);
         $count = \count($others);
         for ($i = 0; $i < \min($count, self::POLL_BATCH); ++$i) {
             $dirs[] = $others[($this->pollCursor + $i) % $count];
@@ -612,7 +612,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function landWalked(array $entries, int $asked): void
     {
         foreach (\array_splice($entries, offset: 0, length: self::WALK_CHUNK) as $entry) {
-            if (!self::syncable($entry->name) || $this->ours($entry->name) || $this->marks->changedSince($entry->name, $asked)) {
+            if (!RemotePaths::syncable($entry->name) || $this->ours($entry->name) || $this->marks->changedSince($entry->name, $asked)) {
                 continue;
             }
             $entry->isDir ? $this->landDirectory($entry->name) : $this->landFile($entry->name, $entry->stamp);
@@ -684,8 +684,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $local = $this->absolute($dir);
         $seen = [];
         foreach ($entries as $entry) {
-            $relative = self::join($dir, $entry->name);
-            if (!self::isName($entry->name) || !self::syncable($relative)) {
+            $relative = RemotePaths::join($dir, $entry->name);
+            if (!RemotePaths::isName($entry->name) || !RemotePaths::syncable($relative)) {
                 continue;
             }
             $seen[$entry->name] = true;
@@ -693,9 +693,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $entry->isDir ? $this->landDirectory($relative) : $this->landFile($relative, $entry->stamp);
             }
         }
-        foreach (self::names($local) as $name) {
-            $relative = self::join($dir, $name);
-            $gone = !\array_key_exists($name, $seen) && self::syncable($relative);
+        foreach (RemotePaths::names($local) as $name) {
+            $relative = RemotePaths::join($dir, $name);
+            $gone = !\array_key_exists($name, $seen) && RemotePaths::syncable($relative);
             if ($gone && !$this->ours($relative) && !$this->holdsUnsent($relative) && null !== $this->index->get($relative)) {
                 $this->fs->remove($local.'/'.$name);
                 $this->index->forget($relative);
@@ -851,9 +851,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * $relative moved or went: an upload of it, or of anything under it, that
-     * is queued keeps what it will send — it is still the server's next step
-     * on the way to this — but a later save there is a new file's.
+     * $relative moved: an upload of it, or of anything under it, that is
+     * queued keeps what it will send — it is still the server's next step
+     * on the way to this — but a later save there is a new file's. Gone or
+     * moved over, it is dropped instead ({@see drop()}), never sealed first:
+     * a sealed upload is out of drop()'s reach.
      */
     private function seal(string $relative): void
     {
@@ -933,9 +935,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** $relative, and all under it, is gone: no listing of it is asked for again. */
     private function forgetListings(string $relative): void
     {
-        $this->listed = self::without($this->listed, $relative);
-        $this->wanted = self::without($this->wanted, $relative);
-        $this->retry = self::without($this->retry, $relative);
+        $this->listed = RemotePaths::without($this->listed, $relative);
+        $this->wanted = RemotePaths::without($this->wanted, $relative);
+        $this->retry = RemotePaths::without($this->retry, $relative);
     }
 
     /**
@@ -948,7 +950,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return \array_filter($uploads, static fn (int $upload): bool => $upload !== $id);
     }
 
-    /** $relative, and all under it, is moved over: an upload there still queued is not sent. */
+    /** $relative, and all under it, is moved over, copied over or gone: an upload there still queued is not sent. */
     private function drop(string $relative): void
     {
         $under = \array_filter($this->uploading, static fn (int|string $path): bool => null !== RemoteIndex::moved((string) $path, $relative, $relative), \ARRAY_FILTER_USE_KEY);
@@ -1043,11 +1045,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** What is kept per path at and under $relative, which went or was moved over: forgotten with it. */
     private function forgetPaths(string $relative): void
     {
-        $this->unsent = self::without($this->unsent, $relative);
-        $this->force = self::without($this->force, $relative);
-        $this->written = self::without($this->written, $relative);
-        $this->saves = self::without($this->saves, $relative);
-        $this->newer = self::without($this->newer, $relative);
+        $this->unsent = RemotePaths::without($this->unsent, $relative);
+        $this->force = RemotePaths::without($this->force, $relative);
+        $this->written = RemotePaths::without($this->written, $relative);
+        $this->saves = RemotePaths::without($this->saves, $relative);
+        $this->newer = RemotePaths::without($this->newer, $relative);
     }
 
     private function landed(string $relative, RemoteStamp $stamp): void
@@ -1097,8 +1099,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $path = $this->absolute($target);
         if (\is_dir($path)) {
             $this->mkdirs($target);
-            foreach (self::names($path) as $name) {
-                $this->uploadTree(self::join($target, $name), null === $source ? null : self::join($source, $name));
+            foreach (RemotePaths::names($path) as $name) {
+                $this->uploadTree(RemotePaths::join($target, $name), null === $source ? null : RemotePaths::join($source, $name));
             }
 
             return;
@@ -1112,7 +1114,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         unset($this->unsent[$target], $this->force[$target]);
         // A copy of what was written here is of those bytes — refused or not —
         // never of the server's original ('' for none: the root is no placeholder).
-        null !== $this->placeholder($this->absolute((string) $source)) ? $this->copyRemote((string) $source, $target) : $this->upload($target, (string) \file_get_contents($path));
+        match (true) {
+            // Only the target held it — a folder copied over one holding more — and never fetched or written
+            // here: the server has it, and the placeholder sent back would empty the server's.
+            !\file_exists($this->absolute((string) $source)) && null !== $this->placeholder($path) => null,
+            null !== $this->placeholder($this->absolute((string) $source)) => $this->copyRemote((string) $source, $target),
+            default => $this->upload($target, (string) \file_get_contents($path)),
+        };
     }
 
     /**
@@ -1245,7 +1253,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** Whether anything unsent is at or under $relative: removing it would lose it. */
     private function holdsUnsent(string $relative): bool
     {
-        return \array_any(self::paths($this->unsent), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative));
+        return \array_any(RemotePaths::paths($this->unsent), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative));
     }
 
     /** The last thing the server refused, or null once it answered yes: the cell says it, so a change is said. */
@@ -1342,7 +1350,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return match (true) {
             null === $root => null,
             $path === $root => '',
-            self::syncable($relative = \substr($path, \strlen($root) + 1)) => $relative,
+            RemotePaths::syncable($relative = \substr($path, \strlen($root) + 1)) => $relative,
             default => null,
         };
     }
@@ -1350,89 +1358,5 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function absolute(string $relative): string
     {
         return '' === $relative ? $this->realRoot : $this->realRoot.'/'.$relative;
-    }
-
-    /**
-     * Whether $relative is the server's: not Porta's own `.porta/` or
-     * `.porta.json`, however the server cases them ({@see Files::asTheDiskReadsIt()}:
-     * its `.PORTA/remote.json` would be this copy's marker), and well-formed.
-     */
-    private static function syncable(string $relative): bool
-    {
-        $segments = \explode('/', $relative);
-        $first = Files::asTheDiskReadsIt($segments[0]) ?? $segments[0];
-
-        return '.porta' !== $first && '.porta.json' !== $first && \array_all($segments, self::isName(...));
-    }
-
-    /** Whether $name is one entry's name — never `.`, `..`, or anything with a separator or NUL in it. */
-    private static function isName(string $name): bool
-    {
-        return !\in_array($name, ['', '.', '..'], strict: true) && 1 !== \preg_match('#[/\x00]#', $name);
-    }
-
-    /** @return list<string> the entries of $dir, none when it is not one */
-    private static function names(string $dir): array
-    {
-        $names = \is_dir($dir) ? \scandir($dir) : false;
-
-        return \array_values(\array_filter(false === $names ? [] : $names, self::isName(...)));
-    }
-
-    private static function join(string $dir, string $name): string
-    {
-        return '' === $dir ? $name : $dir.'/'.$name;
-    }
-
-    private static function parent(string $relative): string
-    {
-        $slash = \strrpos($relative, needle: '/');
-
-        return false === $slash ? '' : \substr($relative, offset: 0, length: $slash);
-    }
-
-    /**
-     * The relative paths an array is keyed by, as strings: PHP turns a key of
-     * digits — a top-level `2024/` — into an int, which strict types then
-     * refused where a path was asked for, throwing in the middle of a rename.
-     *
-     * @param array<array-key, mixed> $keyed
-     *
-     * @return list<string>
-     */
-    private static function paths(array $keyed): array
-    {
-        return \array_map(static fn (int|string $key): string => (string) $key, \array_keys($keyed));
-    }
-
-    /**
-     * $keyed without what is at or under $relative.
-     *
-     * @template T
-     *
-     * @param array<array-key, T> $keyed keyed by paths, a path of digits an int
-     *
-     * @return array<array-key, T>
-     */
-    private static function without(array $keyed, string $relative): array
-    {
-        return \array_filter($keyed, static fn (int|string $key): bool => null === RemoteIndex::moved((string) $key, $relative, $relative), \ARRAY_FILTER_USE_KEY);
-    }
-
-    /**
-     * @template T
-     *
-     * @param array<array-key, T> $keys keyed by paths, a path of digits an int
-     *
-     * @return array<array-key, T>
-     */
-    private static function movedKeys(array $keys, string $from, string $to): array
-    {
-        $moved = [];
-        foreach ($keys as $key => $value) {
-            $moved[RemoteIndex::moved((string) $key, $from, $to) ?? $key] = $value;
-        }
-
-        return $moved;
     }
 }

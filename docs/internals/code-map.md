@@ -93,8 +93,10 @@ and read-gate through. It has three implementations:
 
 The rest of this namespace:
 
-- **The remote engine:** `RemoteIndex`, `ChangeQueue`, `ChangeMarks` and the
-  `RemoteSpec`/`RemoteStamp`/`RemoteEntry`/`RemoteFile` value objects.
+- **The remote engine:** `RemoteIndex`, `ChangeQueue`, `ChangeMarks`,
+  `RemotePaths` (the relative paths it keys by, and the per-path maps a move
+  carries) and the `RemoteSpec`/`RemoteStamp`/`RemoteEntry`/`RemoteFile`
+  value objects.
 - **The plugin contract:** `RemoteTransport`, which plugins implement, and
   `CommandTransport`, the shared base for transports that drive a
   command-line tool.

@@ -772,6 +772,38 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame(0, $files->pending());
     }
 
+    public function testAFolderCopiedOverAnotherReplacesWhatBothHeld(): void
+    {
+        $this->server->write('dst/a.md', content: 'dst a');
+        $this->server->write('dst/e.md', content: 'old e');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $files->dumpFile($this->cache->path('docs/e.md'), content: ''); // written here, empty
+        \touch($this->cache->path('dst/a.md'), \time() + 60); // its placeholder newer than what replaces it
+        \touch($this->cache->path('dst/e.md'), \time() + 60);
+
+        $files->copy($this->cache->path('docs'), $this->cache->path('dst'));
+
+        $this->assertSame('a', \file_get_contents($this->server->path('dst/a.md')), 'replaced, however new the placeholder');
+        $this->assertSame('', \file_get_contents($this->server->path('dst/e.md')), 'an empty file is what was copied');
+    }
+
+    public function testAFolderCopiedOverAnotherLeavesWhatOnlyThatOneHeld(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->listed($this->cache->path('dst'));
+
+        $files->copy($this->cache->path('docs'), $this->cache->path('dst'));
+
+        $this->assertSame('keep', \file_get_contents($this->server->path('dst/keep.md')), 'never fetched here: not sent back empty');
+        $this->assertSame('a', \file_get_contents($this->server->path('dst/a.md')), 'what was copied is there');
+    }
+
     /** README.md saved over a change on the server: refused as a conflict, the server's copy being looked at — that answer held. */
     private function inConflict(StatusBarWidget $status): RemoteFilesystem
     {
