@@ -57,39 +57,28 @@ final class LocalFilesystemTest extends TestCase
         $this->assertFileDoesNotExist($project->path('a.txt'));
     }
 
-    public function testAFolderCopiedOntoItselfUnderAnotherSpellingIsLeftWhole(): void
+    public function testACopyOntoItselfUnderAnotherSpellingIsLeftWhole(): void
     {
         $project = new TempProject(['src/a.txt' => 'a']);
         $alias = $project->dir.'-alias';
         \symlink($project->dir, $alias);
-        $files = new ProjectFiles(
-            new ProjectLocation(),
-            new RemoteFilesystem(
-                new ProjectLocation(),
-                $project->dir,
-                new class implements RemoteTransportSource {
-                    public function remoteTransport(RemoteSpec $spec): ?RemoteTransport
-                    {
-                        return null;
-                    }
-                },
-                new Notifier(new StatusBarWidget(), TestTui::create()),
-                new Translator('en'),
-                new BufferManager(),
-                new FileIndex($project->dir),
-                new EventDispatcher(),
-            ),
-            new LocalFilesystem(),
-        );
+        \link($project->path('src/a.txt'), $project->path('src/b.txt'));
+        $files = new ProjectFiles(new ProjectLocation(), new FakeRemoteTransport($project->dir)->filesystem($project->dir), new LocalFilesystem());
 
         try {
-            $files->copy($project->path('src'), $alias.'/src');
-            $files->copy($project->path('src/a.txt'), $alias.'/src/a.txt');
+            $files->copy($project->path('src'), $alias.'/src'); // through a link
+            $files->copy($project->path('src/a.txt'), $project->path('src/b.txt')); // its other hard link
+            $files->copy($project->path('src/a.txt'), $project->path('src/A.txt')); // another case: one file where the disk ignores it
         } finally {
             \unlink($alias);
         }
 
         $this->assertSame('a', \file_get_contents($project->path('src/a.txt')), 'not emptied');
+        $project->write('src/c.txt', content: 'c');
+        $files->copy($project->path('src/a.txt'), $project->path('src/c.txt'));
+        $this->assertSame('a', \file_get_contents($project->path('src/c.txt')), 'a copy over another file on the disk is made');
+        $this->expectException(IOExceptionInterface::class); // the copy's own error, not a warning from looking
+        $files->copy($project->path('src/gone.txt'), $project->path('src/c.txt'));
     }
 
     public function testACopyReplacesANewerTargetAndARenameRefusesATakenNameUnlessAllowed(): void

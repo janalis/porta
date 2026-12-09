@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Porta\Filesystem;
 
-use Porta\Support\Files;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
 /**
@@ -63,9 +62,22 @@ final readonly class ProjectFiles implements ProjectFilesystem
     {
         // Onto itself, however its path is spelled: a copy opens the target to write before it reads
         // the source, and would empty every file it holds.
-        if (Files::canonical($source) !== Files::canonical($target)) {
+        if (!self::oneEntry($source, $target)) {
             $this->files->copy($source, $target);
         }
+    }
+
+    /**
+     * Whether $source and $target are one entry on the disk, however their
+     * paths are spelled: through a link, in another case on a disk that
+     * ignores case, in another Unicode form, or as a second hard link.
+     */
+    private static function oneEntry(string $source, string $target): bool
+    {
+        $a = \file_exists($target) && \file_exists($source) ? \stat($target) : false;
+        $b = false !== $a ? \stat($source) : false;
+
+        return false !== $a && false !== $b && $a['dev'] === $b['dev'] && $a['ino'] === $b['ino'];
     }
 
     #[\Override]
