@@ -123,6 +123,7 @@ final class RemotePaths
     public static function refuseIntoItself(string $source, string $target): void
     {
         $from = \is_dir($source) ? \stat($source) : false;
+        $from = false !== $from && 0 !== $from['ino'] ? $from : false; // 0 is none known (some FUSE and Windows volumes)
         $at = $target;
         while (false !== $from && !\file_exists($at) && \dirname($at) !== $at) {
             $at = \dirname($at);
