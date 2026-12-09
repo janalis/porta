@@ -137,4 +137,18 @@ final class RemotePaths
             $at = \dirname($at) === $at ? false : \dirname($at);
         }
     }
+
+    /** A folder that cannot be read is not copied as empty: refused, as mirror() refuses it. */
+    public static function refuseUnreadable(string $dir): void
+    {
+        if (!\is_readable($dir)) {
+            throw new IOException(\sprintf('"%s" cannot be read.', $dir), path: $dir);
+        }
+    }
+
+    /** Whether $path, or $from it was copied from, is a link: not sent. */
+    public static function linked(string $path, ?string $from): bool
+    {
+        return \is_link($path) || (null !== $from && \is_link($from));
+    }
 }

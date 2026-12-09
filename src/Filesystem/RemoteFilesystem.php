@@ -1103,7 +1103,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         match (true) {
             \is_dir($source) => $this->copyFolderHere($source, $target),
-            null !== $this->placeholder($source) && \is_file($target) => null,
+            null !== $this->placeholder($source) && \is_file($target) && null !== $this->relative($target) => null,
             default => $this->fs->copy($source, $target, overwriteNewerFiles: true),
         };
     }
@@ -1116,6 +1116,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function copyFolderHere(string $source, string $target): void
     {
+        RemotePaths::refuseUnreadable($source);
         $this->fs->mkdir($target);
         foreach (RemotePaths::names($source) as $name) {
             \is_link($source.'/'.$name) ? null : $this->copyHere($source.'/'.$name, $target.'/'.$name);
@@ -1143,8 +1144,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             }
             foreach (RemotePaths::names($path) as $name) {
                 // A link in it is not sent — no transport makes one, and followed it may dangle or
-                // loop. One copied from the top is what it points to; one moved in is refused.
-                \is_link($path.'/'.$name) ? null : $this->uploadTree(RemotePaths::join($target, $name), null === $from ? null : $from.'/'.$name);
+                // loop. One copied from the top is what it points to; one moved in is refused. Nor is
+                // what a link in the copy was left out over: it is as it was.
+                $was = null === $from ? null : $from.'/'.$name;
+                RemotePaths::linked($path.'/'.$name, $was) ? null : $this->uploadTree(RemotePaths::join($target, $name), $was);
             }
 
             return;

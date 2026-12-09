@@ -867,6 +867,55 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('real', \file_get_contents($this->server->path('linked.md')), 'what it points to');
     }
 
+    public function testWhatALinkLeftOutOfACopyWouldHaveGoneOverIsLeftAsItWas(): void
+    {
+        $outside = new TempProject(['dst/new.md' => 'new', 'real.md' => 'real']);
+        \symlink($outside->path('real.md'), $outside->path('dst/keep.md'));
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst')); // keep.md a placeholder: nothing here
+
+        $files->copy($outside->path('dst'), $this->cache->path('dst'));
+
+        $this->assertSame('keep', \file_get_contents($this->server->path('dst/keep.md')), 'not emptied');
+        $this->assertNotContains('put dst/keep.md', $this->transport->calls);
+        $this->assertSame('new', \file_get_contents($this->server->path('dst/new.md')));
+    }
+
+    public function testAPlaceholderCopiedOverAFileTheServerDoesNotHoldIsWrittenThere(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir); // other.txt a placeholder
+        $outside = new TempProject(['there.txt' => 'old']);
+
+        $files->copy($this->cache->path('other.txt'), $outside->path('there.txt'));
+
+        $this->assertNotSame('old', \file_get_contents($outside->path('there.txt')), 'no copy is sent to land there: written now');
+    }
+
+    public function testAFolderThatCannotBeReadIsNotCopiedAsEmpty(): void
+    {
+        $outside = new TempProject(['locked/a.md' => 'a']);
+        \chmod($outside->path('locked'), 0o000);
+        if (\is_readable($outside->path('locked'))) {
+            \chmod($outside->path('locked'), 0o755);
+            $this->markTestSkipped('run as root: nothing is unreadable');
+        }
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+
+        try {
+            $files->copy($outside->path('locked'), $this->cache->path('locked'));
+            $this->fail('copied');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('cannot be read', $e->getMessage());
+        } finally {
+            \chmod($outside->path('locked'), 0o755);
+        }
+        $this->assertFileDoesNotExist($this->cache->path('locked'));
+        $this->assertNotContains('mkdir locked', $this->transport->calls);
+    }
+
     public function testALinkMovedInIsRefusedBeforeAnythingMoves(): void
     {
         $outside = new TempProject(['real.md' => 'real']);
