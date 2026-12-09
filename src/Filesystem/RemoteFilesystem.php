@@ -728,12 +728,19 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return RemotePaths::notWrittenAt($relative, fn () => $entry->isDir ? $this->landDirectory($relative) : $this->landFile($relative, $entry->stamp));
     }
 
-    /** @param list<?string> $failed what a listing could not write here, said once */
+    /**
+     * What a listing or a walk could not write here, said once — the first
+     * few named: a full disk fails them all — and each one's folder listed
+     * again by the next poll: a walk is never taken again.
+     *
+     * @param list<?string> $failed
+     */
     private function notWritten(array $failed): void
     {
-        $named = \array_filter($failed, static fn (?string $relative): bool => null !== $relative);
+        $named = \array_values(\array_filter($failed, static fn (?string $relative): bool => null !== $relative));
+        $this->wanted += \array_fill_keys(\array_map(RemotePaths::parent(...), $named), value: true);
         if ([] !== $named) {
-            $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => \implode(', ', $named)]), slot: self::SLOT);
+            $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew($named)]), slot: self::SLOT);
         }
     }
 

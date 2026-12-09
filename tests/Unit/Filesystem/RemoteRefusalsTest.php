@@ -1132,10 +1132,29 @@ final class RemoteRefusalsTest extends TestCase
 
         $files->poll(); // the session's first round: the walk
         $last = $this->cache->path('dst/sub/s.md');
-        $this->await(static fn (): bool => \is_file($last), what: 'the walk landed');
+        $this->await(static function () use (&$last): bool {
+            return \is_file($last);
+        }, what: 'the walk landed');
 
         $this->assertSame('Could not write docs/a.md', $this->flashText($status));
         $this->assertFileDoesNotExist($this->cache->path('docs/a.md'));
+        $disk->fail = [];
+        $files->poll(); // its folder listed again: a walk is never taken again
+        $this->assertFileExists($this->cache->path('docs/a.md'));
+    }
+
+    public function testAFullDiskNamesTheFirstFewItCouldNotWrite(): void
+    {
+        $disk = self::failingDisk();
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
+        $disk->fail = ['']; // every name: four files at the root
+        $files->listed($this->cache->dir);
+        $this->assertMatchesRegularExpression('/^Could not write [^,]+, [^,]+, [^,]+, …$/', $this->flashText($status), 'more: the first few');
+
+        $disk->fail = ['README.md', 'empty.txt', 'other.txt'];
+        $files->poll(); // the root listed again
+        $this->assertSame('Could not write README.md, empty.txt, other.txt', $this->flashText($status), 'three: all named');
     }
 
     public function testAFetchWhoseIndexCannotBeSavedStillTellsWhoeverWaits(): void

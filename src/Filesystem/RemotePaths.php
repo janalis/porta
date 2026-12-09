@@ -190,6 +190,17 @@ final class RemotePaths
         }
     }
 
+    /**
+     * The first three of $paths, then `…` if there are more: a toast that
+     * names thousands is read by no one.
+     *
+     * @param list<string> $paths
+     */
+    public static function firstFew(array $paths): string
+    {
+        return \implode(', ', \array_slice($paths, offset: 0, length: 3)).(\count($paths) > 3 ? ', …' : '');
+    }
+
     /** Null if $write wrote, $relative if it could not ({@see wrote()}). */
     public static function notWrittenAt(string $relative, \Closure $write): ?string
     {
