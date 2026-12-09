@@ -369,6 +369,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function copy(string $source, string $target): void
     {
         RemotePaths::refuseIntoItself($source, $target);
+        RemotePaths::refuseUnreadable($source);
         $this->copyHere($source, $target);
         $relative = $this->relative($target);
         if (null !== $relative) {
@@ -1094,16 +1095,18 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /**
      * Copy $source over $target here, a file or a folder with all it holds,
      * over whatever is there however new. A placeholder copied over a file
-     * leaves it as it is: what the copy holds is the server's original,
-     * written here as it lands ({@see copyRemote()}) — written now, it would
-     * be nothing over what was fetched there, and stay so if the copy were
-     * refused.
+     * the server holds leaves it as it is: what the copy holds is the
+     * server's original, written here as it lands ({@see copyRemote()}) —
+     * written now, it would be nothing over what was fetched there, and stay
+     * so if the copy were refused. Where the server holds none, no copy
+     * lands: refused ({@see RemotePaths::refuseUnfetched()}).
      */
     private function copyHere(string $source, string $target): void
     {
         match (true) {
             \is_dir($source) => $this->copyFolderHere($source, $target),
-            null !== $this->placeholder($source) && \is_file($target) && null !== $this->relative($target) => null,
+            null !== $this->placeholder($source) && null === $this->relative($target) => RemotePaths::refuseUnfetched($source),
+            null !== $this->placeholder($source) && \is_file($target) => null,
             default => $this->fs->copy($source, $target, overwriteNewerFiles: true),
         };
     }
@@ -1116,7 +1119,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function copyFolderHere(string $source, string $target): void
     {
-        RemotePaths::refuseUnreadable($source);
         $this->fs->mkdir($target);
         foreach (RemotePaths::names($source) as $name) {
             \is_link($source.'/'.$name) ? null : $this->copyHere($source.'/'.$name, $target.'/'.$name);

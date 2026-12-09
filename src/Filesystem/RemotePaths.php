@@ -138,12 +138,30 @@ final class RemotePaths
         }
     }
 
-    /** A folder that cannot be read is not copied as empty: refused, as mirror() refuses it. */
-    public static function refuseUnreadable(string $dir): void
+    /**
+     * What cannot be read anywhere in $source is refused before anything is
+     * copied: found halfway, what was copied before it would be here and
+     * never sent. A folder that lists but cannot be searched is found by
+     * what it holds, which reads as nothing. A link in it is left out of
+     * the copy, so not looked into.
+     */
+    public static function refuseUnreadable(string $source): void
     {
-        if (!\is_readable($dir)) {
-            throw new IOException(\sprintf('"%s" cannot be read.', $dir), path: $dir);
+        if (!\is_readable($source)) {
+            throw new IOException(\sprintf('"%s" cannot be read.', $source), path: $source);
         }
+        foreach (self::names($source) as $name) {
+            \is_link($source.'/'.$name) ? null : self::refuseUnreadable($source.'/'.$name);
+        }
+    }
+
+    /**
+     * A placeholder is not copied where no server copy lands: its bytes are
+     * not here, and written as they are, nothing would go over what is there.
+     */
+    public static function refuseUnfetched(string $source): never
+    {
+        throw new IOException(\sprintf('"%s" is not fetched yet.', $source), path: $source);
     }
 
     /** Whether $path, or $from it was copied from, is a link: not sent. */
