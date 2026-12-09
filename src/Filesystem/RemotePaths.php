@@ -199,7 +199,7 @@ final class RemotePaths
     /** @return array{'%file%': string, '%error%': string} what a toast says of $relative refused with $error */
     public static function about(string $relative, string $error): array
     {
-        return ['%file%' => '' === $relative ? '/' : $relative, '%error%' => $error];
+        return ['%file%' => self::shown($relative), '%error%' => $error];
     }
 
     /**
@@ -237,5 +237,11 @@ final class RemotePaths
         } finally {
             \restore_error_handler();
         }
+    }
+
+    /** $relative as a toast names it: the root, `/`. */
+    public static function shown(string $relative): string
+    {
+        return '' === $relative ? '/' : $relative;
     }
 }

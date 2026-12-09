@@ -1080,6 +1080,22 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertCount(1, $fetches, 'one stamp listed, one fetch');
     }
 
+    public function testAListingThatCannotBeWrittenHereIsToldAndTriedAgain(): void
+    {
+        $disk = self::failingDisk();
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
+        $disk->fail = ['other.txt']; // full: its placeholder is not made
+        $files->listed($this->cache->dir); // no throw into the loop
+
+        $this->assertSame('Could not write /', $this->flashText($status));
+        $this->assertFileDoesNotExist($this->cache->path('other.txt'));
+        $disk->fail = [];
+        $files->poll();
+        $files->poll();
+        $this->assertFileExists($this->cache->path('other.txt'), 'listed again: landed');
+    }
+
     public function testAFetchWhoseIndexCannotBeSavedStillTellsWhoeverWaits(): void
     {
         $disk = self::failingDisk();
@@ -1331,12 +1347,26 @@ final class RemoteRefusalsTest extends TestCase
             #[\Override]
             public function dumpFile(string $filename, $content): void
             {
+                $this->full($filename);
+                parent::dumpFile($filename, $content);
+            }
+
+            #[\Override]
+            public function touch(string|iterable $files, ?int $time = null, ?int $atime = null): void
+            {
+                if (\is_string($files)) {
+                    $this->full($files);
+                }
+                parent::touch($files, $time, $atime);
+            }
+
+            private function full(string $filename): void
+            {
                 foreach ($this->fail as $end) {
                     if (\str_ends_with($filename, $end)) {
                         throw new IOException('No space left on device', path: $filename);
                     }
                 }
-                parent::dumpFile($filename, $content);
             }
         };
     }

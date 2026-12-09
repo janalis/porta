@@ -672,7 +672,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             /** @var list<RemoteEntry> $answer */
             $this->troubled(null);
             unset($this->retry[$relative]);
-            $this->reconcile($relative, $answer);
+            // Not written here — a full disk: told, not thrown into the loop; what landed stays, the rest is
+            // landed by the next listing of it.
+            $this->wroteHere(RemotePaths::shown($relative), fn () => $this->reconcile($relative, $answer));
         });
     }
 
