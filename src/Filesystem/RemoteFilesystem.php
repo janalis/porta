@@ -796,15 +796,18 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             }
             // Not written — nor its index, on a full disk — what was here stays as it was, under the stamp
             // it had: a placeholder is fetched when next opened, a copy fetched before is saved against it.
+            $this->troubled(null); // the server answered: what fails now is this disk
             $here = $this->wroteHere(
                 $relative,
                 function () use ($relative, $answer): void {
                     $this->fs->dumpFile($this->absolute($relative), $answer->bytes);
-                    $this->troubled(null);
                     $this->index->file($relative, $answer->stamp, fetched: true);
-                    $this->index->save();
+                    $this->index->save(); // a save that fails says so and returns: kept, it is saved with the next
                 },
-                static fn (): null => null,
+                // What was here stays, under the stamp it had; what was found newer is asked for again.
+                function () use ($relative): void {
+                    unset($this->newer[$relative]);
+                },
             );
             $this->watchers->end($relative, here: $here, then: $then, failed: $failed); // told, not left waiting
         });
@@ -1238,12 +1241,17 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         return;
                     }
                     $at = $this->unwritten($target, $queuedAt, $savedAt); // where it is now
-                    // What the copy made here, new — nothing tracks it — goes with it: the server never has it.
-                    $made = \array_filter($at, fn (string $path): bool => RemotePaths::isStub($this->index->get($path), $this->absolute($path)));
                     if (!$this->wroteHere(
                         \implode(', ', $at),
                         fn (): array => \array_map(fn (string $path) => $this->fs->dumpFile($this->absolute($path), $answer->bytes), $at),
-                        fn (): array => \array_map(fn (string $path): bool => RemotePaths::wrote(fn () => $this->fs->remove($this->absolute($path)), static fn (): null => null), $made),
+                        // What the server does not hold there — the copy's own stub, new — is kept, and said
+                        // to be not on the server: counted, and sent as it is when saved again.
+                        function () use ($at): void {
+                            $this->unsent += \array_fill_keys(
+                                \array_filter($at, fn (string $path): bool => null === $this->index->get($path)),
+                                $this->translator->trans('Could not write %file%', ['%file%' => \implode(', ', $at)]),
+                            );
+                        },
                     )) {
                         $answered(null); // not sent either: the server would hold what is not here
 

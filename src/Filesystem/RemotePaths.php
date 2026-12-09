@@ -177,17 +177,6 @@ final class RemotePaths
         return \is_link($path) || (null !== $from && \is_link($from));
     }
 
-    /**
-     * Whether what is at $path, indexed as $entry, is a stub a copy made
-     * here: empty, and unknown to the server.
-     *
-     * @param array<string, mixed>|null $entry
-     */
-    public static function isStub(?array $entry, string $path): bool
-    {
-        return null === $entry && 0 === \filesize($path);
-    }
-
     /** @return array{'%file%': string, '%error%': string} what a toast says of $relative refused with $error */
     public static function about(string $relative, string $error): array
     {

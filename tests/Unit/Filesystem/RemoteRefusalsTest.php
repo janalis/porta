@@ -1054,8 +1054,14 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->assertSame("# hi\n", \file_get_contents($this->cache->path('README.md')), 'what was fetched stays');
         $disk->fail = [];
+        $files->poll();
+        $this->assertSame("# theirs, longer\n", \file_get_contents($this->cache->path('README.md')), 'asked for again once the disk takes it');
+        $this->server->write('README.md', content: "# theirs, longer still\n");
+        $disk->fail = ['README.md'];
+        $files->poll();
+        $disk->fail = [];
         $files->dumpFile($this->cache->path('README.md'), content: 'mine');
-        $this->assertSame("# theirs, longer\n", \file_get_contents($this->server->path('README.md')), 'a save is still checked against the stamp it was fetched at');
+        $this->assertSame("# theirs, longer still\n", \file_get_contents($this->server->path('README.md')), 'a save is still checked against the stamp it was fetched at');
     }
 
     public function testAFetchWhoseIndexCannotBeSavedStillTellsWhoeverWaits(): void
@@ -1076,10 +1082,11 @@ final class RemoteRefusalsTest extends TestCase
             },
         );
 
-        $this->assertNotNull($told, 'not left waiting');
+        $this->assertSame('here', $told, 'written: here, whether or not the index is saved');
+        $this->assertSame("# hi\n", \file_get_contents($this->cache->path('README.md')));
     }
 
-    public function testACopyToANewNameThatCannotBeWrittenLeavesNothingHere(): void
+    public function testACopyToANewNameThatCannotBeWrittenIsKeptAsNotOnTheServer(): void
     {
         $disk = self::failingDisk();
         $status = new StatusBarWidget();
@@ -1091,9 +1098,14 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->transport->release();
 
-        $this->assertFileDoesNotExist($this->cache->path('new.txt'), 'nothing tracks it, and the server never has it');
-        $this->assertFileDoesNotExist($this->server->path('new.txt'));
+        $this->assertFileDoesNotExist($this->server->path('new.txt'), 'not sent: the server would hold what is not here');
+        $this->assertFileExists($this->cache->path('new.txt'), 'kept, not taken away');
         $this->assertSame('Could not write new.txt', $this->flashText($status));
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'counted as not on the server');
+        $disk->fail = [];
+        $files->dumpFile($this->cache->path('new.txt'), content: 'saved again');
+        $this->assertSame('saved again', \file_get_contents($this->server->path('new.txt')));
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text);
     }
 
     public function testACopyOverAFileThatCannotBeWrittenLeavesWhatWasThere(): void
@@ -1113,6 +1125,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame("# hi\n", \file_get_contents($this->cache->path('README.md')), 'not the copy\'s to take away');
         $this->assertSame('mine', \file_get_contents($this->cache->path('mine.txt')));
         $this->assertFileExists($this->cache->path('empty.txt'), 'empty, but the server\'s');
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'only the one the server does not hold is counted');
     }
 
     /** A disk whose dumpFile() fails for any path ending in one of $fail, as a full one does. */
