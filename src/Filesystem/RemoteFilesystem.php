@@ -98,7 +98,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, int> path => the number of the last save there, moved with it */
     private array $saves = [];
     private int $saved = 0;
-    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing asked a fetch for, until an upload of it lands — a fetch lands that very stamp — or something is moved over it or it goes; moved away, it stays at the old name */
+    /** @var array<array-key, RemoteStamp> path => the newer stamp a listing asked a fetch for, until the fetch answers — not written, the next listing asks again — an upload of it lands, or something is moved over it or it goes; moved away, it stays at the old name */
     private array $newer = [];
     /** @var array<int, int> upload => the number of the last save it sends */
     private array $saveOf = [];
@@ -801,7 +801,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // it had: a placeholder is fetched when next opened, a copy fetched before is saved against it.
             $this->troubled(null); // the server answered: what fails now is this disk
             // Asked for again by the next listing if it is not written: kept, a copy here behind it would never
-            // be — and a save would be checked against the old stamp, then pushed over theirs unseen.
+            // be, and a save there would be refused as a conflict with what was never seen.
             unset($this->newer[$relative]);
             $here = $this->wroteHere(
                 $relative,
@@ -1083,7 +1083,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function landed(string $relative, RemoteStamp $stamp): void
     {
         $this->troubled(null);
-        unset($this->force[$relative], $this->written[$relative], $this->unsent[$relative], $this->newer[$relative], $this->stubs[$relative]);
+        unset($this->force[$relative], $this->written[$relative], $this->unsent[$relative], $this->newer[$relative]);
         $this->index->file($relative, $stamp, fetched: true);
         $this->index->save();
     }
@@ -1255,6 +1255,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         return;
                     }
                     $at = $this->unwritten($target, $queuedAt, $savedAt); // where it is now
+                    // Answered: a stub of it is one no more — written now, or taken away below.
+                    $stubs = \array_keys(\array_intersect_key($this->stubs, \array_flip($at)));
+                    $this->stubs = \array_diff_key($this->stubs, \array_flip($this->where($target, $queuedAt)));
                     if (!$this->wroteHere(\implode(', ', $at), fn (): array => \array_map(fn (string $path) => $this->fs->dumpFile($this->absolute($path), $answer->bytes), $at))) {
                         // Undone: not sent — the server would hold what is not here — and the stub it made here
                         // goes. What was there before it stays as it was: the copy never wrote over it.
@@ -1263,9 +1266,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                                 fn () => $this->fs->remove($this->absolute((string) $path)), // a file named `0` is an int key
                                 static fn (): null => null,
                             ),
-                            \array_keys(\array_intersect_key($this->stubs, \array_flip($at))),
+                            $stubs,
                         );
-                        $this->stubs = \array_diff_key($this->stubs, \array_flip($at));
                         $answered(null);
 
                         return;

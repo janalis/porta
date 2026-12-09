@@ -1132,13 +1132,23 @@ final class RemoteRefusalsTest extends TestCase
         $this->transport->release();
         $this->assertFileDoesNotExist($this->cache->path('moved.txt'), 'its stub, moved: taken away where it is');
 
+        $this->transport->hold = true;
+        $disk->fail = [];
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('kept.txt'));
+        $files->dumpFile($this->cache->path('kept.txt'), content: 'mine'); // saved while the copy waits
+        $this->transport->fail['kept.txt'] = 'denied'; // and refused: only here
+        $this->transport->release();
+        $disk->fail = ['kept.txt'];
+        $files->copy($this->cache->path('docs/a.md'), $this->cache->path('kept.txt'));
+        $this->assertSame('mine', \file_get_contents($this->cache->path('kept.txt')), 'saved there: the user\'s, not a stub');
+
         \file_put_contents($this->cache->path('gone.txt'), 'made again outside Porta');
         $disk->fail = ['gone.txt'];
         $files->copy($this->cache->path('docs/a.md'), $this->cache->path('gone.txt'));
         $this->assertSame('made again outside Porta', \file_get_contents($this->cache->path('gone.txt')), 'removed and made again: not its stub');
     }
 
-    public function testACopyWhoseStubWasDeletedOutsidePortaIsMadeThereQuietly(): void
+    public function testACopyWhoseStubWasDeletedOutsidePortaIsUndoneQuietly(): void
     {
         $disk = self::failingDisk();
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
@@ -1148,7 +1158,7 @@ final class RemoteRefusalsTest extends TestCase
         \unlink($this->cache->path('new.txt')); // in a shell, while the copy waits
         $disk->fail = ['new.txt'];
 
-        $this->transport->release(); // no warning that it is not there
+        $this->transport->release(); // no PHP warning that the stub is not there: a toast, and undone
 
         $this->assertFileDoesNotExist($this->server->path('new.txt'));
     }
