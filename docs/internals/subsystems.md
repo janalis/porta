@@ -313,9 +313,7 @@ refused login (`RemoteTransport::refusesLogin()`) waits `LOGIN_PAUSE` instead,
 or until the transport calls `retryNow()` — the ftp plugin does once a
 password is kept — or the cell's **Reconnect Now**. A conflict is checked
 against the server's bytes first: an upload that landed and lost its answer
-with the link is adopted, not reported. A remove that fails where its
-folder's listing shows nothing by that name is done: never sent, or gone
-already (FTP's `DELE` answers 550).
+with the link is adopted, not reported.
 
 **The whole tree is walked once a session.** The first poll after the tree's
 own listings asks the transport's optional `walk()` for every entry. Like

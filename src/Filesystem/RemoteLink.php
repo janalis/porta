@@ -102,26 +102,6 @@ final class RemoteLink
         });
     }
 
-    /**
-     * Remove $path on the server. A failure where the server has nothing by
-     * that name is none: its upload dropped, never sent, or gone already —
-     * FTP's DELE answers 550 for a file it lacks. A listing that fails too
-     * says nothing of what is there: the failure stands, for {@see failed()}.
-     *
-     * @param \Closure(?string): void $done null on success
-     */
-    public function remove(RemoteTransport $transport, string $path, bool $isDir, \Closure $done): void
-    {
-        $transport->remove($path, $isDir, static fn (?string $failure) => null === $failure
-            ? $done(null)
-            : $transport->list(
-                \str_contains($path, needle: '/') ? \dirname($path) : '',
-                static fn (array|string $listing) => $done(
-                    \is_array($listing) && [] === \array_filter($listing, static fn (RemoteEntry $entry): bool => \basename($path) === $entry->name) ? null : $failure,
-                ),
-            ));
-    }
-
     /** List the root now rather than when the backoff says: asked to, or what kept it down may be gone. */
     public function reconnect(RemoteTransport $transport): void
     {

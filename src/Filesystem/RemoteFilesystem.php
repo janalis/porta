@@ -1081,7 +1081,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index->save();
         $this->change(
             $relative,
-            fn (RemoteTransport $transport, \Closure $answered) => $this->link->remove($transport, $relative, $isDir, $answered),
+            static fn (RemoteTransport $transport, \Closure $answered) => $transport->remove($relative, $isDir, $answered),
             fn (string $why) => $this->cannotChange($relative, $why),
         );
     }
