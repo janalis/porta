@@ -367,7 +367,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     #[\Override]
     public function copy(string $source, string $target): void
     {
-        \is_dir($source) ? $this->fs->mirror($source, $target, options: ['override' => true]) : $this->fs->copy($source, $target, overwriteNewerFiles: true);
+        $this->copyHere($source, $target);
         $relative = $this->relative($target);
         if (null !== $relative) {
             $this->uploadTree($relative, $source);
@@ -1090,6 +1090,27 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
+     * Copy $source over $target here, a file or a folder with all it holds,
+     * over whatever is there however new. A placeholder copied over a file
+     * leaves it as it is: what the copy holds is the server's original,
+     * written here as it lands ({@see copyRemote()}) — written now, it would
+     * be nothing over what was fetched there, and stay so if the copy were
+     * refused.
+     */
+    private function copyHere(string $source, string $target): void
+    {
+        if (\is_dir($source)) {
+            $this->fs->mkdir($target);
+            foreach (RemotePaths::names($source) as $name) {
+                $this->copyHere($source.'/'.$name, $target.'/'.$name);
+            }
+
+            return;
+        }
+        null !== $this->placeholder($source) && \is_file($target) ? null : $this->fs->copy($source, $target, overwriteNewerFiles: true);
+    }
+
+    /**
      * Send what now sits at $target, a file or a directory with all it holds.
      * $from is the path here it was copied from, in the project or outside
      * it — null for what moved in: then all of it is new there. A
@@ -1129,21 +1150,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         unset($this->unsent[$target], $this->force[$target]);
         // A copy of what was written here is of those bytes — refused or not —
         // never of the server's original (outside the project, or moved in: no placeholder).
-        null !== $this->placeholder((string) $from) ? $this->copyOver((string) $this->relative((string) $from), $target) : $this->upload($target, (string) \file_get_contents($path));
-    }
-
-    /**
-     * $target overwritten here by a copy of placeholder $source: empty until
-     * the copy lands, so a placeholder, not what was fetched there —
-     * refused, what the server still holds there is fetched again.
-     */
-    private function copyOver(string $source, string $target): void
-    {
-        $stamp = $this->index->stamp($target);
-        if (null !== $stamp) {
-            $this->index->file($target, $stamp, fetched: false);
-        }
-        $this->copyRemote($source, $target);
+        null !== $this->placeholder((string) $from) ? $this->copyRemote((string) $this->relative((string) $from), $target) : $this->upload($target, (string) \file_get_contents($path));
     }
 
     /**

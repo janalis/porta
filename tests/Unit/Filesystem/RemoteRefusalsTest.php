@@ -805,20 +805,25 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing left refused');
     }
 
-    public function testAFileOverwrittenByACopyThatIsRefusedIsFetchedAgain(): void
+    public function testAFileOverwrittenByACopyOfAPlaceholderKeepsWhatItHeldUntilTheCopyLands(): void
     {
         $this->server->write('docs/keep.md', content: 'docs keep');
-        $files = $this->transport->filesystem($this->cache->dir);
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
         $files->listed($this->cache->path('dst'));
         $files->available($this->cache->path('dst/keep.md'), static fn (): null => null); // fetched
-        $this->transport->fail['docs/keep.md'] = 'denied'; // the copy cannot read its original
+        $files->available($this->cache->path('other.txt'), static fn (): null => null);
+        $this->transport->fail = ['docs/keep.md' => 'denied', 'README.md' => 'denied']; // neither copy can read its original
 
         $files->copy($this->cache->path('docs'), $this->cache->path('dst'));
+        $files->copy($this->cache->path('README.md'), $this->cache->path('other.txt'));
 
-        $this->assertFalse($files->available($this->cache->path('dst/keep.md'), static fn (): null => null), 'emptied here by the copy that never landed: to fetch');
-        $this->assertSame('keep', \file_get_contents($this->cache->path('dst/keep.md')), 'what the server still holds');
+        $this->assertSame('keep', \file_get_contents($this->cache->path('dst/keep.md')), 'what was fetched there, not nothing');
+        $this->assertSame('other', \file_get_contents($this->cache->path('other.txt')), 'a single file too');
+        $this->assertSame('a', \file_get_contents($this->server->path('dst/a.md')), 'the copy that could read its original landed');
+        $this->assertSame('a', \file_get_contents($this->cache->path('dst/a.md')), 'and is here');
     }
 
     public function testAFolderCopiedFromOutsideOverAnotherLeavesWhatOnlyThatOneHeld(): void
