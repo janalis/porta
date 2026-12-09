@@ -178,10 +178,14 @@ final class RemotePaths
         return \is_link($path) || (null !== $from && \is_link($from));
     }
 
-    /** $path removed if it is empty — looked at just before — and left as it is if it cannot be. */
-    public static function removeIfEmpty(string $path, Filesystem $fs): void
+    /**
+     * $path removed if it is empty — looked at just before — and not reached
+     * through a link under $root, which would aim the removal anywhere ({@see
+     * Files::throughLink()}); left as it is if it cannot be.
+     */
+    public static function removeIfEmpty(string $root, string $path, Filesystem $fs): void
     {
-        if (self::isEmpty($path)) {
+        if (self::isEmpty($path) && !Files::throughLink($root, $path)) {
             self::wrote(static fn () => $fs->remove($path), static fn (): null => null);
         }
     }

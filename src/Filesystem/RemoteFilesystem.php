@@ -801,18 +801,20 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // Not written — nor its index, on a full disk — what was here stays as it was, under the stamp
             // it had: a placeholder is fetched when next opened, a copy fetched before is saved against it.
             $this->troubled(null); // the server answered: what fails now is this disk
-            // Asked for again by the next listing if it is not written: kept, a copy here behind it would never
-            // be, and a save there would be refused as a conflict with what was never seen.
-            unset($this->newer[$relative]);
+            $asked = $this->newer;
+            unset($this->newer[$relative]); // not written: asked for again by the next listing
             $here = $this->wroteHere(
                 $relative,
-                function () use ($relative, $answer): void {
+                function () use ($relative, $answer, $asked): void {
                     $this->fs->dumpFile($this->absolute($relative), $answer->bytes);
                     $this->index->file($relative, $answer->stamp, fetched: true);
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
+                    $this->newer = $asked; // written: the stamp listed stays asked for
                 },
             );
-            // Not written: what was here stays, under the stamp it had.
+            // Not written: what was here stays, under the stamp it had — asked for again, or a copy here
+            // behind it would never be. Written, a listing whose stamp a fetch never matches (an FTP MLSD and
+            // its HEAD) has asked for it once.
             $this->watchers->end($relative, here: $here, then: $then, failed: $failed); // told, not left waiting
         });
     }
@@ -1319,7 +1321,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function takeAway(array $stubs): void
     {
-        \array_map(fn (int|string $stub) => RemotePaths::removeIfEmpty($this->absolute((string) $stub), $this->fs), $stubs);
+        \array_map(fn (int|string $stub) => RemotePaths::removeIfEmpty($this->realRoot, $this->absolute((string) $stub), $this->fs), $stubs);
     }
 
     /** None of the names a copy to $target has had since $queuedAt is a stub of it any more: its fetch answered. */

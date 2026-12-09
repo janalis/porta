@@ -6,6 +6,7 @@ namespace Porta\Tests\Unit\Filesystem;
 
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteFilesystem;
+use Porta\Filesystem\RemoteStamp;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
@@ -1061,6 +1062,24 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->server->path('README.md')), 'saved over what it was fetched as');
     }
 
+    public function testAListingStampAFetchNeverMatchesIsFetchedOnce(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null); // fetched
+        $files->poll(); // the session's first round
+        $this->server->write('README.md', content: "# theirs, longer\n");
+        $this->transport->listedAs['README.md'] = new RemoteStamp(999, 1); // what its listing says, not its fetch
+        $calls = \count($this->transport->calls);
+
+        $files->poll();
+        $files->poll();
+
+        $this->assertSame("# theirs, longer\n", \file_get_contents($this->cache->path('README.md')));
+        $fetches = \array_keys(\array_slice($this->transport->calls, $calls), 'fetch README.md', strict: true);
+        $this->assertCount(1, $fetches, 'one stamp listed, one fetch');
+    }
+
     public function testAFetchWhoseIndexCannotBeSavedStillTellsWhoeverWaits(): void
     {
         $disk = self::failingDisk();
@@ -1206,6 +1225,21 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertTrue(\is_link($this->cache->path('linked.txt')), 'a link made there: not its stub');
         $this->assertSame('draft', \file_get_contents($this->cache->path('drafted.txt')), 'written outside Porta: not its stub');
         $this->assertSame('inside', \file_get_contents($this->cache->path('folder/inside.txt')), 'a folder made there: not its stub');
+    }
+
+    public function testACopyNotReadNeverTakesAwayAFileThroughALinkMadeSince(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $outside = new TempProject(['new.txt' => '']);
+        $this->transport->hold = true;
+        $this->transport->fail['other.txt'] = 'permission denied';
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('dst/new.txt'));
+        \rename($this->cache->path('dst'), $this->cache->path('dst-was')); // outside Porta, while the copy waits
+        \symlink($outside->dir, $this->cache->path('dst'));
+        $this->transport->release();
+
+        $this->assertFileExists($outside->path('new.txt'), 'outside the project: never Porta\'s to remove');
     }
 
     public function testACopyNotReadKeepsWhatWasSavedInItsStubAndMarksItNoMore(): void

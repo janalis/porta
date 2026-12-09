@@ -50,6 +50,9 @@ final class FakeRemoteTransport extends RemoteTransport
     /** @var list<string> "verb path" per call, in order */
     public array $calls = [];
 
+    /** @var array<string, RemoteStamp> path => the stamp a listing says, where a fetch says another (an FTP MLSD and its HEAD) */
+    public array $listedAs = [];
+
     /** @var array<string, string> path ('*' for any) => the error its next verb answers */
     public array $fail = [];
 
@@ -87,7 +90,7 @@ final class FakeRemoteTransport extends RemoteTransport
             $entries = [];
             $names = \scandir($this->at($path));
             foreach (\array_diff(false === $names ? [] : $names, ['.', '..']) as $name) {
-                $entries[] = new RemoteEntry($name, \is_dir($this->at($path).'/'.$name), $this->stamp($path.'/'.$name));
+                $entries[] = new RemoteEntry($name, \is_dir($this->at($path).'/'.$name), $this->listedAs[\ltrim($path.'/'.$name, '/')] ?? $this->stamp($path.'/'.$name));
             }
 
             return $entries;
