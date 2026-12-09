@@ -90,7 +90,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private array $uploading = [];
     /** @var array<int, string> what each queued upload will send */
     private array $bytes = [];
-    /** @var array<int, true> queued uploads of a path moved over, copied over or gone before they went: what they would send is no longer there */
+    /** @var array<int, true> queued uploads of a path moved over, gone, or copied over from here before they went: what they would send is no longer there */
     private array $dropped = [];
     private int $uploads = 0;
     /** @var array<array-key, true> paths whose content here was written here, until an upload of it lands — refused, still */
@@ -950,7 +950,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return \array_filter($uploads, static fn (int $upload): bool => $upload !== $id);
     }
 
-    /** $relative, and all under it, is moved over, copied over or gone: an upload there still queued is not sent. */
+    /** $relative, and all under it, is moved over, gone, or copied over from here: an upload there still queued is not sent. */
     private function drop(string $relative): void
     {
         $under = \array_filter($this->uploading, static fn (int|string $path): bool => null !== RemoteIndex::moved((string) $path, $relative, $relative), \ARRAY_FILTER_USE_KEY);
@@ -1100,20 +1100,23 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function copyHere(string $source, string $target): void
     {
         match (true) {
-            // A link is made again, as mirror() makes it: followed, a dangling one would stop the copy, and
-            // one pointing back above itself would never end.
-            \is_link($source) => $this->fs->symlink((string) \readlink($source), $target),
             \is_dir($source) => $this->copyFolderHere($source, $target),
             null !== $this->placeholder($source) && \is_file($target) => null,
             default => $this->fs->copy($source, $target, overwriteNewerFiles: true),
         };
     }
 
+    /**
+     * A link in a folder copied is left out: no server is sent one
+     * ({@see uploadTree()}), and made here, it would be a file the server
+     * never has, dangle or loop. Linked from the top, what it points to is
+     * copied, as in a project on the disk.
+     */
     private function copyFolderHere(string $source, string $target): void
     {
         $this->fs->mkdir($target);
         foreach (RemotePaths::names($source) as $name) {
-            $this->copyHere($source.'/'.$name, $target.'/'.$name);
+            \is_link($source.'/'.$name) ? null : $this->copyHere($source.'/'.$name, $target.'/'.$name);
         }
     }
 
@@ -1127,7 +1130,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function uploadTree(string $target, ?string $from): void
     {
         $path = $this->absolute($target);
-        if (\is_dir($path) && !\is_link($path)) {
+        if (\is_dir($path)) {
             // A folder there already — copied over — is made again: its make may have been refused, the
             // server's removed since, or the index may hold a file there. Not taken as listed, though:
             // what only it held is listed again.
@@ -1137,12 +1140,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 unset($this->listed[$target]);
             }
             foreach (RemotePaths::names($path) as $name) {
-                $this->uploadTree(RemotePaths::join($target, $name), null === $from ? null : $from.'/'.$name);
+                // A link in it is not sent — no transport makes one, and followed it may dangle or
+                // loop — one moved in from the top is: what it points to.
+                \is_link($path.'/'.$name) ? null : $this->uploadTree(RemotePaths::join($target, $name), null === $from ? null : $from.'/'.$name);
             }
 
             return;
         }
-        if ($this->leftAsItIs($target, $from, $path)) {
+        if ($this->leftAsItIs($target, $from)) {
             return;
         }
         // A copy of what was written here is of those bytes — refused or not —
@@ -1151,16 +1156,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * Whether $target, at $path here, is not sent: a link — no transport
-     * makes one, and followed it may dangle or loop — or what only the target
+     * Whether $target is not sent: what only the target
      * held, a folder copied over one holding more, which the server has and
      * nothing was written to here since it last landed: the server has what
      * is here, or more. Sent, a placeholder would empty the server's, and a
      * copy fetched before would be checked against a stamp that may have moved.
      */
-    private function leftAsItIs(string $target, ?string $from, string $path): bool
+    private function leftAsItIs(string $target, ?string $from): bool
     {
-        return \is_link($path) || (null !== $from && !\array_key_exists($target, $this->written) && null !== $this->index->get($target) && !\file_exists($from));
+        return null !== $from && !\array_key_exists($target, $this->written) && null !== $this->index->get($target) && !\file_exists($from);
     }
 
     /** $target a copy of placeholder $source: what is there stays, with what was queued or refused of it, until it lands. */
@@ -1187,8 +1191,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * A copy of a file never fetched: read the server's original, and write
-     * it at $target there and here. A refusal leaves nothing unsent: there is
-     * no content here that the server lacks, only a copy it would not make.
+     * it at $target there and here. A refusal adds nothing unsent: there is
+     * no content here that the server lacks, only a copy it would not make —
+     * what was refused at $target before stays so ({@see copyOver()}).
      */
     private function copyRemote(string $source, string $target): void
     {

@@ -847,20 +847,39 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('a', \file_get_contents($this->cache->path('dst/a.md')), 'and is here');
     }
 
-    public function testAFolderCopiedFromOutsideKeepsItsLinksAsLinks(): void
+    public function testALinkInAFolderCopiedIsLeftOutAndOneCopiedFromTheTopIsWhatItPointsTo(): void
     {
-        $outside = new TempProject(['docs/new.md' => 'new']);
+        $outside = new TempProject(['docs/new.md' => 'new', 'real.md' => 'real']);
         \symlink('nowhere', $outside->path('docs/dangling'));
         \symlink('.', $outside->path('docs/self'));
+        \symlink($outside->path('real.md'), $outside->path('link.md'));
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
 
         $files->copy($outside->path('docs'), $this->cache->path('docs2'));
+        $files->copy($outside->path('link.md'), $this->cache->path('linked.md'));
 
-        $this->assertSame('nowhere', \readlink($this->cache->path('docs2/dangling')), 'made again, not followed');
-        $this->assertSame('.', \readlink($this->cache->path('docs2/self')));
+        $this->assertFalse(\is_link($this->cache->path('docs2/dangling')) || \file_exists($this->cache->path('docs2/self')), 'left out: neither followed nor made');
         $this->assertSame('new', \file_get_contents($this->server->path('docs2/new.md')));
-        $this->assertSame([], \preg_grep('#docs2/(dangling|self)#', $this->transport->calls), 'not sent: neither emptied nor walked');
+        $this->assertSame([], \preg_grep('#docs2/(dangling|self)#', $this->transport->calls), 'nor sent');
+        $this->assertFalse(\is_link($this->cache->path('linked.md')));
+        $this->assertSame('real', \file_get_contents($this->server->path('linked.md')), 'what it points to');
+    }
+
+    public function testALinkMovedInOverAFileSendsWhatItPointsToAndNoLinkInAFolderMovedIn(): void
+    {
+        $outside = new TempProject(['real.md' => 'real', 'dir/kept.md' => 'kept']);
+        \symlink($outside->path('real.md'), $outside->path('link.md'));
+        \symlink('.', $outside->path('dir/self'));
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+
+        $files->rename($outside->path('link.md'), $this->cache->path('README.md'), overwrite: true);
+        $files->rename($outside->path('dir'), $this->cache->path('dir'));
+
+        $this->assertSame('real', \file_get_contents($this->server->path('README.md')), 'not removed with nothing in its place');
+        $this->assertSame('kept', \file_get_contents($this->server->path('dir/kept.md')));
+        $this->assertSame([], \preg_grep('#dir/self#', $this->transport->calls), 'a link in it is not walked');
     }
 
     public function testARefusedCopyOfAPlaceholderLeavesWhatWasRefusedThereKept(): void
