@@ -50,7 +50,7 @@ final class FakeRemoteTransport extends RemoteTransport
     /** @var list<string> "verb path" per call, in order */
     public array $calls = [];
 
-    /** @var array<string, RemoteStamp> path => the stamp a listing says, where a fetch says another (an FTP MLSD and its HEAD) */
+    /** @var array<string, RemoteStamp> path => the stamp {@see list()} says — not a walk — where a fetch says another (an FTP MLSD and its HEAD) */
     public array $listedAs = [];
 
     /** @var array<string, string> path ('*' for any) => the error its next verb answers */
@@ -179,8 +179,7 @@ final class FakeRemoteTransport extends RemoteTransport
                     if ($isDir && (\in_array($name, $skip, strict: true) || \in_array($child, $skipPaths, strict: true))) {
                         continue;
                     }
-                    $at = \ltrim($path.'/'.$child, characters: '/');
-                    $entries[] = new RemoteEntry($child, $isDir, $this->listedAs[$at] ?? $this->stamp($at));
+                    $entries[] = new RemoteEntry($child, $isDir, $this->stamp(\ltrim($path.'/'.$child, characters: '/')));
                     if ($isDir) {
                         $walk($child);
                     }

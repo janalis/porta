@@ -809,7 +809,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $this->fs->dumpFile($this->absolute($relative), $answer->bytes);
                     $this->index->file($relative, $answer->stamp, fetched: true);
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
-                    $this->newer = $listedFor; // written: the stamp listed stays asked for
+                    // Written: the stamp listed for it stays asked for — its own, nothing else's.
+                    $this->newer = \array_intersect_key($listedFor, [$relative => true]) + $this->newer;
                 },
             );
             // Not written: what was here stays, under the stamp it had — asked for again, or a copy here
