@@ -141,10 +141,11 @@ final class RemotePaths
     /**
      * What cannot be copied anywhere in $source is refused before anything
      * is: found halfway, what was copied before it would be left behind.
-     * What cannot be read — a folder that cannot be listed or searched,
-     * something neither a file nor a folder, a FIFO that would block the
-     * loop — and, where $unfetched is given (no server copy lands at the
-     * target), a placeholder: its bytes are not here. A link in it is left
+     * What cannot be read — a folder that cannot be listed, or what one that
+     * cannot be searched holds — something neither a file nor a folder (a
+     * FIFO would block the loop), and, where $unfetched is given (no server
+     * copy lands at the target), a placeholder: its bytes are not here.
+     * Search access is not asked of a folder: PHP on Windows says none has it. A link in it is left
      * out of the copy, so not looked into. A second walk of the source,
      * which the copy walks again: what it saves is a copy left half done.
      *
@@ -153,8 +154,8 @@ final class RemotePaths
     public static function refuseUncopyable(string $source, ?\Closure $unfetched): void
     {
         $dir = \is_dir($source);
-        $open = \is_readable($source) && (!$dir || \is_executable($source));
-        $names = $open && $dir ? \scandir($source) : []; // listed only once it may be: refused, it warns
+        $open = \is_readable($source); // a folder that lists but cannot be searched: what it holds is not
+        $names = $dir ? self::list($source) : [];
         $why = match (true) {
             !$open || false === $names => 'cannot be read',
             !$dir && !\is_file($source) => 'is not a file or a folder',
@@ -173,5 +174,21 @@ final class RemotePaths
     public static function linked(string $path, ?string $from): bool
     {
         return \is_link($path) || (null !== $from && \is_link($from));
+    }
+
+    /**
+     * $dir's entries, or false when it cannot be listed — quietly: macOS
+     * refuses a folder its privacy settings guard though access() allows it.
+     *
+     * @return list<string>|false
+     */
+    private static function list(string $dir): array|false
+    {
+        \set_error_handler(static fn (): bool => true);
+        try {
+            return \scandir($dir);
+        } finally {
+            \restore_error_handler();
+        }
     }
 }
