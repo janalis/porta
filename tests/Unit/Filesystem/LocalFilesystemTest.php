@@ -68,7 +68,7 @@ final class LocalFilesystemTest extends TestCase
         try {
             $files->copy($project->path('src'), $alias.'/src'); // through a link
             $files->copy($project->path('src/a.txt'), $project->path('src/b.txt')); // its other hard link
-            $files->copy($project->path('src/a.txt'), $project->path('src/A.txt')); // another case: one file where the disk ignores it
+            $files->copy($project->path('src/a.txt'), $project->path('src/A.txt')); // another case: one file where the disk ignores case (macOS), a new file where it does not
         } finally {
             \unlink($alias);
         }

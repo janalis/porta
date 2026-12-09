@@ -70,14 +70,17 @@ final readonly class ProjectFiles implements ProjectFilesystem
     /**
      * Whether $source and $target are one entry on the disk, however their
      * paths are spelled: through a link, in another case on a disk that
-     * ignores case, in another Unicode form, or as a second hard link.
+     * ignores case, in another Unicode form, or as a second hard link —
+     * which TreeOperations::sameEntry() does not count, for a rename onto it
+     * is a move; a copy onto it empties the one inode both name. An inode
+     * of 0 is none known (some FUSE and Windows volumes): never one entry.
      */
     private static function oneEntry(string $source, string $target): bool
     {
         $a = \file_exists($target) && \file_exists($source) ? \stat($target) : false;
         $b = false !== $a ? \stat($source) : false;
 
-        return false !== $a && false !== $b && $a['dev'] === $b['dev'] && $a['ino'] === $b['ino'];
+        return false !== $a && false !== $b && 0 !== $a['ino'] && $a['dev'] === $b['dev'] && $a['ino'] === $b['ino'];
     }
 
     #[\Override]

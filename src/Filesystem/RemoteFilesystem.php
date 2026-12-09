@@ -1100,10 +1100,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $path = $this->absolute($target);
         if (\is_dir($path)) {
-            // A folder there already — copied over — is made again only where its make was refused, and
-            // is not taken as listed: what only it held is listed again.
+            // A folder there already — copied over — is made again: its make may have been refused, the
+            // server's removed since, or the index may hold a file there. Not taken as listed, though:
+            // what only it held is listed again.
             $found = null !== $this->index->get($target);
-            $found && !\array_key_exists($target, $this->unsent) ? null : $this->mkdirs($target);
+            $this->mkdirs($target);
             if ($found) {
                 unset($this->listed[$target]);
             }

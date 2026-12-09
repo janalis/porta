@@ -837,7 +837,6 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'what was refused there is still kept');
         $this->assertFalse($files->listed($this->cache->path('dst/sub')), 'a folder only found there, never listed: still to list');
         $this->assertFileExists($this->server->path('dst/sub/made.md'), 'made here outside Porta, never on the server: sent');
-        $this->assertNotContains('mkdir dst', $this->transport->calls, 'there already: not made again');
     }
 
     public function testAFolderCopiedOverAnotherLeavesWhatOnlyThatOneHeld(): void
