@@ -933,10 +933,16 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testAFolderHoldingOneThatCannotBeReadOrSearchedIsRefusedBeforeAnythingIsCopied(): void
     {
-        $outside = new TempProject(['src/a.md' => 'a', 'src/z/b.md' => 'b', 'src/zz/c.md' => 'c', 'src/zzz.md' => 'locked']);
+        $outside = new TempProject(['src/a.md' => 'a', 'src/shut/b.md' => 'b', 'src/blind/c.md' => 'c', 'src/secret.md' => 'locked']);
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
-        foreach ([['z', 0o000], ['zz', 0o644], ['zzz.md', 0o000], ['z', 0o311]] as [$sub, $mode]) { // 0311: entered, not listed
+        // What is refused: the folder, what an unsearchable one holds, the file, the folder entered but not listed.
+        foreach ([
+            ['shut',      0o000, 'shut'],
+            ['blind',     0o644, 'blind/c.md'],
+            ['secret.md', 0o000, 'secret.md'],
+            ['shut',      0o311, 'shut'],
+        ] as [$sub, $mode, $refused]) {
             \chmod($outside->path('src/'.$sub), $mode);
             if (0 === \posix_geteuid()) {
                 \chmod($outside->path('src/'.$sub), 0o755);
@@ -946,7 +952,7 @@ final class RemoteRefusalsTest extends TestCase
                 $files->copy($outside->path('src'), $this->cache->path('src'));
                 $this->fail('copied with '.$sub.' locked');
             } catch (IOException $e) {
-                $this->assertStringContainsString('src/'.$sub, $e->getMessage());
+                $this->assertStringEndsWith('/src/'.$refused.'" cannot be read.', $e->getMessage());
             } finally {
                 \chmod($outside->path('src/'.$sub), 0o755);
             }
