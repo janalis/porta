@@ -139,29 +139,32 @@ final class RemotePaths
     }
 
     /**
-     * What cannot be read anywhere in $source is refused before anything is
-     * copied: found halfway, what was copied before it would be here and
-     * never sent. A folder that lists but cannot be searched is found by
-     * what it holds, which reads as nothing. A link in it is left out of
-     * the copy, so not looked into.
+     * What cannot be copied anywhere in $source is refused before anything
+     * is: found halfway, what was copied before it would be left behind.
+     * What cannot be read — a folder that cannot be listed or searched,
+     * something neither a file nor a folder, a FIFO that would block the
+     * loop — and, where $unfetched is given (no server copy lands at the
+     * target), a placeholder: its bytes are not here. A link in it is left
+     * out of the copy, so not looked into. A second walk of the source,
+     * which the copy walks again: what it saves is a copy left half done.
+     *
+     * @param ?\Closure(string): bool $unfetched
      */
-    public static function refuseUnreadable(string $source): void
+    public static function refuseUncopyable(string $source, ?\Closure $unfetched): void
     {
-        if (!\is_readable($source)) {
-            throw new IOException(\sprintf('"%s" cannot be read.', $source), path: $source);
+        $dir = \is_dir($source);
+        $names = $dir && \is_executable($source) ? \scandir($source) : [];
+        $why = match (true) {
+            !\is_readable($source) || (!$dir && !\is_file($source)) || false === $names || ($dir && !\is_executable($source)) => 'cannot be read',
+            null !== $unfetched && $unfetched($source) => 'is not fetched yet',
+            default => null,
+        };
+        if (null !== $why) {
+            throw new IOException(\sprintf('"%s" %s.', $source, $why), path: $source);
         }
-        foreach (self::names($source) as $name) {
-            \is_link($source.'/'.$name) ? null : self::refuseUnreadable($source.'/'.$name);
+        foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
+            \is_link($source.'/'.$name) ? null : self::refuseUncopyable($source.'/'.$name, $unfetched);
         }
-    }
-
-    /**
-     * A placeholder is not copied where no server copy lands: its bytes are
-     * not here, and written as they are, nothing would go over what is there.
-     */
-    public static function refuseUnfetched(string $source): never
-    {
-        throw new IOException(\sprintf('"%s" is not fetched yet.', $source), path: $source);
     }
 
     /** Whether $path, or $from it was copied from, is a link: not sent. */

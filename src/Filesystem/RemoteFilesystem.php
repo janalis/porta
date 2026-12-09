@@ -369,7 +369,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function copy(string $source, string $target): void
     {
         RemotePaths::refuseIntoItself($source, $target);
-        RemotePaths::refuseUnreadable($source);
+        RemotePaths::refuseUncopyable($source, null === $this->relative($target) ? fn (string $path): bool => null !== $this->placeholder($path) : null);
         $this->copyHere($source, $target);
         $relative = $this->relative($target);
         if (null !== $relative) {
@@ -1099,13 +1099,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * server's original, written here as it lands ({@see copyRemote()}) —
      * written now, it would be nothing over what was fetched there, and stay
      * so if the copy were refused. Where the server holds none, no copy
-     * lands: refused ({@see RemotePaths::refuseUnfetched()}).
+     * lands: refused ({@see RemotePaths::refuseUncopyable()}).
      */
     private function copyHere(string $source, string $target): void
     {
         match (true) {
             \is_dir($source) => $this->copyFolderHere($source, $target),
-            null !== $this->placeholder($source) && null === $this->relative($target) => RemotePaths::refuseUnfetched($source),
             null !== $this->placeholder($source) && \is_file($target) => null,
             default => $this->fs->copy($source, $target, overwriteNewerFiles: true),
         };

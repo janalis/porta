@@ -896,6 +896,14 @@ final class RemoteRefusalsTest extends TestCase
         }
 
         $this->assertSame('old', \file_get_contents($outside->path('there.txt')), 'not emptied');
+        $files->listed($this->cache->path('docs')); // docs/a.md a placeholder
+        try {
+            $files->copy($this->cache->path('docs'), $outside->path('docs'));
+            $this->fail('copied');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('not fetched yet', $e->getMessage());
+        }
+        $this->assertFileDoesNotExist($outside->path('docs'), 'a folder holding one: refused before anything is copied');
         $files->copy($this->cache->path('other.txt'), $this->cache->path('copy.txt'));
         $this->assertSame('other', \file_get_contents($this->server->path('copy.txt')), 'in the project, copied there');
     }
@@ -925,12 +933,12 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testAFolderHoldingOneThatCannotBeReadOrSearchedIsRefusedBeforeAnythingIsCopied(): void
     {
-        $outside = new TempProject(['src/a.md' => 'a', 'src/z/b.md' => 'b', 'src/zz/c.md' => 'c']);
+        $outside = new TempProject(['src/a.md' => 'a', 'src/z/b.md' => 'b', 'src/zz/c.md' => 'c', 'src/zzz.md' => 'locked']);
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
-        foreach (['z' => 0o000, 'zz' => 0o644] as $sub => $mode) {
+        foreach (['z' => 0o000, 'zz' => 0o644, 'zzz.md' => 0o000] as $sub => $mode) {
             \chmod($outside->path('src/'.$sub), $mode);
-            if (\is_readable($outside->path('src/'.$sub.'/'.('z' === $sub ? 'b' : 'c').'.md'))) {
+            if (\is_readable($outside->path('src/'.$sub.'/'.('z' === $sub ? 'b' : 'c').'.md')) || ('zzz.md' === $sub && \is_readable($outside->path('src/zzz.md')))) {
                 \chmod($outside->path('src/'.$sub), 0o755);
                 $this->markTestSkipped('run as root: nothing is unreadable');
             }
@@ -938,12 +946,28 @@ final class RemoteRefusalsTest extends TestCase
                 $files->copy($outside->path('src'), $this->cache->path('src'));
                 $this->fail('copied with '.$sub.' locked');
             } catch (IOException $e) {
-                $this->assertStringContainsString('cannot be read', $e->getMessage());
+                $this->assertStringContainsString('src/'.$sub.'" cannot be read', $e->getMessage(), 'the folder named, not what it holds');
             } finally {
                 \chmod($outside->path('src/'.$sub), 0o755);
             }
             $this->assertFileDoesNotExist($this->cache->path('src'), 'nothing copied before it was found');
         }
+    }
+
+    public function testAFolderHoldingAFifoIsRefusedBeforeItCouldBlock(): void
+    {
+        $outside = new TempProject(['src/a.md' => 'a']);
+        \posix_mkfifo($outside->path('src/pipe'), 0o644);
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+
+        try {
+            $files->copy($outside->path('src'), $this->cache->path('src'));
+            $this->fail('copied');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('pipe" cannot be read', $e->getMessage());
+        }
+        $this->assertFileDoesNotExist($this->cache->path('src'));
     }
 
     public function testALinkMovedInIsRefusedBeforeAnythingMoves(): void
