@@ -162,7 +162,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** The project is closing: whatever the transport has in flight is not waited for. */
     public function close(): void
     {
-        $this->takeAway(\array_keys($this->stubs)); // copies never answered: never made there, nor here
+        $this->takeAway(\array_keys($this->stubs)); // copies never answered: their files never made there, nor here
         $this->link->close();
         $this->transport?->close();
     }
@@ -834,6 +834,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function upload(string $relative, string $bytes): void
     {
         $this->written[$relative] = true;
+        unset($this->stubs[$relative]); // saved here, even empty: the user's, not a copy's stub
         $this->saves[$relative] = ++$this->saved;
         $queued = $this->uploading[$relative] ?? null;
         if (null !== $queued) {
