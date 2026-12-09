@@ -570,6 +570,24 @@ final class RemoteHitsTest extends TestCase
         $this->assertSame("<?php // B, longer\n", \file_get_contents($this->cache->path('src/App.php')));
     }
 
+    public function testANewerCopyRefusedIsNotAskedForAgainUnderItsNewName(): void
+    {
+        $this->files->found(['src/App.php'], $this->files->changes());
+        $this->files->available($this->cache->path('src/App.php'), static fn (): null => null);
+        $this->files->listed($this->cache->path('src'));
+        $this->files->poll(); // the session's first round: what the walk needs, read once
+        $this->server->write('src/App.php', content: "<?php // theirs, longer\n");
+        $this->transport->fail['src/App.php'] = 'Permission denied';
+        \array_map($this->files->poll(...), \range(1, 2));
+        $this->assertContains('fetch src/App.php', $this->transport->calls, 'found newer, its fetch refused');
+
+        $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/B.php'));
+        $this->transport->calls = [];
+        \array_map($this->files->poll(...), \range(1, 2));
+
+        $this->assertNotContains('fetch src/B.php', $this->transport->calls, 'asked for once: the refusal is not said again under the new name');
+    }
+
     public function testALateListingUnderAFolderMovedSinceIsDropped(): void
     {
         $this->server->write('a/b/c/f.md', content: 'f');

@@ -305,7 +305,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if ($source === $target) {
             return; // renamed to itself, or outside the project both: nothing moved here
         }
-        $this->seal((string) $source); // outside: '', under which nothing is
         $over = $this->index->get((string) $target); // what the server holds there — outside: nothing
         if (null !== $target) {
             // Moved over — from here or from outside: a save there still queued is of what is no longer
@@ -313,14 +312,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->drop($target);
             $this->seal($target);
             $this->marks->moving($target, to: null);
-            $this->unsent = self::without($this->unsent, $target);
-            $this->force = self::without($this->force, $target);
-            $this->written = self::without($this->written, $target);
-            $this->saves = self::without($this->saves, $target);
+            $this->forgetPaths($target);
             $this->forgetListings($target);
             $this->index->forget($target);
         }
         if (null !== $source && null !== $target) {
+            $this->seal($source); // a save queued goes as it was, before the move; one from now on after it
             $this->marks->moving($source, $target);
             $this->index->move($source, $target);
             $this->index->save();
@@ -331,6 +328,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->force = self::movedKeys($this->force, $source, $target);
             $this->written = self::movedKeys($this->written, $source, $target);
             $this->saves = self::movedKeys($this->saves, $source, $target);
+            $this->newer = self::movedKeys($this->newer, $source, $target);
             $this->change(
                 $target,
                 // Not settled() — a rename moves the server's file, it does not
@@ -360,7 +358,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $isDir = \is_dir($path);
         $this->fs->remove($path);
         $relative = $this->relative($path);
-        $this->seal((string) $relative);
         if (null !== $relative) {
             $this->removeRemote($relative, $isDir);
         }
@@ -985,31 +982,70 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        $transport->fetch($relative, function (RemoteFile|string $there) use ($relative, $bytes, $answered, $queuedAt): void {
+        $this->check($transport, $relative, $bytes, $answered, $queuedAt);
+    }
+
+    /**
+     * Whether what the server has at $relative, an upload of which it
+     * refused as changed, is $bytes all the same: ours, landed with an
+     * answer the link lost — or a conflict.
+     *
+     * @param \Closure(?string): void $answered
+     */
+    private function check(RemoteTransport $transport, string $relative, string $bytes, \Closure $answered, int $queuedAt): void
+    {
+        $transport->fetch($relative, function (RemoteFile|string $there) use ($transport, $relative, $bytes, $answered, $queuedAt): void {
+            // Unread: a link lost meanwhile is waited on and the check made again; a server that answers, but not this, is a conflict.
+            if (\is_string($there)) {
+                $this->link->failed($transport, $there, fn () => $this->check($transport, $relative, $bytes, $answered, $queuedAt), fn () => $this->conflict($relative, $answered, $queuedAt));
+
+                return;
+            }
             $now = $this->where($relative, $queuedAt);
             // Ours there: recorded before the queue moves on, so a save of it next is sent against it.
-            if ($there instanceof RemoteFile && $there->bytes === $bytes) {
+            if ($there->bytes === $bytes) {
                 \array_map(fn (string $at) => $this->landed($at, $there->stamp), $now);
                 $answered(null);
 
                 return;
             }
-            // Refused, so kept as any refusal is: the next listing would
-            // fetch theirs over the cache, the reconciler would reload the
-            // buffer — saved, so clean — and the edit would be gone.
-            // Theirs: the queue moves on first — a save of it queued already
-            // was made before this was said, and is not sent over theirs.
-            $answered(null);
-            $warning = $this->translator->trans('%file% changed on the server — save again to overwrite', ['%file%' => $now[0] ?? $relative]);
-            \array_map(
-                function (string $at) use ($warning): void {
-                    $this->force[$at] ??= $this->saved; // the first warning standing: a save since it is to overwrite
-                    $this->unsent[$at] = $warning;
-                },
-                $now,
-            );
-            $this->notifier->warn($warning, slot: self::SLOT);
+            $this->conflict($relative, $answered, $queuedAt);
         });
+    }
+
+    /**
+     * An upload of $relative, queued at number $queuedAt, refused because the
+     * server's copy changed — said where the file is now.
+     *
+     * @param \Closure(?string): void $answered
+     */
+    private function conflict(string $relative, \Closure $answered, int $queuedAt): void
+    {
+        $now = $this->where($relative, $queuedAt);
+        // Refused, so kept as any refusal is: the next listing would
+        // fetch theirs over the cache, the reconciler would reload the
+        // buffer — saved, so clean — and the edit would be gone.
+        // Theirs: the queue moves on first — a save of it queued already
+        // was made before this was said, and is not sent over theirs.
+        $answered(null);
+        $warning = $this->translator->trans('%file% changed on the server — save again to overwrite', ['%file%' => $now[0] ?? $relative]);
+        \array_map(
+            function (string $at) use ($warning): void {
+                $this->force[$at] ??= $this->saved; // the first warning standing: a save since it is to overwrite
+                $this->unsent[$at] = $warning;
+            },
+            $now,
+        );
+        $this->notifier->warn($warning, slot: self::SLOT);
+    }
+
+    /** What is kept per path at and under $relative, which went or was moved over: forgotten with it. */
+    private function forgetPaths(string $relative): void
+    {
+        $this->unsent = self::without($this->unsent, $relative);
+        $this->force = self::without($this->force, $relative);
+        $this->written = self::without($this->written, $relative);
+        $this->saves = self::without($this->saves, $relative);
     }
 
     private function landed(string $relative, RemoteStamp $stamp): void
@@ -1035,9 +1071,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function removeRemote(string $relative, bool $isDir): void
     {
         $this->marks->moving($relative, to: null);
-        // Removed here: what the server refused of it, or is to be overwritten, went with it.
-        $this->unsent = self::without($this->unsent, $relative);
-        $this->force = self::without($this->force, $relative);
+        // Removed here: a save of it still queued is not sent over the server's copy unchecked, and
+        // what the server refused of it, or is to be overwritten, went with it.
+        $this->drop($relative);
+        $this->forgetPaths($relative);
         $this->forgetListings($relative); // no longer there to list
         $this->index->forget($relative);
         $this->index->save();
@@ -1064,7 +1101,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        // What was queued there is not what is there now, and a save from now on is queued behind this.
+        // What was queued there is not what is there now, and a save from now on is queued behind this;
+        // an answer still on its way for what was there is no longer about this file.
+        $this->marks->moving($target, to: null);
         $this->drop($target);
         $this->seal($target);
         // What was refused or forced there is not what is there now: its upload's own answer is.

@@ -285,11 +285,15 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   and asked again. Moves and removes are kept as they are queued, so a late
   answer follows the file: a refusal or a conflict is kept under its new
   name, or only said once it went; a fetch is not landed at a name it no
-  longer has, nor over a save queued since, and one asked again after the
-  link was lost gives up if its file moved or went meanwhile. A listing that
-  finds theirs newer does not touch the stamp a save is checked against: it
-  is recorded as the fetch lands. A rename over a file or folder drops the
-  uploads there still queued.
+  longer has, nor over a save queued since. One overtaken — or asked again
+  after the link was lost, its file moved or gone meanwhile — opens what is
+  at that name now; a placeholder moved there is fetched only once nothing
+  of ours is queued, else the tab gives up. A listing that finds theirs
+  newer does not touch the stamp a save is checked against: it is recorded
+  as the fetch lands. A rename or a copy over a file or folder, a remove,
+  and a move out of the project drop the uploads there still queued; a late
+  answer about what was replaced is only said. A conflict check the link
+  dropped is made again once it is back, not called a conflict.
 - Saves are numbered too. A conflict keeps the number of the last save when
   its warning was first said: only a save after it overwrites, so one made
   before — queued behind the conflict, or sealed by a move — is checked

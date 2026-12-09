@@ -684,6 +684,56 @@ final class RemoteRefusalsTest extends TestCase
     }
 
     /** README.md saved over a change on the server: refused as a conflict, the server's copy being looked at — that answer held. */
+    public function testALinkLostWhileAConflictIsCheckedIsWaitedOutNotCalledOne(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->server->write('README.md', content: 'mine, and longer'); // ours landed, its answer lost
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, and longer');
+        $this->transport->hold = false;
+        $this->transport->down = 'Broken pipe';
+
+        \array_shift($this->transport->held)(); // refused as changed: the check finds the link gone
+
+        $this->assertStringNotContainsString('changed on the server', $this->flashText($status), 'not said while it could not look');
+        $this->transport->down = null;
+        $files->reconnect();
+        $this->assertSame(0, $files->pending(), 'looked again once back: ours, adopted');
+        $this->assertStringNotContainsString('changed on the server', $this->flashText($status));
+    }
+
+    public function testAnAnswerForWhatACopyReplacedIsNotKeptOnTheCopy(): void
+    {
+        $files = $this->inConflict(new StatusBarWidget()); // refused as changed, theirs being read
+        $files->dumpFile($this->cache->path('OTHER.md'), content: 'other');
+        $files->copy($this->cache->path('OTHER.md'), $this->cache->path('README.md'));
+
+        \array_shift($this->transport->held)(); // theirs: a conflict — about what the copy replaced
+
+        $this->assertSame(2, $files->pending(), 'the two uploads still queued; nothing kept for bytes no longer there');
+    }
+
+    public function testASaveQueuedBeforeItsFileWasRemovedIsNotSent(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->server->write('README.md', content: 'theirs, different');
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine'); // on its way
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, again'); // queued behind it
+        $files->remove($this->cache->path('README.md'));
+        $this->transport->hold = false;
+
+        $this->transport->release();
+
+        $this->assertSame(['put README.md'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => 'put README.md' === $call)), 'the queued one never sent unchecked');
+        $this->assertSame(0, $files->pending());
+    }
+
     private function inConflict(StatusBarWidget $status): RemoteFilesystem
     {
         $files = $this->transport->filesystem($this->cache->dir, $status);
