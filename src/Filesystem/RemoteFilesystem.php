@@ -1129,7 +1129,21 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         unset($this->unsent[$target], $this->force[$target]);
         // A copy of what was written here is of those bytes — refused or not —
         // never of the server's original (outside the project, or moved in: no placeholder).
-        null !== $this->placeholder((string) $from) ? $this->copyRemote((string) $this->relative((string) $from), $target) : $this->upload($target, (string) \file_get_contents($path));
+        null !== $this->placeholder((string) $from) ? $this->copyOver((string) $this->relative((string) $from), $target) : $this->upload($target, (string) \file_get_contents($path));
+    }
+
+    /**
+     * $target overwritten here by a copy of placeholder $source: empty until
+     * the copy lands, so a placeholder, not what was fetched there —
+     * refused, what the server still holds there is fetched again.
+     */
+    private function copyOver(string $source, string $target): void
+    {
+        $stamp = $this->index->stamp($target);
+        if (null !== $stamp) {
+            $this->index->file($target, $stamp, fetched: false);
+        }
+        $this->copyRemote($source, $target);
     }
 
     /**

@@ -805,6 +805,22 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing left refused');
     }
 
+    public function testAFileOverwrittenByACopyThatIsRefusedIsFetchedAgain(): void
+    {
+        $this->server->write('docs/keep.md', content: 'docs keep');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('dst/keep.md'), static fn (): null => null); // fetched
+        $this->transport->fail['docs/keep.md'] = 'denied'; // the copy cannot read its original
+
+        $files->copy($this->cache->path('docs'), $this->cache->path('dst'));
+
+        $this->assertFalse($files->available($this->cache->path('dst/keep.md'), static fn (): null => null), 'emptied here by the copy that never landed: to fetch');
+        $this->assertSame('keep', \file_get_contents($this->cache->path('dst/keep.md')), 'what the server still holds');
+    }
+
     public function testAFolderCopiedFromOutsideOverAnotherLeavesWhatOnlyThatOneHeld(): void
     {
         $outside = new TempProject(['docs/new.md' => 'new']);
