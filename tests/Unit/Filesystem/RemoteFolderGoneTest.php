@@ -44,9 +44,7 @@ final class RemoteFolderGoneTest extends TestCase
         $this->transport->hold = true;
         $files->mkdir($this->cache->path('made')); // its make waits behind the link
 
-        foreach (\range(1, 3) as $round) {
-            $files->poll(); // every folder in turn
-        }
+        $files->poll(); // the root and made: two folders a poll
 
         $this->assertNotContains('list made', $this->transport->calls, 'not there yet: the server would say nothing is');
         $this->transport->release();
@@ -181,6 +179,72 @@ final class RemoteFolderGoneTest extends TestCase
         $this->turn();
 
         $this->assertFileExists($this->cache->path('README.md/x.php'), 'made room for, not moved away');
+    }
+
+    public function testWhatIsInAFolderMovedHereIsNotListedBeforeTheServerMovedIt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $this->transport->hold = true;
+        $files->rename($this->cache->path('dst'), $this->cache->path('moved')); // its move waits behind the link
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // every folder in turn
+            while (\count($this->transport->held) > 1) {
+                \array_pop($this->transport->held)(); // the listings answered, the move still held
+            }
+        }
+
+        $this->assertNotContains('list moved/sub', $this->transport->calls, 'not there yet: the server would say nothing is');
+        $this->transport->release();
+        $this->assertDirectoryExists($this->server->path('moved/sub'), 'moved there');
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+        $this->assertContains('list moved/sub', $this->transport->calls, 'moved, it is in the rotation');
+    }
+
+    public function testAFolderAskedForAgainWhereItMovedWaitsForTheMove(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->poll(); // the session's first round
+        $this->transport->hold = true;
+        $files->listed($this->cache->path('dst'));
+        $files->rename($this->cache->path('dst'), $this->cache->path('moved')); // its move waits behind the link
+        \array_shift($this->transport->held)(); // the listing of dst: out of date, asked again where it is now
+
+        $files->poll();
+
+        $this->assertNotContains('list moved', $this->transport->calls, 'not there yet: the server would say nothing is');
+        $this->transport->release();
+        $files->poll();
+        $this->assertContains('list moved', $this->transport->calls, 'moved: asked for still');
+    }
+
+    public function testAWalkOlderThanAListingDoesNotUndoWhatTheListingSaw(): void
+    {
+        $this->transport->walks = true;
+        $this->server->write('composer.json', content: '{}');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $this->transport->actNow = true; // each answer read as it is asked
+        $files->poll(); // the walk's prelude: composer.json
+        \array_shift($this->transport->held)(); // the walk asked, read now: README.md a file
+        \unlink($this->server->path('README.md'));
+        $this->server->write('README.md/x.php', content: '<?php');
+        $files->poll(); // the root listed after the walk was asked: README.md a folder
+
+        $walk = \array_shift($this->transport->held);
+        $this->transport->release(); // the listing lands first
+        $this->assertDirectoryExists($this->cache->path('README.md'));
+        $walk(); // then the walk, older
+        $this->turn();
+
+        $this->assertDirectoryExists($this->cache->path('README.md'), 'a folder still, as the newer listing said');
     }
 
     public function testAFileOfTheUsersWhereAFolderOnTheWayWasIsKept(): void

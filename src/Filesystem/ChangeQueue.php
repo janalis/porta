@@ -48,6 +48,22 @@ final class ChangeQueue
     }
 
     /**
+     * Whether a waiting or running change touches $relative or a folder it
+     * is in — made, moved or removed there: what the server says of it now
+     * is not of what it is about to be.
+     */
+    public function touchesAtOrAbove(string $relative): bool
+    {
+        for ($at = $relative; '' !== $at; $at = RemotePaths::parent($at)) {
+            if ($this->touches($at)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The paths at or under $relative a waiting or running change touches —
      * a save's, a removal's, both of a rename's: whether one holds anything
      * is for the disk to say.

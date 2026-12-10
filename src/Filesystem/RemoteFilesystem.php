@@ -76,6 +76,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private readonly ChangeQueue $queue;
     /** @var array<array-key, bool> directories listed (or being listed) this session: true once a listing of it landed, or it was made here new — all of what is in it is here */
     private array $listed = [];
+    private readonly ListingOrder $order;
     private readonly ChangeMarks $marks;
 
     /** @var array<array-key, true> listings in flight */
@@ -112,8 +113,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, true> directories asked for before a transport was there: the first poll lists them */
     private array $wanted = [];
     private int $pollCursor = 0;
-    /** Whether the whole tree was asked for this session. */
-    private bool $walked = false;
     /** The vendor dir the server's composer.json moved, as the walk read it; null till then, or where none was moved. */
     private ?string $vendorPath = null;
     private int $polls = 0;
@@ -141,6 +140,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index = new RemoteIndex($this->realRoot, $fs);
         $this->queue = new ChangeQueue();
         $this->marks = new ChangeMarks();
+        $this->order = new ListingOrder();
         $this->watchers = new FetchWatchers();
         $this->landing = new HitLanding($this->realRoot, $this->ours(...), $this->landDirectory(...), $this->landFile(...));
         $host = $location->remote->host ?? '';
@@ -501,8 +501,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             unset($this->retry[$dir]);
             $this->wanted[$dir] = true;
         }
-        $wanted = RemotePaths::paths($this->wanted);
-        $this->wanted = [];
+        // Not one a change of ours is on its way to, or to a folder it is in: a folder made or moved here is not
+        // there yet, and what the server says of one removed is out of date before it lands. Asked by a later poll.
+        $onItsWay = fn (string $dir): bool => $this->queue->touchesAtOrAbove($dir);
+        $later = \array_filter(RemotePaths::paths($this->wanted), $onItsWay);
+        $wanted = \array_values(\array_diff(RemotePaths::paths($this->wanted), $later));
+        $this->wanted = \array_fill_keys($later, value: true);
         foreach ($wanted as $dir) {
             $this->listed[$dir] ??= false; // asked: landed once it answers — asked again, all of it is here still
             $this->list($transport, $dir);
@@ -523,9 +527,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $dirs[] = $others[($this->pollCursor + $i) % $count];
         }
         $this->pollCursor += self::POLL_BATCH;
-        // Not one a change of ours is on its way to: a folder made here is not there yet, and what the server
-        // says of one moved or removed is out of date before it lands. Its make, once answered, asks for it.
-        $due = \array_filter(\array_unique($dirs), fn (string $dir): bool => !$this->queue->touches($dir));
+        // Nor here: once its change is answered, it is in the rotation again.
+        $due = \array_filter(\array_unique($dirs), static fn (string $dir): bool => !$onItsWay($dir));
         foreach (\array_slice(\array_values($due), offset: 0, length: self::POLL_BATCH) as $dir) {
             $this->list($transport, $dir);
         }
@@ -552,10 +555,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function walk(RemoteTransport $transport): bool
     {
-        if ($this->walked) {
+        if ($this->order->walked()) {
             return false;
         }
-        $this->walked = true;
+        $this->order->walking();
         $walks = $transport->walks();
         $asked = $this->marks->count();
         // A transport that declines the walk after all is listed this round still.
@@ -578,7 +581,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $transport,
                     $composer,
                     function (): void {
-                        $this->walked = false;
+                        $this->order->walkAgain();
                     },
                     function () use ($then): void {
                         $this->vendorPath = null;
@@ -598,14 +601,16 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** The walk itself, once the server's composer.json said what to prune by path; whether the transport took it. */
     private function walkSkipping(RemoteTransport $transport, int $asked): bool
     {
-        return $transport->walkSkipping('', self::WALK_SKIP, null === $this->vendorPath ? [] : [$this->vendorPath], function (array|string $answer) use ($transport, $asked): void {
+        $ask = $this->order->walk();
+
+        return $transport->walkSkipping('', self::WALK_SKIP, null === $this->vendorPath ? [] : [$this->vendorPath], function (array|string $answer) use ($transport, $asked, $ask): void {
             if (\is_string($answer)) {
                 // Asked again: by the next poll once the link is back.
                 $this->link->failed(
                     $transport,
                     $answer,
                     function (): void {
-                        $this->walked = false;
+                        $this->order->walkAgain();
                     },
                     fn () => $this->cannotRead('', $answer),
                 );
@@ -613,7 +618,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 return;
             }
             /** @var list<RemoteEntry> $answer */
-            $this->landWalked($answer, $asked);
+            $this->landWalked($answer, $asked, $ask);
         });
     }
 
@@ -621,15 +626,22 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * Land a walk's entries a chunk per loop turn — a project's tree can be
      * tens of thousands of placeholders — then let go-to-file see them. Only
      * adds: what went is a listing's to remove, and a path with a change of
-     * ours on its way is left alone.
+     * ours on its way is left alone, as is one in a folder a listing asked
+     * after the walk ($ask) has landed: a file the server made a folder
+     * since is not made a file again.
      *
      * @param list<RemoteEntry> $entries
      */
-    private function landWalked(array $entries, int $asked): void
+    private function landWalked(array $entries, int $asked, int $ask): void
     {
         $failed = [];
         foreach (\array_splice($entries, offset: 0, length: self::WALK_CHUNK) as $entry) {
-            if (!RemotePaths::syncable($entry->name) || $this->ours($entry->name) || $this->marks->changedSince($entry->name, $asked)) {
+            if (
+                $this->order->newerThan(RemotePaths::parent($entry->name), $ask)
+                || !RemotePaths::syncable($entry->name)
+                || $this->ours($entry->name)
+                || $this->marks->changedSince($entry->name, $asked)
+            ) {
                 continue;
             }
             $failed[] = $this->land($entry->name, $entry);
@@ -641,7 +653,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        EventLoop::defer(fn () => $this->landWalked($entries, $asked));
+        EventLoop::defer(fn () => $this->landWalked($entries, $asked, $ask));
     }
 
     /**
@@ -652,7 +664,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $this->listing[$relative] = true;
         $asked = $this->marks->count();
-        $transport->list($relative, function (array|string $answer) use ($relative, $transport, $asked): void {
+        $ask = $this->order->listing();
+        $transport->list($relative, function (array|string $answer) use ($relative, $transport, $asked, $ask): void {
             unset($this->listing[$relative]);
             if ($this->marks->changedSince($relative, $asked)) {
                 // Out of date before it landed: the next poll asks again — where it is now, if anywhere.
@@ -686,6 +699,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->troubled(null);
             unset($this->retry[$relative]);
             $this->listed[$relative] = true; // landed: all of it here now — moved out, nothing only the server's is lost
+            $this->order->landed($relative, $ask);
             $this->reconcile($relative, $answer);
         });
     }

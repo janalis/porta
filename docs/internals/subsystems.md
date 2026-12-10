@@ -295,6 +295,11 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   a rename over or a remove, a late answer about what was there is only
   said (one under a copy lands there: the copy is checked against it). A
   conflict check the link dropped is made again once it is back.
+- The poll lists no folder a queued change of ours is going to, or to a
+  folder it is in: a folder made or moved here is not on the server yet.
+  Listings and the walk are numbered as they are asked
+  (`Filesystem/ListingOrder`): the walk lands nothing in a folder whose
+  listing was asked after it and has landed, which is newer.
 - Saves are numbered too. A conflict keeps the number of the last save when
   its warning was first said: only a save after it overwrites, so one made
   before — queued behind the conflict, or sealed by a move — is checked
