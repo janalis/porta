@@ -294,11 +294,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     #[\Override]
     public function mkdir(string $path): void
     {
-        $this->fs->mkdir($path);
         $relative = $this->relative($path);
-        if (null !== $relative) {
-            $this->mkdirs($relative);
-        }
+        $made = RemotePaths::toMake($this->realRoot, $relative); // before: what is not here yet is made by this
+        $this->fs->mkdir($path);
+        \array_map($this->mkdirs(...), $made);
     }
 
     #[\Override]
@@ -381,8 +380,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function copy(string $source, string $target): void
     {
         RemotePaths::refuseIntoItself($source, $target);
-        RemotePaths::refuseOntoALinkedFolder($source, $target); // copied into, what it points at is written over
-        RemotePaths::refuseUncopyable($source, $this->landsNowhere($source, $target));
+        RemotePaths::refuseUncopyable($source, $this->whyNotCopied($source, $target));
         $this->copyHere($source, $target);
         $relative = $this->relative($target);
         if (null !== $relative) {
@@ -949,20 +947,26 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * Whether a path in $source is not fetched ({@see unfetched()}) and its
-     * server copy lands nowhere at its place under $target: outside the
-     * project, or reached through a link of the user's ({@see dumpHere()}) —
-     * a link deep in a folder copied onto too. Its bytes are not here.
+     * Why a path in $source is not copied to its place under $target, or
+     * null: in the project, where it lands through a link of the user's — a
+     * copy writes at the name itself, so a link there is passed, at any
+     * depth of a folder copied onto: what it points at would be written over,
+     * and the server never sent it ({@see dumpHere()}); out of it, where it
+     * is not fetched ({@see unfetched()}): its bytes are not here.
      *
-     * @return \Closure(string): bool
+     * @return \Closure(string): ?string
      */
-    private function landsNowhere(string $source, string $target): \Closure
+    private function whyNotCopied(string $source, string $target): \Closure
     {
-        return function (string $path) use ($source, $target): bool {
+        return function (string $path) use ($source, $target): ?string {
             $relative = $this->relative($target.\substr($path, \strlen($source))); // as the root is spelled: /var is /private/var
 
-            // A copy writes at the name itself: a link there is passed.
-            return !\in_array(false, [$this->nowhere($relative, $this->absolute((string) $relative)), $this->unfetched($path)], strict: true);
+            $at = $this->absolute((string) $relative); // out of the project: the root, which no link is above
+
+            return \array_key_first(\array_filter([
+                'lands through a link' => Files::throughLink($this->realRoot, $at),
+                'is not fetched yet' => !\in_array(false, [$this->nowhere($relative, $at), $this->unfetched($path)], strict: true),
+            ]));
         };
     }
 
@@ -1282,16 +1286,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         // A directory we made holds what we put in it — one the server had already holds what it has: listed
         // again. Made, only where the index would know a folder the server had: in one whose listing landed.
-        $made = \array_fill_keys(
-            \array_filter(
-                [$relative],
-                fn (string $folder): bool => !\in_array(false, [!$this->index->isFolder($folder), true === ($this->listed[RemotePaths::parent($folder)] ?? null)], strict: true),
-            ),
-            value: true,
-        );
+        // New to the index in one not landed yet: asked, not seen — not listed before its make lands.
+        $new = \array_filter([$relative], fn (string $folder): bool => !$this->index->isFolder($folder));
+        $made = \array_filter($new, fn (string $folder): bool => true === ($this->listed[RemotePaths::parent($folder)] ?? null));
         $this->index->directory($relative);
         $this->index->save();
-        $this->listed = $made + $this->listed;
+        $this->listed = \array_fill_keys($made, value: true) + $this->listed + \array_fill_keys($new, value: false);
         $this->change(
             $relative,
             fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, $this->settled($relative, $answered)),

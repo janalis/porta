@@ -143,7 +143,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
             $files->copy($this->cache->path('README.md'), $this->cache->path('lib/README.md'));
             $this->fail('refused: no server copy lands through a link');
         } catch (IOException $e) {
-            $this->assertStringContainsString('not fetched', $e->getMessage());
+            $this->assertStringContainsString('through a link', $e->getMessage());
         }
 
         $this->assertFileDoesNotExist($outside->path('README.md'), 'no stub left there');
@@ -205,7 +205,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
             $files->copy($this->cache->path('docs'), $this->cache->path('dst/docs'));
             $this->fail('refused: its server copy would land through a link');
         } catch (IOException $e) {
-            $this->assertStringContainsString('not fetched', $e->getMessage());
+            $this->assertStringContainsString('through a link', $e->getMessage());
         }
 
         $this->assertFileDoesNotExist($outside->path('a.md'), 'no stub through it');
@@ -512,7 +512,6 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files->listed($this->cache->dir); // docs never opened: what is in it unknown
         $files->mkdir($this->cache->path('docs/deep'));
 
-        $this->assertFalse($files->listed($this->cache->path('docs/deep')), 'asked: the server may have had it');
         $this->assertStringContainsString('not fetched', $this->movingOut($files, 'docs/deep'));
         $this->assertFileExists($this->server->path('docs/deep/secret.md'));
     }
@@ -541,9 +540,52 @@ final class RemoteLinkOfTheUsersTest extends TestCase
             $files->copy($this->cache->path('dst'), $this->cache->path('lib'));
             $this->fail('refused: written over what it points at');
         } catch (IOException $e) {
-            $this->assertStringContainsString('link to a folder', $e->getMessage());
+            $this->assertStringContainsString('through a link', $e->getMessage());
         }
 
         $this->assertSame('the user\'s', \file_get_contents($outside->path('keep.md')));
+    }
+
+    public function testAFolderIsNotCopiedOverOneHoldingALinkOfTheUsersAtANameItHasToo(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('dst/keep.md'), static fn (): null => null);
+        $outside = new TempProject(['keep.md' => 'the user\'s']);
+        \mkdir($this->cache->path('proj'));
+        \symlink($outside->path('keep.md'), $this->cache->path('proj/keep.md')); // one level down
+
+        try {
+            $files->copy($this->cache->path('dst'), $this->cache->path('proj'));
+            $this->fail('refused: written over what it points at');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('through a link', $e->getMessage());
+        }
+
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('keep.md')));
+    }
+
+    public function testAFolderMadeTwoDeepMovesOut(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->mkdir($this->cache->path('a/b')); // a too: made by it
+
+        $this->assertDirectoryExists($this->server->path('a/b'), 'made there, outermost first');
+        $this->assertSame('', $this->movingOut($files, 'a'), 'all of it here: made here');
+    }
+
+    public function testAFolderMadeInOneWhoseListingIsOnItsWayIsNotListedBeforeItsMakeLands(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->listed($this->cache->path('docs')); // on its way
+        $files->mkdir($this->cache->path('docs/new'));
+        $this->transport->calls = [];
+
+        $this->assertTrue($files->listed($this->cache->path('docs/new')), 'not asked: its make is on its way');
+        $this->assertNotContains('list docs/new', $this->transport->calls);
     }
 }

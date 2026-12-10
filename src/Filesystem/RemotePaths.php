@@ -149,15 +149,15 @@ final class RemotePaths
      * is: found halfway, what was copied before it would be left behind.
      * What cannot be read — a folder that cannot be listed, or what one that
      * cannot be searched holds — something neither a file nor a folder (a
-     * FIFO would block the loop), and what $unfetched says is a placeholder
-     * no server copy lands for: its bytes are not here.
+     * FIFO would block the loop), and what $refused says is not to be
+     * copied, and why.
      * Search access is not asked of a folder: PHP on Windows says none has it. A link in it is left
      * out of the copy, so not looked into. A second walk of the source,
      * which the copy walks again: what it saves is a copy left half done.
      *
-     * @param \Closure(string): bool $unfetched
+     * @param \Closure(string): ?string $refused
      */
-    public static function refuseUncopyable(string $source, \Closure $unfetched): void
+    public static function refuseUncopyable(string $source, \Closure $refused): void
     {
         $dir = \is_dir($source);
         $open = \is_readable($source); // a folder that lists but cannot be searched: what it holds is not
@@ -165,22 +165,37 @@ final class RemotePaths
         $why = match (true) {
             !$open || false === $names => 'cannot be read',
             !$dir && !\is_file($source) => 'is not a file or a folder',
-            $unfetched($source) => 'is not fetched yet',
-            default => null,
+            default => $refused($source),
         };
         if (null !== $why) {
             throw new IOException(\sprintf('"%s" %s.', $source, $why), path: $source);
         }
         foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
-            \is_link($source.'/'.$name) ? null : self::refuseUncopyable($source.'/'.$name, $unfetched);
+            \is_link($source.'/'.$name) ? null : self::refuseUncopyable($source.'/'.$name, $refused);
         }
     }
 
     /**
-     * A folder is not moved, or copied, onto a link of the user's to a
-     * folder: rename(2) cannot, and what Symfony does instead — a mirror
-     * through the link — would replace what it points at, outside the
-     * project perhaps; a copy would write over what is there.
+     * The folders a mkdir of $relative under $root makes, outermost first:
+     * those above it not there yet, and itself — there already, it is made
+     * again, as a make refused before is; none outside the project (null).
+     *
+     * @return list<string>
+     */
+    public static function toMake(string $root, ?string $relative): array
+    {
+        $made = \array_values(\array_filter([$relative], \is_string(...)));
+        for ($at = self::parent((string) $relative); [] !== $made && '' !== $at && !\is_dir($root.'/'.$at); $at = self::parent($at)) {
+            $made[] = $at;
+        }
+
+        return \array_values(\array_reverse($made));
+    }
+
+    /**
+     * A folder is not moved onto a link of the user's to a folder: rename(2)
+     * cannot, and what Symfony does instead — a mirror through the link —
+     * would replace what it points at, outside the project perhaps.
      */
     public static function refuseOntoALinkedFolder(string $from, string $to): void
     {
