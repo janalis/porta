@@ -792,7 +792,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * and a known name gone from here unseen is forgotten too. What the index
      * never knew — an agent's, a shell's, a Finder's — stays, with the
      * folders that hold it, known still: the next listing takes them away
-     * once it is gone. The index is read, and forgotten in, once for all.
+     * once it is gone. A folder left empty goes, whoever made it: nothing
+     * in it is lost. The index is read, and forgotten in, once for all —
+     * $relatives are one folder's names, or one name: none under another.
      *
      * @param list<string>                  $relatives
      * @param \Closure(list<string>): mixed $went      told the names forgotten, even halfway
@@ -830,8 +832,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function markGone(array $relatives, array $went): void
     {
-        $asked = RemotePaths::withFolders([...$went, ...RemotePaths::paths($this->listing), ...RemotePaths::paths($this->fetching)]);
-        $gone = \array_filter($relatives, static fn (string $relative): bool => \array_key_exists($relative, $asked));
+        $gone = RemotePaths::askedOf($relatives, $went, RemotePaths::paths($this->listing), RemotePaths::paths($this->fetching));
         \array_map(fn (string $relative) => $this->marks->moving($relative, to: null), $gone);
     }
 
