@@ -588,4 +588,57 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->assertTrue($files->listed($this->cache->path('docs/new')), 'not asked: its make is on its way');
         $this->assertNotContains('list docs/new', $this->transport->calls);
     }
+
+    public function testAFifoWhereAPlaceholderWasIsNotReadWhenItsFolderMovesOut(): void
+    {
+        if (!\function_exists('posix_mkfifo')) {
+            $this->markTestSkipped('no posix_mkfifo');
+        }
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs')); // docs/a.md: a placeholder
+        \unlink($this->cache->path('docs/a.md'));
+        \posix_mkfifo($this->cache->path('docs/a.md'), permissions: 0o600); // read, it would block for good
+
+        $this->assertSame('', $this->movingOut($files, 'docs'), 'no placeholder: a FIFO is the user\'s');
+    }
+
+    public function testAFolderMadeInOneWhoseListingWasOnItsWayIsListedOnceItsMakeLands(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->poll(); // the session's first round
+        $this->transport->hold = true;
+        $files->listed($this->cache->path('docs'));
+        $files->mkdir($this->cache->path('docs/new'));
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)(); // the listing, then the make
+        }
+        $this->transport->calls = [];
+
+        $files->poll();
+
+        $this->assertContains('list docs/new', $this->transport->calls, 'made there: listed now');
+    }
+
+    public function testAFolderIsNotMovedOntoOneHoldingALinkOfTheUsersAtANameItHasToo(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->available($this->cache->path('dst/sub/s.md'), static fn (): null => null);
+        $outside = new TempProject(['s.md' => 'the user\'s']);
+        \mkdir($this->cache->path('proj'));
+        \symlink($outside->dir, $this->cache->path('proj/sub')); // rename(2) refuses a full folder: Symfony mirrors through it
+
+        try {
+            $files->rename($this->cache->path('dst'), $this->cache->path('proj'), overwrite: true);
+            $this->fail('refused: written over what it points at');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('through a link', $e->getMessage());
+        }
+
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('s.md')));
+    }
 }

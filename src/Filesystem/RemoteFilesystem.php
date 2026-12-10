@@ -307,6 +307,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $target = $this->relative($to);
         RemotePaths::refuseALinkIn($from, null === $source && null !== $target);
         RemotePaths::refuseOntoALinkedFolder($from, $to);
+        // A folder onto one there: rename(2) refuses, and Symfony mirrors it in — a copy, refused as one is.
+        \array_map(fn () => RemotePaths::refuseUncopyable($from, $this->whyNotCopied($from, $to)), \array_filter([!\in_array(false, [\is_dir($from), \is_dir($to)], strict: true)]));
         // Out of the project, what is only the server's would be lost as its copy there is removed; into a
         // folder of the user's linked here, it would never be fetched. Only then is it walked. A move replaces
         // the name it lands at, link or not: the folder it lands in is what is asked.
@@ -659,6 +661,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 return;
             }
             if (\is_string($answer)) {
+                // Not seen any more either: refused, it is not the folder seen — gone or changed there, asked
+                // again later, not by every poll; lost with the link, it is listed again once the link is back.
                 unset($this->listed[$relative]);
                 $this->link->failed(
                     $transport,
@@ -1294,7 +1298,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->listed = \array_fill_keys($made, value: true) + $this->listed + \array_fill_keys($new, value: false);
         $this->change(
             $relative,
-            fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, $this->settled($relative, $answered)),
+            fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, $this->settled($relative, function (?string $error) use ($relative, $answered): void {
+                // Made there, one only asked is listed now: what the server had in it before, it has still.
+                $this->wanted += \array_fill_keys(
+                    \array_filter([$relative], fn (string $folder): bool => !\in_array(false, [null === $error, false === ($this->listed[$folder] ?? null)], strict: true)),
+                    value: true,
+                );
+                $answered($error);
+            })),
             fn (string $why, ?string $now) => $this->keep($relative, $now, $why),
         );
     }
@@ -1372,8 +1383,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $path = $this->absolute($target);
         if (\is_dir($path)) {
             // A folder there already — copied over — is made again: its make may have been refused, the
-            // server's removed since, or the index may hold a file there. Not taken as listed, though:
-            // what only it held is listed again.
+            // server's removed since, or the index may hold a file there. Seen or not as it was ({@see mkdirs()}).
             $this->mkdirs($target);
             foreach (RemotePaths::names($path) as $name) {
                 // A link in it is not sent — no transport makes one, and followed it may dangle or
