@@ -24,17 +24,23 @@ final class Moves
      * on its own disk — and removed, links in it as names, only once the
      * move is made; put back if it is not. A folder or a link goes by
      * rename(2) onto nothing there, folders above it made as the mirror made
-     * them (removed again if it does not move); refused as across disks,
-     * Symfony copies a folder onto nothing — no link of the target's to write
-     * through — and a link is made again there. Symfony's rename() moves a
-     * file, and refuses whatever is there without $overwrite. A move that
+     * them (removed again if it does not move); refused as across disks — by
+     * the error or by the devices — Symfony copies a folder onto nothing, no
+     * link of the target's to write through, a half copy removed, and a link
+     * is made again there; never the same entry by another path. Symfony's
+     * rename() moves a file; whatever is there, a link to nothing or an
+     * unreadable file too, is refused without $overwrite. A move that
      * moved nothing — the same entry by another path: a link above it, a
      * hard link — is refused once rename(2) has done nothing.
      */
+    // @mago-expect lint:no-boolean-flag-parameter -- the caller's answer to 'overwrite?', as Symfony's rename() takes it
     public static function whole(Filesystem $fs, string $from, string $to, bool $overwrite): void
     {
         $same = self::sameFile($from, $to); // true: a respelling on a case-insensitive disk, or the same entry
         self::refuse($from, $to, $same);
+        if (!\in_array(false, [!$overwrite, true !== $same, self::there($to)], strict: true)) { // a link to nothing, an unreadable file: Symfony sees nothing there
+            throw new IOException(\sprintf('Cannot rename because the target "%s" already exists.', $to), path: $to);
+        }
         $folder = !\in_array(false, [\is_dir($from), !\is_link($from)], strict: true);
         $replaced = !\in_array(false, [$overwrite, false === $same, $folder, \is_dir($to), !\is_link($to)], strict: true);
         $aside = \array_map(static fn (): string => \dirname($to).'/.porta-replaced-'.\bin2hex(\random_bytes(4)), \array_filter([$replaced]));
@@ -46,14 +52,16 @@ final class Moves
                 default => \is_link($from) && ($overwrite || !self::there($to)),
             };
         $made = $byName ? self::parentsMade($fs, $to) : null;
+        $empty = !self::there($to); // anything at $to after a failure, a copy made: removed
         try {
             $byName ? self::moved($fs, $from, $to) : $fs->rename($from, $to, $overwrite);
-        } catch (IOException $e) {
+        } catch (IOException|\UnexpectedValueException $e) { // the latter: a copy across disks that could not read a folder
+            \array_map(static fn () => $fs->remove($to), \array_filter([$empty && self::there($to)])); // what a copy across disks made, halfway
             \array_map(static fn (string $at) => self::renamed($at, $to), $aside); // not moved: what was there is again — if it cannot be, the error names where it is
             self::removeEmpty($made, $to);
-            throw $e;
+            throw $e instanceof IOException ? $e : new IOException($e->getMessage(), previous: $e, path: $to);
         }
-        if (!\in_array(false, [true === $same, $from !== $to, \in_array(\basename($from), (array) \scandir(\dirname($from)), strict: true)], strict: true)) {
+        if (true === $same && $from !== $to && \is_readable(\dirname($from)) && \in_array(\basename($from), (array) \scandir(\dirname($from)), strict: true)) {
             throw new IOException(\sprintf('"%s" is already there, by another path.', $from), path: $to); // nothing moved: the caller records nothing
         }
         \array_map(static fn (string $at) => self::removeIfCan($fs, $at), $aside);
@@ -67,11 +75,25 @@ final class Moves
      */
     private static function moved(Filesystem $fs, string $from, string $to): void
     {
-        $why = self::tryRename($from, $to);
-        $across = null !== $why && 1 === \preg_match('/cross-device|different disk/i', $why);
+        // A link on another disk is not handed to PHP's rename(), which copies what it points at there.
+        $why = \is_link($from) && self::otherDisk($from, $to) ? 'on a different disk' : self::tryRename($from, $to);
+        $across = null !== $why && true !== self::sameFile($from, $to) && (1 === \preg_match('/cross-device|different disk/i', $why) || self::otherDisk($from, $to));
         self::refused($from, $to, $across ? null : $why);
         \array_map(static fn () => \is_link($from) ? $fs->symlink((string) \readlink($from), $to) : $fs->mirror($from, $to), \array_filter([$across]));
         \array_map(static fn () => self::removeIfCan($fs, $from), \array_filter([$across]));
+    }
+
+    /**
+     * Whether $from, as it is reached, is on another device than the folder
+     * $to goes in — the error alone does not say so wherever it is
+     * translated (Windows). A bind mount on one device is told by the error.
+     */
+    private static function otherDisk(string $from, string $to): bool
+    {
+        $one = \lstat($from);
+        $other = \stat(\dirname($to));
+
+        return false !== $one && false !== $other && $one['dev'] !== $other['dev'];
     }
 
     /** The folders above $to made, outermost first: the outermost of them, or null for none. */

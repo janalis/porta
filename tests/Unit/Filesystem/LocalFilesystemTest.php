@@ -293,4 +293,77 @@ final class LocalFilesystemTest extends TestCase
             \chmod($project->path('locked'), permissions: 0o755);
         }
     }
+
+    public function testALinkToNothingIsNotReplacedWithoutOverwrite(): void
+    {
+        $project = new TempProject(['a.md' => 'mine']);
+        \symlink('gone.md', $project->path('b.md'));
+
+        try {
+            new LocalFilesystem()->rename($project->path('a.md'), $project->path('b.md'));
+            $this->fail('refused: something is there');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('already exists', $e->getMessage());
+        }
+
+        $this->assertSame('gone.md', \readlink($project->path('b.md')));
+        $this->assertFileExists($project->path('a.md'));
+    }
+
+    public function testAFolderIsNotMergedIntoOneThatCannotBeReadWithoutOverwrite(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is unreadable');
+        }
+        $project = new TempProject(['src/a.md' => 'mine', 'dst/x.md' => 'theirs']);
+        \chmod($project->path('dst'), permissions: 0o333);
+        try {
+            new LocalFilesystem()->rename($project->path('src'), $project->path('dst'));
+            $this->fail('refused: something is there');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('already exists', $e->getMessage());
+        } finally {
+            \chmod($project->path('dst'), permissions: 0o755);
+        }
+
+        $this->assertFileExists($project->path('src/a.md'));
+        $this->assertFileDoesNotExist($project->path('dst/a.md'), 'not mirrored in');
+    }
+
+    public function testANameRespelledInAFolderThatCannotBeListedIsRenamedWithoutAWarning(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is unreadable');
+        }
+        $project = new TempProject(['box/a.md' => 'here']);
+        if (!\file_exists($project->path('box/A.md'))) {
+            $this->markTestSkipped('a case-sensitive disk: A.md is another name');
+        }
+        \chmod($project->path('box'), permissions: 0o300); // a drop box: written, not listed
+        try {
+            new LocalFilesystem()->rename($project->path('box/a.md'), $project->path('box/A.md'), overwrite: true);
+        } finally {
+            \chmod($project->path('box'), permissions: 0o755);
+        }
+
+        $this->assertContains('A.md', (array) \scandir($project->path('box')));
+    }
+
+    public function testALinkThatCannotMoveLeavesWhatItWouldHaveReplaced(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $project = new TempProject(['big/a.md' => '', 'locked/keep.md' => '', 'lib.md' => 'theirs']);
+        \symlink($project->path('big'), $project->path('locked/lib'));
+        \chmod($project->path('locked'), permissions: 0o500);
+        try {
+            new LocalFilesystem()->rename($project->path('locked/lib'), $project->path('lib.md'), overwrite: true);
+            $this->fail('not moved');
+        } catch (IOException) {
+            $this->assertSame('theirs', \file_get_contents($project->path('lib.md')));
+        } finally {
+            \chmod($project->path('locked'), permissions: 0o755);
+        }
+    }
 }
