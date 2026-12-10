@@ -741,6 +741,9 @@ final class RemoteLinkOfTheUsersTest extends TestCase
 
     public function testAFolderNotMovedLeavesTheOneItWouldReplaceAsItWas(): void
     {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         \mkdir($this->cache->path('locked/inner'), recursive: true);
@@ -779,5 +782,44 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->transport->release();
 
         $this->assertSame(0, $files->pending(), 'made there, then moved: nothing left unsent');
+    }
+
+    public function testALinkIsNotMovedOntoTheFolderItPointsAt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        \mkdir($this->cache->path('b/dir'), recursive: true);
+        \file_put_contents($this->cache->path('b/dir/f.md'), 'precious');
+        \symlink('../b/dir', $this->cache->path('dst/dir')); // the user's
+
+        try {
+            $files->rename($this->cache->path('dst/dir'), $this->cache->path('b/dir'), overwrite: true);
+            $this->fail('refused: mirrored onto itself, every file in it emptied');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('is a link', $e->getMessage());
+        }
+
+        $this->assertSame('precious', \file_get_contents($this->cache->path('b/dir/f.md')));
+    }
+
+    public function testAMoveMadeStandsThoughWhatItReplacedCannotAllBeRemoved(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        \mkdir($this->cache->path('proj/ro'), recursive: true);
+        \file_put_contents($this->cache->path('proj/ro/x.md'), 'stuck');
+        \chmod($this->cache->path('proj/ro'), permissions: 0o500);
+        try {
+            $files->rename($this->cache->path('dst'), $this->cache->path('proj'), overwrite: true);
+        } finally {
+            \array_map(static fn (string $ro): bool => \chmod($ro, permissions: 0o755), (array) \glob($this->cache->path('.proj.replaced-*/ro')));
+        }
+
+        $this->assertFileExists($this->cache->path('proj/keep.md'), 'moved');
+        $this->assertContains('rename dst proj', $this->transport->calls, 'and sent');
     }
 }

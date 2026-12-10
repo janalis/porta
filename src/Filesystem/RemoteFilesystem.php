@@ -1299,7 +1299,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $relative,
             fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, $this->settled($relative, function (?string $error) use ($relative, $answered, $queuedAt): void {
                 // Made there — where it is now: sent, and one only asked is listed now, what the server had
-                // in it before it has still.
+                // in it before it has still. Even with a listing of that name on its way: asked before the make,
+                // or of another folder moved off that name, it may be dropped as out of date.
                 $at = \array_filter($this->where($relative, $queuedAt), static fn (): bool => null === $error);
                 $this->unsent = \array_diff_key($this->unsent, \array_flip($at));
                 $this->wanted += \array_fill_keys(\array_filter($at, fn (string $folder): bool => false === ($this->listed[$folder] ?? null)), value: true);

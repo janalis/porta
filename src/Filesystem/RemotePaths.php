@@ -213,19 +213,29 @@ final class RemotePaths
         if (!\in_array(false, [true !== $same, \is_dir($to), !\is_link($to)], strict: true)) {
             self::refuseIntoItself($to, $from); // onto a folder it is in: replacing it would take it too
         }
-        if (!\in_array(false, [\is_link($from), \is_dir($to), !\is_link($to), true !== $same], strict: true)) {
+        if (!\in_array(false, [\is_link($from), \is_dir($to), !\is_link($to)], strict: true)) { // onto what it points at too: mirrored, emptied
             throw new IOException(\sprintf('"%s" is a link: it is not moved onto a folder.', $from), path: $from);
         }
         $replaced = !\in_array(false, [$overwrite, false === $same, \is_dir($from), \is_dir($to), !\is_link($to)], strict: true);
         $aside = \array_map(static fn (): string => \dirname($to).'/.'.\basename($to).'.replaced-'.\bin2hex(\random_bytes(4)), \array_filter([$replaced]));
-        \array_map(static fn (string $at) => $fs->rename($to, $at), $aside);
+        \array_map(static fn (string $at) => self::renamed($to, $at), $aside);
         try {
             [] === $aside ? $fs->rename($from, $to, $overwrite) : self::renamed($from, $to);
         } catch (IOException $e) {
-            \array_map(static fn (string $at) => $fs->rename($at, $to), $aside); // not moved: what was there is again
+            \array_map(static fn (string $at) => self::renamed($at, $to), $aside); // not moved: what was there is again — if it cannot be, the error names where it is
             throw $e;
         }
-        \array_map($fs->remove(...), $aside);
+        \array_map(static fn (string $at) => self::removeAside($fs, $at), $aside);
+    }
+
+    /** What a move replaced, removed as far as it can be: what stays, hidden, is the user's to clear — the move stands. */
+    private static function removeAside(Filesystem $fs, string $aside): void
+    {
+        // @mago-expect lint:no-empty-catch-clause -- moved all the same: the caller records it, there and in the index
+        try {
+            $fs->remove($aside);
+        } catch (IOException) {
+        }
     }
 
     /** $from renamed to $to by rename(2) alone; throws, saying why, if it cannot be. */
