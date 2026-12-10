@@ -672,10 +672,9 @@ final class RemoteIndexTest extends TestCase
         $disk->fail = ['remote-index-lost.json'];
         $index = new RemoteIndex($dir->dir, $disk);
         $index->open(); // its mark failed: nothing on disk says a is stale
-        $disk->fail = [];
 
         $index->file('b', new RemoteStamp(1, 2), fetched: true);
-        $index->save();
+        $index->save(); // the mark failing still: the index not written past it
 
         $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['a']), 'a stale still');
     }

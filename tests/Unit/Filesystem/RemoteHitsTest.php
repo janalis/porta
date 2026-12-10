@@ -107,8 +107,9 @@ final class RemoteHitsTest extends TestCase
     public function testAStaleHitIsNotBroughtBack(): void
     {
         $this->cache->write('blocked', content: 'a file where the server has a folder');
+        $before = \file_get_contents($this->cache->path('.porta/remote-index.json'));
         $this->files->found(['blocked'], $this->files->changes());
-        $this->assertStringNotContainsString('blocked', (string) \file_get_contents($this->cache->path('.porta/remote-index.json')), 'nothing landed: nothing written');
+        $this->assertSame($before, \file_get_contents($this->cache->path('.porta/remote-index.json')), 'nothing landed: nothing written');
         $this->transport->hold = true;
         $this->files->mkdir($this->cache->path('old'));
         $this->files->remove($this->cache->path('old'));
