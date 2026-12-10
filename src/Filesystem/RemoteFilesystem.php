@@ -205,6 +205,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function found(array $relatives, int $asked): void
     {
         $syncable = \array_values(\array_filter($this->location->isRemote() ? $relatives : [], RemotePaths::syncable(...)));
+        // A hit under a name gone since the search began — the server removed it, or we did — is stale.
+        $syncable = \array_values(\array_filter($syncable, fn (string $hit): bool => $hit === $this->marks->whereNow($hit, $asked)));
         if ($this->landing->land($syncable, $this->marks->touched(), $asked)) {
             $this->index->save();
         }
@@ -809,7 +811,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function landFile(string $relative, RemoteStamp $stamp): void
     {
         $path = $this->absolute($relative);
-        $this->makeRoom($relative, \is_dir(...));
+        // A folder here, or one the index knows: a name known is the server's, whatever stands there now.
+        $this->makeRoom($relative, fn (string $path): bool => \in_array(true, [\is_dir($path), $this->index->isFolder($relative)], strict: true));
         // The server's, now: a listing leaves alone what has a change of ours on its way.
         unset($this->written[$relative]);
         $known = \is_file($path) ? $this->index->stamp($relative) : null;

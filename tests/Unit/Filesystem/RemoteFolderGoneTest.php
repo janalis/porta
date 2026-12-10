@@ -282,6 +282,53 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertStringNotContainsString('dst', $this->flashText($status), 'about a name gone: dropped');
     }
 
+    public function testAKnownFolderTheServerMadeAFileLandsAsOneWhateverStandsHere(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        new Filesystem()->remove($this->cache->path('dst/sub'));
+        \file_put_contents($this->cache->path('dst/sub'), 'at a name the index knows as a folder');
+        new Filesystem()->remove($this->cache->path('dst/keep.md'));
+        new Filesystem()->remove($this->server->path('dst/sub'));
+        $this->server->write('dst/sub', content: 'theirs, a file');
+        \unlink($this->server->path('dst/keep.md'));
+        $this->server->write('dst/keep.md/x.md', content: 'theirs, a folder now'); // and dst/keep.md, a known file gone here
+
+        foreach (\range(1, 12) as $round) {
+            $files->poll();
+        }
+
+        $this->assertSame('', \file_get_contents($this->cache->path('dst/sub')), 'the server\'s placeholder');
+        $this->assertTrue($this->index()->isPlaceholder('dst/sub'), 'a file in the index, not a folder');
+        $this->transport->calls = [];
+        foreach (\range(1, 40) as $round) {
+            $files->poll(); // past a retry's wait
+        }
+        $this->assertNotContains('list dst/sub', $this->transport->calls, 'nor listed any more');
+        $this->assertSame(['dst', 'dst/keep.md', 'dst/sub'], $this->known(['dst']), 'nothing left of the folder in the index (dst/keep.md, never listed: its names unknown)');
+    }
+
+    public function testASearchHitUnderAFolderGoneSinceTheSearchBeganLandsNothing(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        $asked = $files->changes(); // the search begins: the server's grep names dst/sub/s.md
+        new Filesystem()->remove($this->server->path('dst'));
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // dst taken away here
+        }
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'));
+
+        $files->found(['dst/sub/s.md'], $asked);
+
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'a hit older than its folder\'s removal: not brought back');
+    }
+
     public function testAFolderNamedInDigitsGoes(): void
     {
         $this->server->write('2024/x.md', content: 'x');
