@@ -217,4 +217,80 @@ final class LocalFilesystemTest extends TestCase
         $this->assertSame($inode, \fileinode($project->path('no/such/f')), 'moved by rename(2): the same folder, no copy');
         $this->assertDirectoryDoesNotExist($project->path('f'));
     }
+
+    public function testANameRespelledWithItsFolderSpelledInAnotherCaseIsRenamed(): void
+    {
+        $project = new TempProject(['Src/a.md' => 'here']);
+        if (!\file_exists($project->path('src/A.md'))) {
+            $this->markTestSkipped('a case-sensitive disk: src/A.md is another name');
+        }
+
+        new LocalFilesystem()->rename($project->path('Src/a.md'), $project->path('src/A.md'), overwrite: true);
+
+        $this->assertSame(['A.md'], \array_values(\array_diff((array) \scandir($project->path('Src')), ['.', '..'])));
+    }
+
+    public function testANameTheDiskFoldsAsPhpDoesNotIsRenamed(): void
+    {
+        $project = new TempProject(["\u{3bf}\u{3b4}\u{3bf}\u{3c3}.md" => 'here']); // οδοσ: APFS folds ς to σ, mb_strtolower makes a final Σ ς
+        if (!\file_exists($project->path("\u{39f}\u{394}\u{39f}\u{3a3}.md"))) {
+            $this->markTestSkipped('a case-sensitive disk: ΟΔΟΣ is another name');
+        }
+
+        new LocalFilesystem()->rename($project->path("\u{3bf}\u{3b4}\u{3bf}\u{3c3}.md"), $project->path("\u{39f}\u{394}\u{39f}\u{3a3}.md"), overwrite: true);
+
+        $this->assertContains("\u{39f}\u{394}\u{39f}\u{3a3}.md", (array) \scandir($project->dir));
+    }
+
+    public function testAHardLinkMovedOntoAnotherOfTheSameFileIsRefusedAsNothingMoved(): void
+    {
+        $project = new TempProject(['a.md' => 'one file']);
+        \link($project->path('a.md'), $project->path('b.md'));
+
+        try {
+            new LocalFilesystem()->rename($project->path('a.md'), $project->path('b.md'), overwrite: true);
+            $this->fail('refused: rename(2) did nothing, and the caller would record a move');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('already there', $e->getMessage());
+        }
+
+        $this->assertFileExists($project->path('a.md'));
+    }
+
+    public function testAFolderNotMovedLeavesNoFolderMadeForIt(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $project = new TempProject(['locked/f/a.md' => 'here']);
+        \chmod($project->path('locked'), permissions: 0o500); // f cannot leave it
+        try {
+            new LocalFilesystem()->rename($project->path('locked/f'), $project->path('no/such/f'));
+            $this->fail('not moved');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('Cannot rename', $e->getMessage());
+        } finally {
+            \chmod($project->path('locked'), permissions: 0o755);
+        }
+
+        $this->assertDirectoryDoesNotExist($project->path('no'), 'made for it, removed with it');
+    }
+
+    public function testALinkThatCannotMoveIsNotCopiedThroughInstead(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $project = new TempProject(['big/a.md' => 'what it points at', 'locked/keep.md' => '']);
+        \symlink($project->path('big'), $project->path('locked/lib'));
+        \chmod($project->path('locked'), permissions: 0o500); // the link cannot leave it
+        try {
+            new LocalFilesystem()->rename($project->path('locked/lib'), $project->path('lib'));
+            $this->fail('not moved');
+        } catch (IOException) {
+            $this->assertFileDoesNotExist($project->path('lib'), 'nothing it points at copied in');
+        } finally {
+            \chmod($project->path('locked'), permissions: 0o755);
+        }
+    }
 }

@@ -99,12 +99,13 @@ The rest of this namespace:
   value objects.
 - **Moves, local and remote:** `Moves::whole()`. A folder is moved by
   rename(2) alone, because Symfony's `rename()` falls back to a mirror that
-  can write through a link or fail halfway. Symfony still handles four cases:
-  - a file or a link;
-  - a folder going to another disk;
-  - a folder where the target already exists and overwrite is off (its
-    "already exists" refusal);
-  - a volume that gives no inode numbers.
+  can write through a link or fail halfway. Symfony still handles three
+  cases:
+  - a file;
+  - a folder that rename(2) refuses as cross-device, copied onto a target
+    that is now empty;
+  - a move onto a name that is taken while overwrite is off (Symfony refuses
+    it), and a volume that gives no inode numbers.
 - **The plugin contract:** `RemoteTransport`, which plugins implement, and
   `CommandTransport`, the shared base for transports that drive a
   command-line tool.
