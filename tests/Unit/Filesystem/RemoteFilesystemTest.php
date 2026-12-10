@@ -686,11 +686,12 @@ final class RemoteFilesystemTest extends TestCase
     public function testAMadeDirectoryReachesTheServerAndIsKnownListed(): void
     {
         $files = $this->files();
+        $files->listed($this->cache->dir); // what the server has here is known: one not known is new
 
-        $files->mkdir($this->cache->path('docs'));
+        $files->mkdir($this->cache->path('fresh'));
 
-        $this->assertDirectoryExists($this->server->path('docs'));
-        $this->assertTrue($files->listed($this->cache->path('docs')), 'nothing to list in a directory we made');
+        $this->assertDirectoryExists($this->server->path('fresh'));
+        $this->assertTrue($files->listed($this->cache->path('fresh')), 'nothing to list in a directory we made');
     }
 
     public function testARenameMovesTheFileOnTheServerAndKeepsWhatWasFetched(): void

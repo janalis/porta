@@ -381,6 +381,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function copy(string $source, string $target): void
     {
         RemotePaths::refuseIntoItself($source, $target);
+        RemotePaths::refuseOntoALinkedFolder($source, $target); // copied into, what it points at is written over
         RemotePaths::refuseUncopyable($source, $this->landsNowhere($source, $target));
         $this->copyHere($source, $target);
         $relative = $this->relative($target);
@@ -977,11 +978,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * Whether $path has bytes only the server holds: a placeholder, or a
-     * folder the index knows whose listing has not landed this session —
-     * never asked, or still on its way. What is in it was never seen here,
-     * whatever else (a search hit, a save) landed in it: only a listing says
-     * all of it. One the walk reported, never opened, is asked to be opened
-     * first too.
+     * folder the index knows no listing of which has landed this session —
+     * never asked, or its first still on its way — and not made here new.
+     * What is in it was never seen here, whatever else (a search hit, a
+     * save) landed in it: only a listing says all of it. One landed, asked
+     * again, is seen still: what the server added since is not (a later
+     * listing lands it). One the walk reported, never opened, is asked to
+     * be opened first too.
      */
     private function unfetched(string $path): bool
     {
@@ -1277,8 +1280,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     private function mkdirs(string $relative): void
     {
-        // A directory we made holds what we put in it — one the server had already holds what it has: listed again.
-        $made = \array_fill_keys(\array_filter([$relative], fn (string $folder): bool => null === $this->index->get($folder)), value: true);
+        // A directory we made holds what we put in it — one the server had already holds what it has: listed
+        // again. Made, only where the index would know a folder the server had: in one whose listing landed.
+        $made = \array_fill_keys(
+            \array_filter(
+                [$relative],
+                fn (string $folder): bool => !\in_array(false, [!$this->index->isFolder($folder), true === ($this->listed[RemotePaths::parent($folder)] ?? null)], strict: true),
+            ),
+            value: true,
+        );
         $this->index->directory($relative);
         $this->index->save();
         $this->listed = $made + $this->listed;

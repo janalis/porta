@@ -177,9 +177,10 @@ final class RemotePaths
     }
 
     /**
-     * A folder is not moved onto a link of the user's to a folder: rename(2)
-     * cannot, and what Symfony does instead — a mirror through the link —
-     * would replace what it points at, outside the project perhaps.
+     * A folder is not moved, or copied, onto a link of the user's to a
+     * folder: rename(2) cannot, and what Symfony does instead — a mirror
+     * through the link — would replace what it points at, outside the
+     * project perhaps; a copy would write over what is there.
      */
     public static function refuseOntoALinkedFolder(string $from, string $to): void
     {

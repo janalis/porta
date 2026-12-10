@@ -504,4 +504,46 @@ final class RemoteLinkOfTheUsersTest extends TestCase
 
         $this->assertSame('', $this->movingOut($files, 'docs'), 'landed before: asked again, all of it here still');
     }
+
+    public function testAFolderMadeInOneNeverOpenedIsNotTakenAsMadeNew(): void
+    {
+        $this->server->write('docs/deep/secret.md', content: 'only there');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir); // docs never opened: what is in it unknown
+        $files->mkdir($this->cache->path('docs/deep'));
+
+        $this->assertFalse($files->listed($this->cache->path('docs/deep')), 'asked: the server may have had it');
+        $this->assertStringContainsString('not fetched', $this->movingOut($files, 'docs/deep'));
+        $this->assertFileExists($this->server->path('docs/deep/secret.md'));
+    }
+
+    public function testAFolderMadeWhereTheIndexHeldAFileIsMadeNew(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        \unlink($this->cache->path('README.md')); // known as a file still: gone there too, not listed since
+        \unlink($this->server->path('README.md'));
+        $files->mkdir($this->cache->path('README.md'));
+
+        $this->assertSame('', $this->movingOut($files, 'README.md'), 'all of it here: made here');
+    }
+
+    public function testAFolderIsNotCopiedOntoALinkOfTheUsersToAFolder(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('dst/keep.md'), static fn (): null => null);
+        $outside = new TempProject(['keep.md' => 'the user\'s']);
+        \symlink($outside->dir, $this->cache->path('lib'));
+
+        try {
+            $files->copy($this->cache->path('dst'), $this->cache->path('lib'));
+            $this->fail('refused: written over what it points at');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('link to a folder', $e->getMessage());
+        }
+
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('keep.md')));
+    }
 }
