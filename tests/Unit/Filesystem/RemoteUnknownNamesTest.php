@@ -252,6 +252,18 @@ final class RemoteUnknownNamesTest extends TestCase
         $this->assertSame(['moved'], \json_decode((string) \file_get_contents($this->cache->path('.porta/remote-index-lost.json')), associative: true, flags: \JSON_THROW_ON_ERROR));
     }
 
+    public function testWithTheIndexLostAStaleFolderTheServerMadeAFileIsReplaced(): void
+    {
+        $this->cache->write('a/f.php', content: 'stale');
+        $this->server->write('a', content: 'theirs now');
+        $files = $this->transport->filesystem($this->cache->dir);
+
+        $files->listed($this->cache->dir);
+
+        $this->assertFileExists($this->cache->path('a'), 'the server\'s file: its placeholder');
+        $this->assertDirectoryDoesNotExist($this->cache->path('a'));
+    }
+
     public function testWithTheIndexLostTheWalkVouchesForNothing(): void
     {
         $this->cache->write('dst/sub', content: 'stale: a session\'s whose index was lost');

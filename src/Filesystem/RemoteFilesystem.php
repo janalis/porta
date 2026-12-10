@@ -854,7 +854,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         // A name the index never knew, in a folder whose listing landed, is the user's: not taken away — a folder
         // of theirs left empty goes, nothing in it lost — and the server's kind refused.
-        $known = $this->index->under($relatives);
+        $known = $this->index->under($relatives) + $this->index->staleUnder($relatives); // a lost index's leftovers: the server's
         $wanted = \array_replace(RemotePaths::wanted($this->realRoot, $relatives, $known), \array_fill_keys($this->index->theUsers($relatives), value: false));
         $failed = [];
         try {

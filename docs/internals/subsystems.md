@@ -312,8 +312,12 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   back empty, the cache holding something of its own) may a name be a stale
   one of the server's: one that stood here as it was lost, kept in
   `.porta/remote-index-lost.json` until the index learns it, or a listing
-  of its folder says the server has it no more — any other was made since.
-  A mark that grows is written before the index, one that shrinks after it.
+  of its folder says the server has it no more — any other was made since,
+  and a link is the user's whatever stands there. It is taken as a remote
+  project opens, and marked at once with the index written empty: an index
+  there, even empty, goes on from its mark; one gone or unreadable is a
+  fresh loss. A mark that grows is written before the index, one that
+  shrinks after it.
   The walk lands nothing in a folder not here as it lands; it is asked again
   only for what it held back that a save did not.
 - Saves are numbered too. A conflict keeps the number of the last save when

@@ -43,14 +43,14 @@ final class RemotePaths
     /** @return list<string> the entries of $dir, none when it is not one */
     public static function names(string $dir): array
     {
-        $names = \is_dir($dir) ? \scandir($dir) : false;
+        $names = \is_dir($dir) ? self::list($dir) : false; // one that cannot be read: none, quietly
 
         return \array_values(\array_filter(false === $names ? [] : $names, self::isName(...)));
     }
 
     /**
-     * Every path under $root that syncs, as it stands: a link a name, never
-     * looked into.
+     * Every path under $root that syncs, as it stands — but for a link, the
+     * user's whatever stands there, never looked into.
      *
      * @return list<string>
      */
@@ -60,9 +60,9 @@ final class RemotePaths
         foreach (self::names('' === $dir ? $root : $root.'/'.$dir) as $name) {
             $relative = self::join($dir, $name);
             $absolute = $root.'/'.$relative;
-            if (self::syncable($relative)) {
+            if (self::syncable($relative) && !\is_link($absolute)) {
                 $paths[] = $relative;
-                \array_push($paths, ...\is_dir($absolute) && !\is_link($absolute) ? self::tree($root, $relative) : []);
+                \array_push($paths, ...\is_dir($absolute) ? self::tree($root, $relative) : []);
             }
         }
 

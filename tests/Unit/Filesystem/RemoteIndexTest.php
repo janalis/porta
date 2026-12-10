@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\Tests\Unit\Filesystem;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteIndex;
 use Porta\Filesystem\RemoteStamp;
@@ -159,12 +160,12 @@ final class RemoteIndexTest extends TestCase
     public function testALostIndexMarksWhatStoodHereUntilItLearntIt(): void
     {
         $dir = new TempProject(['old' => 'stale', 'src/A.php' => 'stale', '.porta/settings.json' => '{}']);
-        \symlink($dir->path('src'), $dir->path('lnk')); // a name: never looked into
+        \symlink($dir->path('src'), $dir->path('lnk')); // the user's: never stale, never looked into
         $index = new RemoteIndex($dir->dir);
         $index->directory('src'); // learnt
         $index->save();
 
-        $this->assertSame(['lnk', 'old', 'src/A.php'], \json_decode((string) \file_get_contents($dir->path('.porta/remote-index-lost.json')), associative: true), 'Porta\'s own is never stale');
+        $this->assertSame(['old', 'src/A.php'], \json_decode((string) \file_get_contents($dir->path('.porta/remote-index-lost.json')), associative: true), 'Porta\'s own is never stale');
         $again = new RemoteIndex($dir->dir);
         $this->assertSame(['new'], $again->theUsers(['old', 'src/A.php', 'new']), 'kept across sessions; one made since is the user\'s');
         $again->file('a', new RemoteStamp(1, 2), fetched: true);
@@ -435,5 +436,91 @@ final class RemoteIndexTest extends TestCase
         $index->listedIn('', ['f']);
 
         $this->assertSame(['d', 'd/x', 'e', 'e/y', 'e/y/z'], $index->theUsers(['d', 'd/x', 'e', 'e/y', 'e/y/z', 'f', 'f/w']));
+    }
+
+    public function testALossIsMarkedAsTheIndexIsOpenedThoughNothingIsSaved(): void
+    {
+        $dir = new TempProject(['old' => 'stale']);
+
+        new RemoteIndex($dir->dir)->open(); // a session that never saves
+        \file_put_contents($dir->path('new'), 'mine'); // made between
+
+        $this->assertSame(['new'], new RemoteIndex($dir->dir)->theUsers(['old', 'new']));
+    }
+
+    public function testAStaleNameForgottenIsUnmarkedThoughOthersAreLeft(): void
+    {
+        $dir = new TempProject(['a' => 'stale', 'b' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+        $index->directory('src');
+        $index->save();
+
+        $index->forget('a'); // gone here and there
+        $index->save();
+
+        $this->assertSame(['a'], new RemoteIndex($dir->dir)->theUsers(['a', 'b']));
+    }
+
+    public function testAnIndexOfNothingButMalformedEntriesIsLost(): void
+    {
+        $dir = new TempProject(['old' => 'stale', '.porta/remote-index.json' => '{"a": 1, "b": "x"}']);
+
+        $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['old']));
+    }
+
+    public function testAFolderThatCannotBeReadIsPassedQuietly(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('root reads what a mode forbids');
+        }
+        $dir = new TempProject(['old' => 'stale', 'shut/x' => 'stale']);
+        \chmod($dir->path('shut'), permissions: 0o000);
+
+        $warned = [];
+        \set_error_handler(static function (int $level, string $message) use (&$warned): bool {
+            $warned[] = $message;
+
+            return true;
+        });
+        try {
+            $users = new RemoteIndex($dir->dir)->theUsers(['old', 'shut']);
+        } finally {
+            \restore_error_handler();
+            \chmod($dir->path('shut'), permissions: 0o700);
+        }
+
+        $this->assertSame([], $users);
+        $this->assertSame([], $warned, 'no warning on the way');
+    }
+
+    public function testWhatIsStaleUnderAFolderIsTheServersToTakeAway(): void
+    {
+        $dir = new TempProject(['a/f.php' => 'stale', 'b' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+
+        $this->assertSame(['a' => true, 'a/f.php' => false], $index->staleUnder(['a']));
+    }
+
+    /** @return iterable<string, array{\Closure(RemoteIndex): void}> */
+    public static function drops(): iterable
+    {
+        yield 'removed alone' => [static fn (RemoteIndex $index) => $index->forgetEach(['a'])];
+        yield 'moved away' => [static fn (RemoteIndex $index) => $index->move('a', 'c')];
+        yield 'a listing without it' => [static fn (RemoteIndex $index) => $index->listedIn('', ['b', 'src'])];
+    }
+
+    /** @param \Closure(RemoteIndex): void $drop */
+    #[DataProvider('drops')]
+    public function testAStaleNameDroppedIsUnmarked(\Closure $drop): void
+    {
+        $dir = new TempProject(['a' => 'stale', 'b' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+        $index->directory('src');
+        $index->save();
+
+        $drop($index);
+        $index->save();
+
+        $this->assertSame(['a'], new RemoteIndex($dir->dir)->theUsers(['a', 'b']));
     }
 }
