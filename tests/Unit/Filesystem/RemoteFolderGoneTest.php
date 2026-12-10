@@ -329,6 +329,50 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'a hit older than its folder\'s removal: not brought back');
     }
 
+    public function testAListingOfAKnownFolderGoneHereAndMadeAFileThereThatAnswersLateLandsNothing(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        new Filesystem()->remove($this->cache->path('dst')); // gone here, known still
+        new Filesystem()->remove($this->server->path('dst'));
+        $this->server->write('dst', content: 'a file now');
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+
+        $files->poll(); // the root and dst, at once
+        $this->assertSame(['list ', 'list dst'], $this->transport->calls);
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)(); // the root first
+        }
+
+        $this->assertTrue(\is_file($this->cache->path('dst')));
+        $this->assertStringNotContainsString('dst', $this->flashText($status), 'about a folder no longer one: dropped');
+    }
+
+    public function testAKnownFileMadeAFolderThereLandsOneWhateverStandsHere(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        \unlink($this->cache->path('dst/keep.md'));
+        \symlink('nowhere', $this->cache->path('dst/keep.md')); // at a name the index knows as a file
+        \unlink($this->server->path('dst/keep.md'));
+        $this->server->write('dst/keep.md/x.md', content: 'a folder now');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertDirectoryExists($this->cache->path('dst/keep.md'));
+        $this->assertFalse(\is_link($this->cache->path('dst/keep.md')));
+        $this->assertStringNotContainsString('Could not', $this->flashText($status));
+    }
+
     public function testAFolderNamedInDigitsGoes(): void
     {
         $this->server->write('2024/x.md', content: 'x');

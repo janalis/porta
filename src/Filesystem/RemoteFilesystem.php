@@ -759,32 +759,34 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function landDirectory(string $relative): void
     {
         $path = $this->absolute($relative);
-        $this->makeRoom($relative, \is_file(...));
+        // A file here, or a name the index knows as one (a dangling link there): the server's, whatever stands
+        // there. Nothing marked: the walk's entries under the folder, asked before, are the server's.
+        $this->makeRoom($relative, fn (string $path): bool => \in_array(true, [\is_file($path), $this->index->isFile($relative)], strict: true), static fn (): null => null);
         $this->fs->mkdir($path);
         $this->index->directory($relative);
     }
 
     /**
-     * The other kind here at $relative — a file where the server has a
-     * folder, or the reverse — taken away. A folder holding a change of ours
-     * ({@see holdsOurs()}) is refused untouched; otherwise what is the
-     * server's in it goes first ({@see takeAwayKnown()}), and the server's
-     * file is refused if what the index never knew is left.
+     * Room made at $relative for what the server has, where $other says it
+     * is taken: the other kind here — a file where the server has a folder,
+     * or the reverse — or a name the index knows as the other kind,
+     * whatever stands there now. A folder holding a change of ours ({@see
+     * holdsOurs()}) is refused untouched; otherwise what is the server's in
+     * it goes ({@see takeAwayKnown()}), the server's kind is refused if what
+     * the index never knew is left, and $gone runs once the room is made.
      *
      * @param \Closure(string): bool $other
+     * @param \Closure(): mixed      $gone
      */
-    private function makeRoom(string $relative, \Closure $other): void
+    private function makeRoom(string $relative, \Closure $other, \Closure $gone): void
     {
         foreach (\array_filter([$this->absolute($relative)], $other) as $path) {
             if ($this->holdsOurs($relative)) {
                 throw new IOException('holds a change not on the server', path: $path);
             }
-            $folder = \is_dir($path);
             $this->takeAwayKnown($relative);
             RemotePaths::refuseLeft($path);
-            // A folder made a file, gone: a listing of it still on its way lands nothing. (A file made a
-            // folder is not marked: the walk's entries under it, asked before, are the server's.)
-            \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), \array_filter([$relative], static fn (): bool => $folder));
+            $gone();
         }
     }
 
@@ -812,7 +814,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $path = $this->absolute($relative);
         // A folder here, or one the index knows: a name known is the server's, whatever stands there now.
-        $this->makeRoom($relative, fn (string $path): bool => \in_array(true, [\is_dir($path), $this->index->isFolder($relative)], strict: true));
+        // A folder made a file, gone: a listing of it, or a fetch under it, still on its way lands nothing.
+        $this->makeRoom($relative, fn (string $path): bool => \in_array(true, [\is_dir($path), $this->index->isFolder($relative)], strict: true), fn () => $this->marks->moving($relative, to: null));
         // The server's, now: a listing leaves alone what has a change of ours on its way.
         unset($this->written[$relative]);
         $known = \is_file($path) ? $this->index->stamp($relative) : null;
