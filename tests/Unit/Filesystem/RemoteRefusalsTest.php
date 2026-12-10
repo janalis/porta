@@ -1143,6 +1143,44 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertFileExists($this->cache->path('docs/a.md'));
     }
 
+    public function testAFolderHoldingARefusedSaveIsNotReplacedByTheServersFile(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $this->transport->fail['docs/a.md'] = 'denied';
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'); // refused: only here
+        \unlink($this->server->path('docs/a.md'));
+        \rmdir($this->server->path('docs'));
+        $this->server->write('docs', content: 'a file now');
+
+        $files->poll(); // the session's first round
+        $files->poll(); // the root and docs, in turn
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('docs/a.md')), 'the user\'s, not taken away');
+        $this->assertSame('Could not write docs', $this->flashText($status));
+    }
+
+    public function testAFileTheServerMadeAFolderThatCannotBeMadeIsForgotten(): void
+    {
+        $disk = self::failingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        \unlink($this->server->path('other.txt'));
+        $this->server->write('other.txt/in.md', content: 'in');
+        $disk->failMkdir = ['other.txt'];
+
+        $files->poll(); // the session's first round
+        $files->poll(); // the root, in turn
+
+        $this->assertFileDoesNotExist($this->cache->path('other.txt'));
+        $this->assertStringNotContainsString('other.txt', (string) \file_get_contents($this->cache->path('.porta/remote-index.json')), 'the index says what the disk does');
+        $disk->failMkdir = [];
+        $files->poll();
+        $this->assertDirectoryExists($this->cache->path('other.txt'), 'made by the next listing');
+    }
+
     public function testAFullDiskNamesTheFirstFewItCouldNotWrite(): void
     {
         $disk = self::failingDisk();
@@ -1424,6 +1462,18 @@ final class RemoteRefusalsTest extends TestCase
 
             /** @var list<string> */
             public array $failRemove = [];
+
+            /** @var list<string> */
+            public array $failMkdir = [];
+
+            #[\Override]
+            public function mkdir(string|iterable $dirs, int $mode = 0o777): void
+            {
+                if (\is_string($dirs)) {
+                    $this->full($dirs, $this->failMkdir);
+                }
+                parent::mkdir($dirs, $mode);
+            }
 
             #[\Override]
             public function remove(string|iterable $files): void

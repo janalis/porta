@@ -22,6 +22,7 @@ use Porta\Workbench\StatusTone;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Revolt\EventLoop;
 use Symfony\Component\DependencyInjection\Attribute\AsTaggedItem;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
@@ -749,19 +750,34 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function landDirectory(string $relative): void
     {
         $path = $this->absolute($relative);
-        if (\is_file($path)) {
-            $this->fs->remove($path);
-        }
+        $this->makeRoom($relative, \is_file(...));
         $this->fs->mkdir($path);
         $this->index->directory($relative);
+    }
+
+    /**
+     * The other kind here at $relative — a file where the server has a
+     * folder, or the reverse — taken away, and forgotten first: if what
+     * the server has cannot be made, the index says what the disk does. A
+     * folder holding a change the server refused is the user's: refused.
+     *
+     * @param \Closure(string): bool $other
+     */
+    private function makeRoom(string $relative, \Closure $other): void
+    {
+        foreach (\array_filter([$this->absolute($relative)], $other) as $path) {
+            if ($this->holdsUnsent($relative)) {
+                throw new IOException('holds a change the server refused', path: $path);
+            }
+            $this->index->forget($relative);
+            $this->fs->remove($path);
+        }
     }
 
     private function landFile(string $relative, RemoteStamp $stamp): void
     {
         $path = $this->absolute($relative);
-        if (\is_dir($path)) {
-            $this->fs->remove($path);
-        }
+        $this->makeRoom($relative, \is_dir(...));
         // The server's, now: a listing leaves alone what has a change of ours on its way.
         unset($this->written[$relative]);
         $known = \is_file($path) ? $this->index->stamp($relative) : null;
