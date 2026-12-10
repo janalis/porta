@@ -685,7 +685,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * fetched again — the reconciler then reloads its buffer, or warns when
      * it has edits — and a name the server no longer has goes. Anything with
      * a change of ours still on its way is left alone: the server's word on
-     * it is about to be out of date.
+     * it is about to be out of date. A folder goes, or turns into a file,
+     * only if nothing of ours is in it ({@see holdsOurs()}).
      *
      * @param list<RemoteEntry> $entries
      */
@@ -759,7 +760,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * The other kind here at $relative — a file where the server has a
      * folder, or the reverse — taken away, and forgotten first: if what
      * the server has cannot be made, the index says what the disk does. A
-     * folder holding a change of ours — on its way, or refused — is the user's: refused.
+     * folder holding a change of ours ({@see holdsOurs()}) is the user's: refused.
      *
      * @param \Closure(string): bool $other
      */
@@ -1472,10 +1473,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function holdsOurs(string $relative): bool
     {
-        $here = \array_filter($this->queue->touchedUnder($relative), fn (string $path): bool => \file_exists($this->absolute($path)));
-        $refused = \array_filter(RemotePaths::paths($this->unsent), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative));
+        $here = fn (string $path): bool => \file_exists($this->absolute($path));
+        $under = static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative);
 
-        return [] !== $here || [] !== $refused;
+        return \array_any($this->queue->touchedUnder($relative), $here) || \array_any(RemotePaths::paths($this->unsent), $under);
     }
 
     /** The last thing the server refused, or null once it answered yes: the cell says it, so a change is said. */

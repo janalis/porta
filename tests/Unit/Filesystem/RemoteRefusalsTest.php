@@ -1192,7 +1192,8 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->cache->path('docs/a.md')));
     }
 
-    public function testAFolderHoldingOnlyARemovalOnItsWayIsReplaced(): void
+    #[DataProvider('theServersDocs')]
+    public function testAFolderHoldingOnlyARemovalOnItsWayGoesAsTheServerSays(?string $docs): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
@@ -1202,13 +1203,14 @@ final class RemoteRefusalsTest extends TestCase
         $files->remove($this->cache->path('docs/a.md')); // on its way: nothing of it left here
         \unlink($this->server->path('docs/a.md'));
         \rmdir($this->server->path('docs'));
-        $this->server->write('docs', content: 'a file now');
-        $files->poll();
-        $this->transport->held = \array_reverse($this->transport->held);
+        if (null !== $docs) {
+            $this->server->write('docs', content: $docs);
+        }
+        $files->poll(); // the root listed while the removal waits
+        $this->transport->held = \array_reverse($this->transport->held); // the listing answers first
         $this->transport->release();
 
-        $this->assertFileExists($this->cache->path('docs'));
-        $this->assertDirectoryDoesNotExist($this->cache->path('docs'), 'the server\'s file: nothing of ours was lost');
+        $this->assertDirectoryDoesNotExist($this->cache->path('docs'), 'the server\'s word: nothing of ours was in it');
     }
 
     public function testAFileTheServerMadeAFolderThatCannotBeMadeIsForgotten(): void
