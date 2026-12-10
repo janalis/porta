@@ -10,6 +10,17 @@ use Porta\Filesystem\ChangeQueue;
 /** One change at a time, in order, each waiting for the server's answer to the last. */
 final class ChangeQueueTest extends TestCase
 {
+    public function testTheChangesUnderAFolderAreItsOwnAndNoSiblings(): void
+    {
+        $queue = new ChangeQueue();
+        $queue->add(['docs/a.md', 'docs2/b.md'], static function (\Closure $next): void {});
+        $queue->add(['0', 'docs'], static function (\Closure $next): void {});
+
+        $this->assertSame(['docs/a.md', 'docs'], $queue->touchedUnder('docs'), 'docs2 is not under docs');
+        $this->assertSame(['0'], $queue->touchedUnder('0'), 'a name PHP keys as an int');
+        $this->assertSame([], $queue->touchedUnder('doc'));
+    }
+
     public function testChangesRunOneAtATimeInOrder(): void
     {
         $queue = new ChangeQueue();

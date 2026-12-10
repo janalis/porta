@@ -47,10 +47,16 @@ final class ChangeQueue
         return \array_key_exists($relative, $this->touched);
     }
 
-    /** Whether a change to $relative or to anything under it is waiting or running: taking it away would lose that change. */
-    public function touchesUnder(string $relative): bool
+    /**
+     * The paths at or under $relative a waiting or running change touches —
+     * a save's, a removal's, both of a rename's: whether one holds anything
+     * is for the disk to say.
+     *
+     * @return list<string>
+     */
+    public function touchedUnder(string $relative): array
     {
-        return \array_any(\array_keys($this->touched), static fn (int|string $path): bool => null !== RemoteIndex::moved((string) $path, $relative, $relative));
+        return \array_values(\array_filter(RemotePaths::paths($this->touched), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative)));
     }
 
     private function next(): void

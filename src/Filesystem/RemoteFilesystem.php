@@ -707,7 +707,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         foreach (RemotePaths::names($local) as $name) {
             $relative = RemotePaths::join($dir, $name);
             $gone = !\array_key_exists($name, $seen) && RemotePaths::syncable($relative);
-            if ($gone && !$this->holdsOurs($relative) && null !== $this->index->get($relative)) {
+            if ($gone && null !== $this->index->get($relative) && !$this->holdsOurs($relative)) {
                 $failed[] = RemotePaths::notWrittenAt($relative, function () use ($local, $name, $relative): void {
                     $this->fs->remove($local.'/'.$name);
                     $this->index->forget($relative); // not removed: still known, and removed by the next listing
@@ -1465,10 +1465,17 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return $this->queue->touches($relative) || \array_key_exists($relative, $this->unsent);
     }
 
-    /** Whether a change of ours — on its way, or refused — is at or under $relative: removing it would lose it. */
+    /**
+     * Whether a change of ours — on its way and still here, or refused — is
+     * at or under $relative: removing it would lose it. A removal or a
+     * rename away on its way leaves nothing here to lose.
+     */
     private function holdsOurs(string $relative): bool
     {
-        return $this->queue->touchesUnder($relative) || \array_any(RemotePaths::paths($this->unsent), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative));
+        $here = \array_filter($this->queue->touchedUnder($relative), fn (string $path): bool => \file_exists($this->absolute($path)));
+        $refused = \array_filter(RemotePaths::paths($this->unsent), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative));
+
+        return [] !== $here || [] !== $refused;
     }
 
     /** The last thing the server refused, or null once it answered yes: the cell says it, so a change is said. */
