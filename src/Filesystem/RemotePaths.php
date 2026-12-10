@@ -206,14 +206,23 @@ final class RemotePaths
     }
 
     /**
-     * Whether any of $asked — paths keyed, an answer on its way for each — is
-     * $relative or under it.
+     * Each of $paths and every folder above it, as keys: whether something
+     * of a name, or under it, is in $paths is one lookup.
      *
-     * @param array<array-key, mixed> ...$asked
+     * @param list<string> $paths
+     *
+     * @return array<string, true>
      */
-    public static function askedUnder(string $relative, array ...$asked): bool
+    public static function withFolders(array $paths): array
     {
-        return \array_any(\array_merge(...\array_map(self::paths(...), $asked)), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative));
+        $all = [];
+        foreach ($paths as $path) {
+            for (; !\array_key_exists($path, $all) && '.' !== $path && '' !== $path && \dirname($path) !== $path; $path = \dirname($path)) {
+                $all[$path] = true;
+            }
+        }
+
+        return $all;
     }
 
     /** Whether something other than a folder is at $path: a file, a socket, a link (to a folder too). */
@@ -239,29 +248,49 @@ final class RemotePaths
     /**
      * Take away, from $relative down, what is the server's — $relative
      * itself, a stale one where the server has the other kind or nothing,
-     * and each of $known under it — each file through $remove, then each
-     * folder once empty. What else is there stays, with the folders that
+     * and each name known under it, as {@see wanted()} says — each file
+     * through $remove, then each folder once empty. What else is there stays, with the folders that
      * hold it: a later listing takes them away once it is gone. Only a
      * folder on the way to one of $known is read; a folder is never
      * removed whole — what came in since it was read is not lost — and a
      * link is a name, never followed.
      *
-     * @param array<array-key, bool> $known path => whether a folder
+     * @param array<array-key, bool> $wanted path => whether the server's
      * @param \Closure(string): void $remove throws if it cannot
      */
-    public static function takeAwayKnown(string $root, string $relative, array $known, \Closure $remove): void
+    public static function takeAwayKnown(string $root, string $relative, array $wanted, \Closure $remove): void
     {
-        // A name known is the server's, whatever stands there now: taken away (a folder, read). One only
-        // on the way to a name known is read if it is a folder — what stands there instead is the user's.
-        // $relative unknown is a stale one where the server has the other kind or nothing — a link there,
-        // though, is the user's: a name the server's walk never makes.
-        $wanted = \array_fill_keys(self::paths($known), value: true) + [$relative => !\is_link($root.'/'.$relative)];
+        self::takeAwayFrom($root, $relative, $wanted, $remove);
+    }
+
+    /**
+     * What {@see takeAwayKnown()} reads of each of $relatives, built once for
+     * all: a name known is the server's, whatever kind stands there now —
+     * taken away (a folder, read). A folder only on the way to a name known
+     * is read, and removed once left empty: nothing in it was the user's —
+     * what stands there instead of a folder is. Each of $relatives unknown is
+     * a stale one where the server has the other kind or nothing — a link
+     * there, though, is the user's: a name the server's walk never makes.
+     *
+     * @param list<string>           $relatives
+     * @param array<array-key, bool> $known     path => whether a folder
+     *
+     * @return array<array-key, bool> path => whether the server's
+     */
+    public static function wanted(string $root, array $relatives, array $known): array
+    {
+        $wanted = \array_fill_keys(self::paths($known), value: true);
+        foreach ($relatives as $relative) {
+            $wanted[$relative] ??= !\is_link($root.'/'.$relative);
+        }
         foreach (self::paths($known) as $path) {
-            for ($path = \dirname($path); $path !== $relative && \str_contains($path, '/'); $path = \dirname($path)) {
-                $wanted[$path] ??= false;
+            // Its folders above, up to one already in: each asked once, however many names under it.
+            for ($path = \dirname($path); !\array_key_exists($path, $wanted) && \str_contains($path, '/'); $path = \dirname($path)) {
+                $wanted[$path] = false;
             }
         }
-        self::takeAwayFrom($root, $relative, $wanted, $remove);
+
+        return $wanted;
     }
 
     /**
@@ -328,10 +357,8 @@ final class RemotePaths
         foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
             self::takeAwayFrom($root, $relative.'/'.$name, $wanted, $remove);
         }
-        if ($wanted[$relative]) { // only on the way: the user's, read, never removed
-            // @mago-expect lint:no-error-control-operator -- a folder not empty, or not to be read, is kept: what is in it is the user's
-            @\rmdir($path);
-        }
+        // @mago-expect lint:no-error-control-operator -- a folder not empty, or not to be read, is kept: what is in it is the user's
+        @\rmdir($path);
     }
 
     /** Null if $write wrote, $relative if it could not ({@see wrote()}). */

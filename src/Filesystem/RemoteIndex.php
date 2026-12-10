@@ -110,14 +110,12 @@ final class RemoteIndex
     /** @param array<array-key, true> $tops Whether $path is one of $tops or under one: its folders asked, each once. */
     private static function isUnder(string $path, array $tops): bool
     {
-        while ('.' !== $path && '' !== $path) {
-            if (\array_key_exists($path, $tops)) {
-                return true;
-            }
+        // Up to the root, or as far up as dirname goes ('/', a drive): it stops there.
+        while ('.' !== $path && '' !== $path && !\array_key_exists($path, $tops) && \dirname($path) !== $path) {
             $path = \dirname($path);
         }
 
-        return false;
+        return \array_key_exists($path, $tops);
     }
 
     /**
@@ -127,6 +125,9 @@ final class RemoteIndex
      */
     public function forgetEach(array $paths): void
     {
+        if ([] === $paths) {
+            return; // nothing went: the index is not copied
+        }
         $this->entries = \array_diff_key($this->entries(), \array_flip($paths));
     }
 

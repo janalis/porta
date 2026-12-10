@@ -121,9 +121,8 @@ final class RemoteFolderGoneTest extends TestCase
             $files->poll(); // the root among the rest, in turn
         }
 
-        $this->assertFileDoesNotExist($this->cache->path('dst/new/f.md'), 'read on the way to what is known: the server\'s taken away');
-        $this->assertDirectoryExists($this->cache->path('dst/new'), 'the folder the index never knew: the user\'s, never removed');
-        $this->assertSame(['dst'], $this->known(['dst']), 'dst holds it: kept, known still');
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'read on the way to what is known; left empty, removed: nothing in it was the user\'s');
+        $this->assertSame([], $this->known(['dst']));
     }
 
     public function testAListingOfAFolderTakenAwayThatAnswersLateLandsNothing(): void
@@ -180,6 +179,30 @@ final class RemoteFolderGoneTest extends TestCase
 
         $this->assertSame('the user\'s, where their folder was', \file_get_contents($this->cache->path('dst/new')));
         $this->assertSame(['dst'], $this->known(['dst']), 'dst/new/f.md gone from here: forgotten');
+    }
+
+    public function testAFileWhereAKnownFolderDeepUnderTheGoneOneWasIsTakenAway(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        new Filesystem()->remove($this->cache->path('dst/sub'));
+        \file_put_contents($this->cache->path('dst/sub'), 'at a name known: the server\'s, whatever stands there');
+        new Filesystem()->remove($this->server->path('dst'));
+
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+        while (!\in_array('list ', $this->transport->calls, strict: true)) {
+            $files->poll();
+        }
+        $root = \array_search('list ', $this->transport->calls, strict: true);
+        $this->transport->held[$root](); // the root's answer alone: in one listing, not the next
+
+        $this->assertFileDoesNotExist($this->cache->path('dst/sub'), 'known, though the way to dst/sub/s.md passes it');
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'));
+        $this->assertSame([], $this->known(['dst']));
     }
 
     public function testAKnownNameInAFolderListedButNotSearchedIsNotSeenGone(): void

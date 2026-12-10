@@ -34,6 +34,18 @@ final class RemoteIndexTest extends TestCase
         $this->assertFalse($again->isPlaceholder('nope'));
     }
 
+    public function testWhatIsUnderANameEndsAtAKeyThatIsNoRelativePath(): void
+    {
+        $dir = new TempProject();
+        $entry = ['dir' => false, 'size' => 1, 'mtime' => 1, 'fetched' => false];
+        // A hand-edited or corrupted index: dirname('/x') is '/', and dirname('/') is '/' again.
+        \file_put_contents($dir->path('index.json'), \json_encode(['/x' => $entry, 'dst/a.md' => $entry, 'dst' => ['dir' => true] + $entry], \JSON_THROW_ON_ERROR));
+        $index = new RemoteIndex($dir->path('index.json'));
+
+        $this->assertSame(['dst/a.md' => false, 'dst' => true], $index->under(['dst']), 'and returns');
+        $this->assertSame([], $index->under([]));
+    }
+
     public function testMovingAndForgettingTakeEverythingUnder(): void
     {
         $dir = new TempProject();

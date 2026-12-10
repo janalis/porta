@@ -801,13 +801,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function takeAwayKnown(array $relatives, \Closure $went): array
     {
-        $known = $this->index->under($relatives);
+        $wanted = RemotePaths::wanted($this->realRoot, $relatives, $known = $this->index->under($relatives));
         $failed = [];
         try {
             $failed = \array_map(fn (string $relative): ?string => RemotePaths::notWrittenAt($relative, fn () => RemotePaths::takeAwayKnown(
                 $this->realRoot,
                 $relative,
-                $known,
+                $wanted,
                 fn (string $path) => $this->fs->remove($this->absolute($path)),
             )), $relatives);
         } finally {
@@ -830,7 +830,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function markGone(array $relatives, array $went): void
     {
-        $gone = \array_filter($relatives, fn (string $relative): bool => RemotePaths::askedUnder($relative, \array_flip($went), $this->listing, $this->fetching));
+        $asked = RemotePaths::withFolders([...$went, ...RemotePaths::paths($this->listing), ...RemotePaths::paths($this->fetching)]);
+        $gone = \array_filter($relatives, static fn (string $relative): bool => \array_key_exists($relative, $asked));
         \array_map(fn (string $relative) => $this->marks->moving($relative, to: null), $gone);
     }
 
