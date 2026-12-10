@@ -58,8 +58,9 @@ final class Moves
         $made = $byName ? self::parentsMade($fs, $to) : null;
         $empty = !self::there($to); // anything at $to after a failure, a copy made: removed
         try {
-            $byName ? self::moved($fs, $from, $to) : $fs->rename($from, $to, $overwrite);
-        } catch (IOException|\UnexpectedValueException $e) { // the latter: a copy across disks that could not read a folder
+            $copied = $byName && self::moved($fs, $from, $to);
+            $byName ? null : $fs->rename($from, $to, $overwrite);
+        } catch (\RuntimeException $e) { // not only IOException: a copy across disks that could not read a folder or a link
             \array_map(static fn () => self::removeIfCan($fs, $to), \array_filter([$empty && self::there($to)])); // what a copy across disks made, halfway
             \array_map(static fn (string $at) => self::renamed($at, $to), $aside); // not moved: what was there is again — if it cannot be, the error names where it is
             self::removeEmpty($made, $to);
@@ -69,15 +70,17 @@ final class Moves
             throw new IOException(\sprintf('"%s" is already there, by another path.', $from), path: $to); // nothing moved: the caller records nothing
         }
         \array_map(static fn (string $at) => self::removeIfCan($fs, $at), $aside);
+        \array_map(static fn () => $fs->remove($from), \array_filter([$copied])); // copied whole: what of $from cannot go is said, the copy kept
     }
 
     /**
      * $from — a folder or a link — moved by rename(2) onto nothing there.
      * Refused as across disks (bind mounts and overlayfs layers on one
      * device too), a folder is copied there by Symfony, onto nothing, and a
-     * link made again there; what is left of $from, if any, the user clears.
+     * link made again there: true, and $from is the caller's to remove
+     * once the move stands.
      */
-    private static function moved(Filesystem $fs, string $from, string $to): void
+    private static function moved(Filesystem $fs, string $from, string $to): bool
     {
         $pointing = \is_link($from) ? self::absolute((string) \readlink($from), \dirname($from)) : ''; // read before it moves
         // A link on another disk is not handed to PHP's rename(), which copies what it points at there.
@@ -85,7 +88,8 @@ final class Moves
         $across = null !== $why && true !== self::sameFile($from, $to) && !self::mountPoint($from) && (1 === \preg_match('/cross-device|different disk/i', $why) || self::otherDisk($from, $to));
         self::refused($from, $to, $across ? null : $why);
         \array_map(static fn () => \is_link($from) ? $fs->symlink($pointing, $to) : $fs->mirror($from, $to), \array_filter([$across]));
-        \array_map(static fn () => self::removeIfCan($fs, $from), \array_filter([$across]));
+
+        return $across;
     }
 
     /** A link's $target as it reaches it from $in, wherever it is made again: a relative one made absolute. */

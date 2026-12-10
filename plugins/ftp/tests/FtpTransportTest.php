@@ -255,36 +255,6 @@ final class FtpTransportTest extends TestCase
         $this->assertStringNotContainsString('replaced-', (string) \file_get_contents($log), 'without a source, nothing is set aside');
     }
 
-    public function testAMoveRefusedAfterSettingAsideWhatIsThereLeavesItAsItWas(): void
-    {
-        if (0 === \posix_geteuid()) {
-            $this->markTestSkipped('run as root: nothing is read-only');
-        }
-        $this->server->write('locked/src/new.txt', content: 'new');
-        $this->server->write('lib/old.txt', content: 'old');
-        \chmod($this->server->path('locked'), permissions: 0o500); // src cannot leave it
-        try {
-            $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('locked/src', to: 'lib', done: $done)));
-        } finally {
-            \chmod($this->server->path('locked'), permissions: 0o755);
-        }
-
-        $this->assertSame('old', \file_get_contents($this->server->path('lib/old.txt')), 'put back');
-        $this->assertSame([], \glob($this->server->dir.'/.porta*'));
-    }
-
-    public function testAFolderMovedOntoALinkReplacesTheLinkNotWhatItPointsAt(): void
-    {
-        $shared = new TempProject(['keep.txt' => 'shared']);
-        \symlink($shared->dir, $this->server->path('lib'));
-
-        $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->rename('src', to: 'lib', done: $done)));
-        $this->assertFalse(\is_link($this->server->path('lib')));
-        $this->assertFileExists($this->server->path('lib/App.php'));
-        $this->assertSame(['keep.txt'], \array_values(\array_diff((array) \scandir($shared->dir), ['.', '..'])), 'nothing moved into it, nothing removed from it');
-        $this->assertSame([], \glob($this->server->dir.'/.porta*'));
-    }
-
     public function testAnAnswerLostOnceTheMoveLandedSetsNothingAside(): void
     {
         $log = $this->server->path('curl.log');
@@ -325,22 +295,82 @@ final class FtpTransportTest extends TestCase
         $this->assertSame('shared', \file_get_contents($shared->path('keep.txt')));
     }
 
-    public function testAFullFolderThatCannotBeSetAsideIsLeftAsItWas(): void
+    public function testAFolderMovedOntoAFullOneIsRefusedAndBothKept(): void
+    {
+        $this->server->write('lib/old.txt', content: 'old');
+
+        $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('src', to: 'lib', done: $done)));
+        $this->assertSame('old', \file_get_contents($this->server->path('lib/old.txt')));
+        $this->assertFileExists($this->server->path('src/App.php'));
+        $this->assertSame([], \glob($this->server->dir.'/.porta*'));
+    }
+
+    public function testAFolderMovedOntoALinkIsRefusedNothingRemovedThroughIt(): void
+    {
+        $shared = new TempProject(['keep.txt' => 'shared']);
+        \symlink($shared->dir, $this->server->path('lib'));
+
+        $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('src', to: 'lib', done: $done)));
+        $this->assertTrue(\is_link($this->server->path('lib')));
+        $this->assertSame(['keep.txt'], \array_values(\array_diff((array) \scandir($shared->dir), ['.', '..'])));
+    }
+
+    public function testAFileMovedOntoALinkReplacesTheLinkNotWhatItPointsAt(): void
+    {
+        $shared = new TempProject(['keep.txt' => 'shared']);
+        \symlink($shared->path('keep.txt'), $this->server->path('lib.txt'));
+        \putenv('FAKE_FTP_RNTO_KEEPS=1');
+        try {
+            $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->rename('a name.txt', to: 'lib.txt', done: $done)));
+        } finally {
+            \putenv('FAKE_FTP_RNTO_KEEPS');
+        }
+
+        $this->assertFalse(\is_link($this->server->path('lib.txt')));
+        $this->assertSame('spaced', \file_get_contents($this->server->path('lib.txt')));
+        $this->assertSame('shared', \file_get_contents($shared->path('keep.txt')));
+        $this->assertSame([], \glob($this->server->dir.'/.porta*'));
+    }
+
+    public function testAFileMovedOntoAFolderIsRefusedAndTheFolderKept(): void
+    {
+        $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('README.md', to: 'src', done: $done)));
+        $this->assertFileExists($this->server->path('src/App.php'));
+        $this->assertFileExists($this->server->path('README.md'));
+    }
+
+    public function testAFileMoveRefusedAfterSettingAsideWhatIsThereLeavesItAsItWas(): void
     {
         if (0 === \posix_geteuid()) {
             $this->markTestSkipped('run as root: nothing is read-only');
         }
-        $this->server->write('locked/lib/old.txt', content: 'old');
-        $this->server->write('locked/src/new.txt', content: 'new');
-        \chmod($this->server->path('locked'), permissions: 0o500);
+        $this->server->write('locked/new.txt', content: 'new');
+        \chmod($this->server->path('locked'), permissions: 0o500); // new.txt cannot leave it
         try {
-            $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('locked/src', to: 'locked/lib', done: $done)));
+            $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('locked/new.txt', to: 'README.md', done: $done)));
         } finally {
             \chmod($this->server->path('locked'), permissions: 0o755);
         }
 
-        $this->assertSame('old', \file_get_contents($this->server->path('locked/lib/old.txt')));
-        $this->assertSame(['lib', 'src'], \array_values(\array_diff((array) \scandir($this->server->path('locked')), ['.', '..'])));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')), 'put back');
+        $this->assertSame([], \glob($this->server->dir.'/.porta*'));
+    }
+
+    public function testAFileThatCannotBeSetAsideIsLeftAsItWas(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $this->server->write('locked/a.txt', content: 'a');
+        $this->server->write('locked/b.txt', content: 'b');
+        \chmod($this->server->path('locked'), permissions: 0o500);
+        try {
+            $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('locked/a.txt', to: 'locked/b.txt', done: $done)));
+        } finally {
+            \chmod($this->server->path('locked'), permissions: 0o755);
+        }
+
+        $this->assertSame(['a.txt', 'b.txt'], \array_values(\array_diff((array) \scandir($this->server->path('locked')), ['.', '..'])));
     }
 
     public function testANameWithALineBreakIsNeverSent(): void

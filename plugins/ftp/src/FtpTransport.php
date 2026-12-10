@@ -236,35 +236,37 @@ final class FtpTransport extends CommandTransport
 
     /**
      * RNTO refused by the server (curl's 21: a quote command refused) onto
-     * what is there — a folder that holds something, as most servers refuse
-     * it; a file, as some do: that set aside, hidden as a partial is, the
-     * move made, and what was set aside removed; put back if the move is
-     * not. Each is told by its folder's listing: a link — on a server that
-     * types it so — is set aside and DELEd as a file is, never removed
-     * through; without a source nothing is set aside. Any other failure stands.
+     * a file, as some servers refuse it: that set aside, the move made, and
+     * what was set aside DELEd; put back if the move is not. Only a file — or
+     * a link, on a server that types it so — onto a file or a link: DELE
+     * never follows one. A folder onto a folder that holds something stays
+     * refused, as most servers refuse it — many type a link to a folder as a
+     * folder, and removing what is set aside would empty what it points at —
+     * as does anything onto something of another kind, or from nothing. The
+     * name set aside is listed: one the server would not put back is seen.
      *
      * @param \Closure(?string): void $done
      */
     private function replace(string $from, string $to, string $error, \Closure $done): void
     {
-        $aside = (\str_contains($to, '/') ? \dirname($to).'/' : '').self::PARTIAL.'replaced-'.\bin2hex(\random_bytes(4));
+        $aside = (\str_contains($to, '/') ? \dirname($to).'/' : '').'.porta-replaced-'.\bin2hex(\random_bytes(4));
         $named = fn (string $one, string $other): array => ['RNFR '.$this->spec->remotePath($one), 'RNTO '.$this->spec->remotePath($other)];
         $refused = 1 === \preg_match('/^curl: \(21\)/', $error);
-        $this->kindOf($refused ? $from : null, fn (?bool $source) => $this->kindOf(null === $source ? null : $to, function (?bool $isDir) use ($from, $to, $error, $done, $aside, $named): void {
-            if (null === $isDir) {
+        $this->kindOf($refused ? $from : null, fn (?bool $source) => $this->kindOf(false === $source ? $to : null, function (?bool $isDir) use ($from, $to, $error, $done, $aside, $named): void {
+            if (false !== $isDir) {
                 $done($error);
 
                 return;
             }
-            $this->quote($named($to, $aside), function (?string $why) use ($from, $to, $error, $done, $aside, $named, $isDir): void {
+            $this->quote($named($to, $aside), function (?string $why) use ($from, $to, $error, $done, $aside, $named): void {
                 if (null !== $why) {
                     $done($error);
 
                     return;
                 }
-                $this->quote($named($from, $to), function (?string $why) use ($to, $done, $aside, $named, $isDir): void {
+                $this->quote($named($from, $to), function (?string $why) use ($to, $done, $aside, $named): void {
                     if (null === $why) {
-                        $this->remove($aside, $isDir, done: static fn () => $done(null)); // moved all the same: a leftover is hidden
+                        $this->remove($aside, isDir: false, done: static fn () => $done(null)); // moved all the same: a leftover is listed
 
                         return;
                     }

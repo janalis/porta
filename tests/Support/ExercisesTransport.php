@@ -74,18 +74,6 @@ trait ExercisesTransport
         Assert::assertFileExists($server->path('lib/src/App.php'));
     }
 
-    /** A directory moved onto one that holds something replaces it, as the contract says: nothing of the one there left, nothing else left beside it. */
-    private function assertADirectoryMovedOntoAFullOneReplacesIt(RemoteTransport $transport, TempProject $server): void
-    {
-        $server->write('lib/old.txt', content: 'old');
-        $held = \array_values(\array_diff((array) \scandir($server->path('src')), ['.', '..']));
-
-        Assert::assertNull($this->answer(static fn (\Closure $done) => $transport->rename('src', to: 'lib', done: $done)));
-        Assert::assertSame($held, \array_values(\array_diff((array) \scandir($server->path('lib')), ['.', '..'])));
-        Assert::assertDirectoryDoesNotExist($server->path('src'));
-        Assert::assertSame([], \glob($server->dir.'/.porta*'), 'nothing set aside left beside it');
-    }
-
     /** A directory removed with the directories and files it holds, and a file on its own. */
     private function assertDirectoriesAreRemovedWithWhatTheyHold(RemoteTransport $transport, TempProject $server): void
     {
