@@ -157,7 +157,8 @@ final class RemoteIndex
     public function save(): void
     {
         if (null !== $this->entries) {
-            JsonFile::write($this->fs, $this->file, $this->entries);
+            // Porta's own, in the project's `.porta/`: never written through a link there.
+            JsonFile::writeInProject($this->fs, \dirname($this->file, levels: 2), $this->file, $this->entries);
         }
     }
 

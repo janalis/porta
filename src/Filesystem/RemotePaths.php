@@ -290,6 +290,7 @@ final class RemotePaths
      */
     public static function takeAwayKnown(string $root, string $relative, array $wanted, \Closure $remove): void
     {
+        self::refuseThroughALink($root, \dirname($root.'/'.$relative)); // a folder above it linked: what is there is the user's
         self::takeAwayFrom($root, $relative, $wanted, $remove);
     }
 

@@ -376,7 +376,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function copy(string $source, string $target): void
     {
         RemotePaths::refuseIntoItself($source, $target);
-        RemotePaths::refuseUncopyable($source, null === $this->relative($target) ? fn (string $path): bool => null !== $this->placeholder($path) : null);
+        // No server copy lands outside the project, nor through a link of the user's ({@see dumpHere()}).
+        $relative = $this->relative($target); // spelled as the root is: /var is /private/var on macOS
+        $landsNone = \in_array(true, [null === $relative, Files::throughLink($this->realRoot, $this->absolute((string) $relative))], strict: true);
+        RemotePaths::refuseUncopyable($source, $landsNone ? fn (string $path): bool => null !== $this->placeholder($path) : null);
         $this->copyHere($source, $target);
         $relative = $this->relative($target);
         if (null !== $relative) {
@@ -775,6 +778,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function makeRoom(string $relative, \Closure $other, \Closure $gone): void
     {
+        // A folder above it linked: the user's — refused before anything is taken away, or made, through it.
+        RemotePaths::refuseThroughALink($this->realRoot, \dirname($this->absolute($relative)));
         foreach (\array_filter([$this->absolute($relative)], $other) as $path) {
             if ($this->holdsOurs($relative)) {
                 throw new IOException('holds a change not on the server', path: $path);
@@ -782,7 +787,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->takeAwayKnown([$relative], $gone); // refused below too: what went of it went
             RemotePaths::refuseLeft($path); // what could not be taken away, too
         }
-        RemotePaths::refuseThroughALink($this->realRoot, $this->absolute($relative)); // a folder above it, linked
     }
 
     /**

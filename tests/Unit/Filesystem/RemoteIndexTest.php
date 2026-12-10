@@ -46,6 +46,19 @@ final class RemoteIndexTest extends TestCase
         $this->assertSame([], $index->under([]));
     }
 
+    public function testItIsNeverSavedThroughALinkedPortaFolder(): void
+    {
+        $dir = new TempProject();
+        $outside = new TempProject();
+        \symlink($outside->dir, $dir->path('.porta')); // a clone's: aims Porta's own writes anywhere
+        $index = new RemoteIndex($dir->path('.porta/remote-index.json'));
+        $index->directory('src');
+
+        $index->save();
+
+        $this->assertFileDoesNotExist($outside->path('remote-index.json'));
+    }
+
     public function testMovingAndForgettingTakeEverythingUnder(): void
     {
         $dir = new TempProject();

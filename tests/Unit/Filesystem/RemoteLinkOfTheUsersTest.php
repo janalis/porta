@@ -1,0 +1,189 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Porta\Tests\Unit\Filesystem;
+
+use PHPUnit\Framework\TestCase;
+use Porta\Filesystem\RemoteIndex;
+use Porta\Tests\Support\FakeRemoteTransport;
+use Porta\Tests\Support\PumpsLoop;
+use Porta\Tests\Support\StatusReads;
+use Porta\Tests\Support\TempProject;
+use Porta\Widget\StatusBarWidget;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
+
+/**
+ * A link here is the user's — Porta makes none in the cache: nothing the
+ * server answers is written, made or taken away through one, and one at a
+ * name the index never knew is refused, never removed.
+ */
+final class RemoteLinkOfTheUsersTest extends TestCase
+{
+    use PumpsLoop;
+    use StatusReads;
+
+    /** Held for the test's length: dropped, a TempProject deletes its tree. */
+    private TempProject $server;
+    private TempProject $cache;
+    private FakeRemoteTransport $transport;
+
+    protected function setUp(): void
+    {
+        $this->server = new TempProject(['README.md' => "# hi\n", 'docs/a.md' => 'a', 'dst/keep.md' => 'keep', 'dst/sub/s.md' => 'sub']);
+        $this->cache = new TempProject();
+        $this->transport = new FakeRemoteTransport($this->server->dir);
+    }
+
+    private function index(): RemoteIndex
+    {
+        return new RemoteIndex($this->cache->path('.porta/remote-index.json'));
+    }
+
+    public function testALinkOfTheUsersAtANameTheIndexNeverKnewIsRefusedNotRemoved(): void
+    {
+        $status = new StatusBarWidget();
+        $outside = $this->cache->path('.porta/elsewhere');
+        \mkdir($outside, recursive: true);
+        \symlink($outside, $this->cache->path('vendor')); // the user's: never known
+        $this->server->write('vendor/x.php', content: '<?php');
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+
+        $files->listed($this->cache->dir);
+
+        $this->assertTrue(\is_link($this->cache->path('vendor')), 'kept');
+        $this->assertStringContainsString('vendor', $this->flashText($status), 'refused, and said');
+    }
+
+    public function testALinkOfTheUsersWhereTheServerHasAFileIsRefusedNotFollowed(): void
+    {
+        $status = new StatusBarWidget();
+        $outside = new TempProject(); // a folder that is: a touch through the link would land there
+        $elsewhere = $outside->path('elsewhere.md');
+        \symlink($elsewhere, $this->cache->path('README.md')); // the user's, dangling: never known
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+
+        $files->listed($this->cache->dir);
+
+        $this->assertFileDoesNotExist($elsewhere, 'not touched through the link');
+        $this->assertTrue(\is_link($this->cache->path('README.md')), 'kept');
+        $this->assertNull($this->index()->get('README.md'), 'not the server\'s');
+    }
+
+    public function testAFetchThatLandsWhereALinkOfTheUsersNowIsWritesNothingThroughIt(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $outside = new TempProject(['bashrc' => 'the user\'s']);
+        $this->transport->hold = true;
+        $told = [];
+        $files->available(
+            $this->cache->path('README.md'),
+            static function () use (&$told): void {
+                $told[] = 'here';
+            },
+            static function () use (&$told): void {
+                $told[] = 'not';
+            },
+        );
+        \unlink($this->cache->path('README.md')); // the placeholder, swapped while its fetch is on its way
+        \symlink($outside->path('bashrc'), $this->cache->path('README.md'));
+
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)();
+        }
+
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('bashrc')), 'never written through');
+        $this->assertTrue(\is_link($this->cache->path('README.md')));
+        $this->assertSame(['not'], $told, 'told: not opened as the server\'s, nor left waiting');
+        $this->assertStringContainsString('README.md', $this->flashText($status));
+    }
+
+    public function testAListingOfAKnownFolderNowALinkOfTheUsersTakesNothingAwayThroughIt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        $this->transport->hold = true;
+        do { // the others answered as they come: one held holds the poll
+            while ([] !== $this->transport->held) {
+                \array_shift($this->transport->held)();
+            }
+            $this->transport->calls = [];
+            $files->poll();
+        } while (!\in_array('list dst', $this->transport->calls, strict: true));
+        $outside = new TempProject(['keep.md' => 'the user\'s', 'sub/s.md' => 'the user\'s']);
+        new Filesystem()->remove($this->cache->path('dst'));
+        \symlink($outside->dir, $this->cache->path('dst')); // swapped while its listing is on its way
+        \unlink($this->server->path('dst/keep.md')); // gone there: known here, under the link
+        new Filesystem()->remove($this->server->path('dst/sub'));
+        $this->server->write('dst/sub', content: 'a file now'); // a known folder made a file: room made under the link
+
+        $this->transport->held[\array_search('list dst', $this->transport->calls, strict: true)]();
+
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('keep.md')), 'not taken away through it');
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('sub/s.md')), 'no room made through it');
+    }
+
+    public function testAPlaceholderCopiedIntoAFolderOfTheUsersLinkedHereIsRefusedBeforeAnyStub(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $outside = new TempProject();
+        \symlink($outside->dir, $this->cache->path('lib'));
+
+        try {
+            $files->copy($this->cache->path('README.md'), $this->cache->path('lib/README.md'));
+            $this->fail('refused: no server copy lands through a link');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('not fetched', $e->getMessage());
+        }
+
+        $this->assertFileDoesNotExist($outside->path('README.md'), 'no stub left there');
+    }
+
+    public function testACopyThatLandsWhereALinkOfTheUsersNowIsWritesNothingThroughIt(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $outside = new TempProject(['bashrc' => 'the user\'s']);
+        $this->transport->hold = true;
+        $files->copy($this->cache->path('README.md'), $this->cache->path('dst/copy.md')); // a placeholder: read there first
+        \unlink($this->cache->path('dst/copy.md')); // its stub, swapped while the read is on its way
+        \symlink($outside->path('bashrc'), $this->cache->path('dst/copy.md'));
+
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)();
+        }
+
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('bashrc')), 'never written through');
+        $this->assertFileDoesNotExist($this->server->path('dst/copy.md'), 'not written here: not sent');
+    }
+
+    public function testAListingThatLandsInAKnownFolderNowALinkOfTheUsersWritesNothingThroughIt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        $outside = new TempProject();
+        $this->server->write('dst/new.md', content: 'new');
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+        while (!\in_array('list dst', $this->transport->calls, strict: true)) {
+            $files->poll();
+        }
+        new Filesystem()->remove($this->cache->path('dst'));
+        \symlink($outside->dir, $this->cache->path('dst')); // a known folder, swapped while its listing is on its way
+
+        $this->transport->held[\array_search('list dst', $this->transport->calls, strict: true)]();
+
+        $this->assertSame([], \array_values(\array_diff((array) \scandir($outside->dir), ['.', '..'])), 'nothing landed through it');
+    }
+}
