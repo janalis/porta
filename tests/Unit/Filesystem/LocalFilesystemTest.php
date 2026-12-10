@@ -167,4 +167,54 @@ final class LocalFilesystemTest extends TestCase
 
         $this->assertSame('precious', \file_get_contents($project->path('b/dir/f.md')));
     }
+
+    public function testANameRespelledInAnotherUnicodeFormIsRenamed(): void
+    {
+        $nfd = "cafe\u{301}.md";
+        $nfc = "caf\u{e9}.md";
+        $project = new TempProject([$nfd => 'here']);
+
+        new LocalFilesystem()->rename($project->path($nfd), $project->path($nfc), overwrite: true);
+
+        $this->assertContains($nfc, (array) \scandir($project->dir), 'spelled as asked, not refused as \'already there\'');
+    }
+
+    public function testANameRespelledInAnotherCaseThroughAnotherSpellingOfItsFolderIsRenamed(): void
+    {
+        $project = new TempProject(['a.md' => 'here']);
+        if (!\file_exists($project->path('A.md'))) {
+            $this->markTestSkipped('a case-sensitive disk: A.md is another name');
+        }
+        $real = (string) \realpath($project->dir); // /private/var… where the project says /var…
+
+        new LocalFilesystem()->rename($project->path('a.md'), $real.'/A.md', overwrite: true);
+
+        $this->assertContains('A.md', (array) \scandir($project->dir));
+    }
+
+    public function testALinkIsNotRenamedOntoTheFileItPointsAt(): void
+    {
+        $project = new TempProject(['x.md' => 'precious']);
+        \symlink('x.md', $project->path('l'));
+
+        try {
+            new LocalFilesystem()->rename($project->path('l'), $project->path('x.md'), overwrite: true);
+            $this->fail('refused: the link would take its place, and what it held is gone');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('what it points at', $e->getMessage());
+        }
+
+        $this->assertSame('precious', \file_get_contents($project->path('x.md')));
+    }
+
+    public function testAFolderMovedIntoAFolderNotThereYetIsMovedWholeNotCopied(): void
+    {
+        $project = new TempProject(['f/a.md' => 'here']);
+        $inode = \fileinode($project->path('f'));
+
+        new LocalFilesystem()->rename($project->path('f'), $project->path('no/such/f'));
+
+        $this->assertSame($inode, \fileinode($project->path('no/such/f')), 'moved by rename(2): the same folder, no copy');
+        $this->assertDirectoryDoesNotExist($project->path('f'));
+    }
 }

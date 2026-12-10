@@ -31,11 +31,16 @@ final class Moves
         $same = self::sameFile($from, $to); // true: a case-only rename on a case-insensitive disk; null: not known
         self::refuse($from, $to, $same);
         $folder = !\in_array(false, [\is_dir($from), !\is_link($from)], strict: true);
-        $replaced = !\in_array(false, [$overwrite, false === $same, $folder, \is_dir($to), !\is_link($to)], strict: true);
+        $oneDisk = self::oneDisk($from, $to);
+        // Onto a folder on another disk, Symfony's mirror is the only way there: it replaces it, as before.
+        $replaced = !\in_array(false, [$overwrite, false === $same, $folder, $oneDisk, \is_dir($to), !\is_link($to)], strict: true);
         $aside = \array_map(static fn (): string => \dirname($to).'/.porta-replaced-'.\bin2hex(\random_bytes(4)), \array_filter([$replaced]));
         \array_map(static fn (string $at) => self::renamed($to, $at), $aside);
         // A folder onto nothing — or onto itself in another case — is moved by rename(2) too, but to another disk.
-        $alone = [] !== $aside || !\in_array(false, [$folder, self::oneDisk($from, $to), \in_array(true, [true === $same, !self::there($to)], strict: true)], strict: true);
+        $alone = [] !== $aside || !\in_array(false, [$folder, $oneDisk, \in_array(true, [true === $same, !self::there($to)], strict: true)], strict: true);
+        if ($alone && !\is_dir(\dirname($to))) {
+            $fs->mkdir(\dirname($to)); // made, as the mirror made it: a folder moves into a folder new to the project
+        }
         try {
             $alone ? self::renamed($from, $to) : $fs->rename($from, $to, $overwrite);
         } catch (IOException $e) {
@@ -55,7 +60,8 @@ final class Moves
             RemotePaths::refuseIntoItself($to, $from); // onto a folder it is in: replacing it would take it too
         }
         $why = \array_key_first(\array_filter([
-            '"%s" is already there, by another path.' => !\in_array(false, [true === $same, \mb_strtolower($from) !== \mb_strtolower($to)], strict: true),
+            '"%s" is already there, by another path.' => !\in_array(false, [true === $same, $from !== $to, !self::respelled($from, $to)], strict: true),
+            '"%s" is a link to it: it is not moved onto what it points at.' => self::pointsAt($from, $to),
             '"%s" is a link: it is not moved onto a folder.' => !\in_array(false, [\is_link($from), \is_dir($to), !\is_link($to)], strict: true),
             '"%s" is a folder: it is not moved onto a file.' => !\in_array(
                 false,
@@ -73,11 +79,40 @@ final class Moves
         }
     }
 
-    /** Whether $to's folder is on $from's disk: where it is not, or is not known, Symfony moves it. */
+    /**
+     * Whether $to is $from respelled: in the same folder, the name in another
+     * case or another Unicode form (NFD, as macOS may store it) — what a
+     * case-insensitive, normalising disk takes for the same name.
+     */
+    private static function respelled(string $from, string $to): bool
+    {
+        $fold = static function (string $path): string {
+            $name = \Normalizer::normalize(\basename($path));
+
+            return \mb_strtolower(\is_string($name) ? $name : \basename($path));
+        };
+
+        // The same name, byte for byte, is no respelling: rename(2) would do nothing.
+        return \basename($from) !== \basename($to) && \realpath(\dirname($from)) === \realpath(\dirname($to)) && $fold($from) === $fold($to);
+    }
+
+    /** Whether $from is a link to $to itself: rename(2) would put the link in its place, and what it held is gone. */
+    private static function pointsAt(string $from, string $to): bool
+    {
+        $link = \is_link($from) && !\is_link($to) && \is_file($to) ? [\stat($from), \stat($to)] : [false, false];
+
+        return false !== $link[0] && false !== $link[1] && [$link[0]['dev'], $link[0]['ino']] === [$link[1]['dev'], $link[1]['ino']];
+    }
+
+    /** Whether $to's nearest folder there is on $from's disk: where it is not, or is not known, Symfony moves it. */
     private static function oneDisk(string $from, string $to): bool
     {
+        $at = \dirname($to);
+        while (!\is_dir($at) && \dirname($at) !== $at) {
+            $at = \dirname($at);
+        }
         $here = \file_exists($from) ? \stat($from) : false;
-        $there = \is_dir(\dirname($to)) ? \stat(\dirname($to)) : false;
+        $there = \is_dir($at) ? \stat($at) : false;
 
         return false !== $here && false !== $there && $here['dev'] === $there['dev'];
     }
