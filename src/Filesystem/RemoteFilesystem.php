@@ -306,8 +306,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $source = $this->relative($from);
         RemotePaths::refuseALinkIn($from, null === $source && null !== $this->relative($to));
-        // Out of the project, what is only the server's would be lost as its copy there is removed.
-        \array_map(fn () => RemotePaths::refuseUnfetched($from, $this->lostMoving($from, $to)), \array_filter([$source], \is_string(...)));
+        // Out of the project, what is only the server's would be lost as its copy there is removed; into a
+        // folder of the user's linked here, it would never be fetched ({@see dumpHere()}). Only then is it walked.
+        $lands = $this->relative($to);
+        $nowhere = \in_array(true, [null === $lands, Files::throughLink($this->realRoot, \dirname($this->absolute((string) $lands)))], strict: true);
+        \array_map(fn () => RemotePaths::refuseUnfetched($from, $this->unfetched(...)), \array_filter([!\in_array(false, [\is_string($source), $nowhere], strict: true)]));
         $this->fs->rename($from, $to, $overwrite);
         $target = $this->relative($to);
         if ($source === $target) {
@@ -943,7 +946,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * Whether a path in $source is not fetched ({@see unfetchedIn()}) and its
+     * Whether a path in $source is not fetched ({@see unfetched()}) and its
      * server copy lands nowhere at its place under $target: outside the
      * project, or reached through a link of the user's ({@see dumpHere()}) —
      * a link deep in a folder copied onto too. Its bytes are not here.
@@ -952,51 +955,28 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function landsNowhere(string $source, string $target): \Closure
     {
-        $unfetched = $this->unfetchedIn($source);
-
-        return function (string $path) use ($source, $target, $unfetched): bool {
+        return function (string $path) use ($source, $target): bool {
             $relative = $this->relative($target.\substr($path, \strlen($source))); // as the root is spelled: /var is /private/var
             $nowhere = \in_array(true, [null === $relative, Files::throughLink($this->realRoot, $this->absolute((string) $relative))], strict: true);
 
-            return !\in_array(false, [$nowhere, $unfetched($path)], strict: true);
+            return !\in_array(false, [$nowhere, $this->unfetched($path)], strict: true);
         };
     }
 
     /**
-     * Whether a path in $source, moved to its place under $target, would be
-     * lost: not fetched ({@see unfetchedIn()}), and out of the project — the
-     * server's copy is removed as it goes. Moved within the project, the
-     * server moves its copy too: nothing is lost.
-     *
-     * @return \Closure(string): bool
+     * Whether $path has bytes only the server holds: a placeholder, or a
+     * folder the index knows whose listing has not landed this session —
+     * never asked, or still on its way. What is in it was never seen here,
+     * whatever else (a search hit, a save) landed in it: only a listing says
+     * all of it. One the walk reported, never opened, is asked to be opened
+     * first too.
      */
-    private function lostMoving(string $source, string $target): \Closure
+    private function unfetched(string $path): bool
     {
-        $unfetched = $this->unfetchedIn($source);
+        $relative = (string) $this->relative($path);
+        $landed = !\in_array(false, [\array_key_exists($relative, $this->listed), !\array_key_exists($relative, $this->listing)], strict: true);
 
-        return fn (string $path): bool => !\in_array(false, [null === $this->relative($target.\substr($path, \strlen($source))), $unfetched($path)], strict: true);
-    }
-
-    /**
-     * Whether a path in $source has bytes only the server holds: a
-     * placeholder, or a folder known that was never listed this session and
-     * holds nothing known — what is in it was never seen here. The index is
-     * read once.
-     *
-     * @return \Closure(string): bool
-     */
-    private function unfetchedIn(string $source): \Closure
-    {
-        $relative = $this->relative($source);
-        $known = null === $relative ? [] : $this->index->under([$relative]);
-        $holding = RemotePaths::withFolders(\array_map(\dirname(...), RemotePaths::paths($known)));
-
-        return function (string $path) use ($holding): bool {
-            $relative = (string) $this->relative($path);
-            $unlisted = !\in_array(true, [!$this->index->isFolder($relative), \array_key_exists($relative, $this->listed), \array_key_exists($relative, $holding)], strict: true);
-
-            return \in_array(true, [null !== $this->placeholder($path), $unlisted], strict: true);
-        };
+        return \in_array(true, [null !== $this->placeholder($path), !\in_array(true, [!$this->index->isFolder($relative), $landed], strict: true)], strict: true);
     }
 
     /**

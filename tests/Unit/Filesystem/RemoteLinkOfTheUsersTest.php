@@ -210,18 +210,22 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->assertFileDoesNotExist($outside->path('a.md'), 'no stub through it');
     }
 
-    public function testAPlaceholderMovedIntoAFolderOfTheUsersLinkedHereIsMovedThereToo(): void
+    public function testAPlaceholderMovedIntoAFolderOfTheUsersLinkedHereIsRefused(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $outside = new TempProject();
         \symlink($outside->dir, $this->cache->path('lib'));
-        \mkdir($this->server->path('lib'));
 
-        $files->rename($this->cache->path('README.md'), $this->cache->path('lib/README.md'));
+        try {
+            $files->rename($this->cache->path('README.md'), $this->cache->path('lib/README.md'));
+            $this->fail('refused: an empty stub there, never to be fetched through the link');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('not fetched', $e->getMessage());
+        }
 
-        $this->assertSame("# hi\n", \file_get_contents($this->server->path('lib/README.md')), 'the server moves its copy: nothing lost');
-        $this->assertFileDoesNotExist($this->server->path('README.md'));
+        $this->assertFileDoesNotExist($outside->path('README.md'));
+        $this->assertFileExists($this->server->path('README.md'));
     }
 
     public function testAPlaceholderMovedOutOfTheProjectIsRefusedAndTheServersCopyKept(): void
@@ -306,17 +310,73 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->assertDirectoryExists($outside->path('empty'));
     }
 
-    public function testAFolderFetchedInAnEarlierSessionMovesOutOfTheProject(): void
+    public function testAFolderFetchedInAnEarlierSessionMovesOutOnceListedAgain(): void
     {
         $before = $this->transport->filesystem($this->cache->dir);
         $before->listed($this->cache->dir);
         $before->listed($this->cache->path('docs'));
         $before->available($this->cache->path('docs/a.md'), static fn (): null => null);
         $files = $this->transport->filesystem($this->cache->dir); // the next session: docs not listed yet
+        $this->server->write('docs/new.md', content: 'since'); // what only a listing says
         $outside = new TempProject();
+        try {
+            $files->rename($this->cache->path('docs'), $outside->path('docs'));
+            $this->fail('refused: what came since is only the server\'s');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('not fetched', $e->getMessage());
+        }
+        $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/new.md'), static fn (): null => null);
 
         $files->rename($this->cache->path('docs'), $outside->path('docs'));
 
-        $this->assertSame('a', \file_get_contents($outside->path('docs/a.md')), 'what is in it known, and here');
+        $this->assertSame('since', \file_get_contents($outside->path('docs/new.md')));
+    }
+
+    public function testAFolderWhoseListingIsOnItsWayIsNotMovedOutOfTheProject(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->listed($this->cache->path('docs')); // asked: not landed
+        $outside = new TempProject();
+
+        try {
+            $files->rename($this->cache->path('docs'), $outside->path('docs'));
+            $this->fail('refused: what is in it is not here yet');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('not fetched', $e->getMessage());
+        }
+
+        $this->assertFileExists($this->server->path('docs/a.md'));
+    }
+
+    public function testAFolderMovedWithinTheProjectIsNotWalked(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        \chmod($this->cache->path('dst/sub'), permissions: 0o300); // cannot be listed: a move within needs not
+        try {
+            $files->rename($this->cache->path('dst'), $this->cache->path('moved'));
+        } finally {
+            \chmod($this->cache->path('moved/sub'), permissions: 0o755);
+        }
+
+        $this->assertFileExists($this->server->path('moved/keep.md'), 'the server moves its copy');
+    }
+
+    public function testAPlaceholderMovedOverALinkOfTheUsersReplacesTheLinkNotWhatItPointsAt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $outside = new TempProject(['notes.md' => 'the user\'s']);
+        \symlink($outside->path('notes.md'), $this->cache->path('notes.md'));
+
+        $files->rename($this->cache->path('README.md'), $this->cache->path('notes.md'), overwrite: true); // a name replaced: nothing passed
+
+        $this->assertFalse(\is_link($this->cache->path('notes.md')));
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('notes.md')));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('notes.md')), 'moved there too');
     }
 }
