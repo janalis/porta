@@ -193,37 +193,69 @@ final class RemotePaths
     }
 
     /**
-     * Way made for a move of $from to $to that rename(2) cannot make whole,
-     * and Symfony would mirror instead — a copy that can fail halfway, walk
-     * through a link, or copy a tree into itself. A folder is not moved into
-     * itself; a link is not moved onto a folder, which rename(2) cannot,
-     * and a mirror would copy what it points at; a folder moved, overwriting,
-     * onto a folder there — not the same one under another spelling —
-     * replaces it: removed first, links in it as names, as the mirror's
-     * delete would have.
+     * $from moved to $to whole, by rename(2) — never by the mirror Symfony
+     * falls back to, a copy that can fail halfway, write through a link in
+     * the target, copy a tree into itself, or copy all a link points at. A
+     * folder is not moved into itself, nor onto a folder it is in; a link is
+     * not moved onto a folder. A folder moved, overwriting, onto another —
+     * known not to be itself under another spelling — replaces it: the one
+     * there is set aside, and removed, links in it as names, only once the
+     * move is made by rename(2) itself; put back if it is not. Nothing set
+     * aside, Symfony moves it, mirroring only where rename(2) cannot reach —
+     * another disk — and onto nothing.
      */
-    // @mago-expect lint:no-boolean-flag-parameter -- rename()'s own overwrite, passed on
-    public static function makeWayFor(Filesystem $fs, string $from, string $to, bool $overwrite): void
+    public static function moveWhole(Filesystem $fs, string $from, string $to, bool $overwrite): void
     {
-        $same = self::sameFile($from, $to); // a case-only rename on a case-insensitive disk
-        if (!\in_array(true, [$same, \is_link($from)], strict: true)) { // a link moves as a name: never into what it points at
+        $same = self::sameFile($from, $to); // true: a case-only rename on a case-insensitive disk; null: not known
+        if (!\in_array(true, [true === $same, \is_link($from)], strict: true)) { // a link moves as a name
             self::refuseIntoItself($from, $to);
         }
-        if (!\in_array(false, [\is_link($from), \is_dir($to)], strict: true)) {
+        if (!\in_array(false, [true !== $same, \is_dir($to), !\is_link($to)], strict: true)) {
+            self::refuseIntoItself($to, $from); // onto a folder it is in: replacing it would take it too
+        }
+        if (!\in_array(false, [\is_link($from), \is_dir($to), !\is_link($to), true !== $same], strict: true)) {
             throw new IOException(\sprintf('"%s" is a link: it is not moved onto a folder.', $from), path: $from);
         }
-        if (!\in_array(false, [$overwrite, !$same, \is_dir($from), \is_dir($to), !\is_link($to)], strict: true)) {
-            $fs->remove($to);
+        $replaced = !\in_array(false, [$overwrite, false === $same, \is_dir($from), \is_dir($to), !\is_link($to)], strict: true);
+        $aside = \array_map(static fn (): string => \dirname($to).'/.'.\basename($to).'.replaced-'.\bin2hex(\random_bytes(4)), \array_filter([$replaced]));
+        \array_map(static fn (string $at) => $fs->rename($to, $at), $aside);
+        try {
+            [] === $aside ? $fs->rename($from, $to, $overwrite) : self::renamed($from, $to);
+        } catch (IOException $e) {
+            \array_map(static fn (string $at) => $fs->rename($at, $to), $aside); // not moved: what was there is again
+            throw $e;
+        }
+        \array_map($fs->remove(...), $aside);
+    }
+
+    /** $from renamed to $to by rename(2) alone; throws, saying why, if it cannot be. */
+    private static function renamed(string $from, string $to): void
+    {
+        $why = '';
+        \set_error_handler(static function (int $level, string $message) use (&$why): bool {
+            $why = $message;
+
+            return true;
+        });
+        $renamed = \rename($from, $to);
+        \restore_error_handler();
+        if (!$renamed) {
+            throw new IOException(\sprintf('Cannot rename "%s" to "%s": %s', $from, $to, $why), path: $to);
         }
     }
 
-    /** Whether $a and $b are the same file — on the same device, the same inode — as each is reached. */
-    private static function sameFile(string $a, string $b): bool
+    /**
+     * Whether $a and $b are the same file — on the same device, the same
+     * inode — as each is reached; null if either is not there, or its inode
+     * is not known (0: some FUSE and Windows volumes).
+     */
+    private static function sameFile(string $a, string $b): ?bool
     {
         $one = \file_exists($a) ? \stat($a) : false;
         $other = \file_exists($b) ? \stat($b) : false;
+        $known = !\in_array(false, [false !== $one, false !== $other, 0 !== ($one['ino'] ?? 0), 0 !== ($other['ino'] ?? 0)], strict: true);
 
-        return false !== $one && false !== $other && 0 !== $one['ino'] && [$one['dev'], $one['ino']] === [$other['dev'], $other['ino']];
+        return $known ? [$one['dev'] ?? 0, $one['ino'] ?? 0] === [$other['dev'] ?? 0, $other['ino'] ?? 0] : null;
     }
 
     /**

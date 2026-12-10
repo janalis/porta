@@ -312,8 +312,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // the name it lands at, link or not: the folder it lands in is what is asked.
         $walked = !\in_array(false, [\is_string($source), $this->nowhere($target, \dirname($this->absolute((string) $target)))], strict: true);
         \array_map(fn () => RemotePaths::refuseUnfetched($from, $this->unfetched(...)), \array_filter([$walked]));
-        RemotePaths::makeWayFor($this->fs, $from, $to, $overwrite); // never Symfony's mirror: rename(2) moves it whole
-        $this->fs->rename($from, $to, $overwrite);
+        RemotePaths::moveWhole($this->fs, $from, $to, $overwrite); // never Symfony's mirror: rename(2) moves it whole
         if ($source === $target) {
             return; // renamed to itself, or outside the project both: nothing moved here
         }
@@ -1299,15 +1298,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->change(
             $relative,
             fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, $this->settled($relative, function (?string $error) use ($relative, $answered, $queuedAt): void {
-                // Made there, one only asked — where it is now — is listed now, unless its listing is on its
-                // way: what the server had in it before, it has still.
-                $this->wanted += \array_fill_keys(
-                    \array_filter(
-                        $this->where($relative, $queuedAt),
-                        fn (string $folder): bool => !\in_array(false, [null === $error, false === ($this->listed[$folder] ?? null), !\array_key_exists($folder, $this->listing)], strict: true),
-                    ),
-                    value: true,
-                );
+                // Made there — where it is now: sent, and one only asked is listed now, what the server had
+                // in it before it has still.
+                $at = \array_filter($this->where($relative, $queuedAt), static fn (): bool => null === $error);
+                $this->unsent = \array_diff_key($this->unsent, \array_flip($at));
+                $this->wanted += \array_fill_keys(\array_filter($at, fn (string $folder): bool => false === ($this->listed[$folder] ?? null)), value: true);
                 $answered($error);
             })),
             fn (string $why, ?string $now) => $this->keep($relative, $now, $why),

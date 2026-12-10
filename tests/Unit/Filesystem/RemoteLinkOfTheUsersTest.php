@@ -637,6 +637,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->assertSame('the user\'s', \file_get_contents($outside->path('s.md')), 'not written through');
         $this->assertFalse(\is_link($this->cache->path('proj/sub')), 'replaced: the link went as a name');
         $this->assertSame('sub', \file_get_contents($this->cache->path('proj/sub/s.md')));
+        $this->assertSame([], \glob($this->cache->path('.proj.replaced-*')), 'what it replaced is gone, not left aside');
     }
 
     public function testAFolderIsNotMovedIntoItself(): void
@@ -687,5 +688,96 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files->rename($this->cache->path('dst'), $this->cache->path('DST'), overwrite: true);
 
         $this->assertFileExists($this->cache->path('DST/keep.md'), 'the same folder: renamed, not removed');
+    }
+
+    public function testAFolderIsNotMovedOntoAFolderItIsIn(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+
+        try {
+            $files->rename($this->cache->path('dst/sub'), $this->cache->path('dst'), overwrite: true);
+            $this->fail('refused: replacing dst would take dst/sub with it');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('inside', $e->getMessage());
+        }
+
+        $this->assertDirectoryExists($this->cache->path('dst/sub'));
+        $this->assertFileExists($this->cache->path('dst/keep.md'));
+    }
+
+    public function testAFolderMovedOntoItselfThroughALinkedFolderIsNotRemovedFirst(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->available($this->cache->path('dst/keep.md'), static fn (): null => null);
+        \symlink($this->cache->dir, $this->cache->path('alias')); // the user's: alias/dst is dst itself
+
+        try {
+            $files->rename($this->cache->path('dst'), $this->cache->path('alias/dst'), overwrite: true);
+        } catch (IOException) {
+            $this->addToAssertionCount(1); // refused or not: what matters is that dst is not taken for another folder and removed
+        }
+
+        $this->assertSame('keep', \file_get_contents($this->cache->path('dst/keep.md')));
+    }
+
+    public function testALinkMovedOntoALinkToAFolderReplacesTheName(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $outside = new TempProject(['a.md' => 'the user\'s']);
+        \symlink($outside->dir, $this->cache->path('one'));
+        \symlink($outside->dir, $this->cache->path('two'));
+
+        $files->rename($this->cache->path('one'), $this->cache->path('two'), overwrite: true);
+
+        $this->assertTrue(\is_link($this->cache->path('two')));
+        $this->assertFalse(\is_link($this->cache->path('one')));
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('a.md')));
+    }
+
+    public function testAFolderNotMovedLeavesTheOneItWouldReplaceAsItWas(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        \mkdir($this->cache->path('locked/inner'), recursive: true);
+        \file_put_contents($this->cache->path('locked/inner/a.md'), 'moved, if it could be');
+        \mkdir($this->cache->path('proj'));
+        \file_put_contents($this->cache->path('proj/mine.md'), 'the user\'s');
+        \chmod($this->cache->path('locked'), permissions: 0o500); // inner cannot leave it: set aside first, then refused
+        try {
+            $files->rename($this->cache->path('locked/inner'), $this->cache->path('proj'), overwrite: true);
+            $this->fail('not moved');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('Cannot rename', $e->getMessage());
+        } finally {
+            \chmod($this->cache->path('locked'), permissions: 0o755);
+        }
+
+        $this->assertSame('the user\'s', \file_get_contents($this->cache->path('proj/mine.md')), 'put back');
+        $this->assertFileExists($this->cache->path('locked/inner/a.md'));
+        $this->assertSame(
+            ['locked', 'proj'],
+            \array_values(\array_filter((array) \scandir($this->cache->dir), static fn (string $name): bool => \in_array($name, ['locked', 'proj'], strict: true) || \str_contains($name, 'replaced'))),
+            'nothing left aside',
+        );
+    }
+
+    public function testAFolderRefusedThenMadeIsSentWhereverItWasMovedMeanwhile(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->fail['made'] = 'permission denied';
+        $files->mkdir($this->cache->path('made')); // refused: kept unsent
+        $this->assertSame(1, $files->pending());
+        $this->transport->hold = true;
+        $files->mkdir($this->cache->path('made')); // asked again
+        $files->rename($this->cache->path('made'), $this->cache->path('moved'));
+        $this->transport->release();
+
+        $this->assertSame(0, $files->pending(), 'made there, then moved: nothing left unsent');
     }
 }
