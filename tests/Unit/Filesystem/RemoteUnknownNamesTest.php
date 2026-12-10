@@ -221,6 +221,16 @@ final class RemoteUnknownNamesTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->cache->path('old')));
     }
 
+    public function testAListingWithoutAStaleNameEndsIt(): void
+    {
+        $this->cache->write('old', content: 'stale: the server removed it before the index was lost');
+        $files = $this->transport->filesystem($this->cache->dir);
+
+        $files->listed($this->cache->dir); // all the root's learnt, and `old` the server has no more
+
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-index-lost.json'), 'nothing stale left');
+    }
+
     public function testWithTheIndexLostTheWalkVouchesForNothing(): void
     {
         $this->cache->write('dst/sub', content: 'stale: a session\'s whose index was lost');

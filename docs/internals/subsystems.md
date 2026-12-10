@@ -311,11 +311,11 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   folder of theirs goes, with nothing lost. Only with the index lost (read
   back empty, the cache holding something of its own) may a name be a stale
   one of the server's: one that stood here as it was lost, kept in
-  `.porta/remote-index-lost.json` (written before the index, or neither)
-  until the index learns it — any other was made since. The walk lands
-  nothing in a folder not here as it lands; it is asked again only for what
-  it held back that a save did not.
-
+  `.porta/remote-index-lost.json` until the index learns it, or a listing
+  of its folder says the server has it no more — any other was made since.
+  A mark that grows is written before the index, one that shrinks after it.
+  The walk lands nothing in a folder not here as it lands; it is asked again
+  only for what it held back that a save did not.
 - Saves are numbered too. A conflict keeps the number of the last save when
   its warning was first said: only a save after it overwrites, so one made
   before — queued behind the conflict, or sealed by a move — is checked

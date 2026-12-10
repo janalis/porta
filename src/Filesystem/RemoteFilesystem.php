@@ -739,6 +739,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $local = $this->absolute($dir);
         $seen = [];
         $failed = [];
+        $this->index->listedIn($dir, \array_map(static fn (RemoteEntry $entry): string => $entry->name, $entries));
         foreach ($entries as $entry) {
             $relative = RemotePaths::join($dir, $entry->name);
             if (!RemotePaths::isName($entry->name) || !RemotePaths::syncable($relative)) {

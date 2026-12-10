@@ -60,8 +60,10 @@ final class RemotePaths
         foreach (self::names('' === $dir ? $root : $root.'/'.$dir) as $name) {
             $relative = self::join($dir, $name);
             $absolute = $root.'/'.$relative;
-            $syncs = self::syncable($relative);
-            $paths = [...$paths, ...($syncs ? [$relative] : []), ...($syncs && \is_dir($absolute) && !\is_link($absolute) ? self::tree($root, $relative) : [])];
+            if (self::syncable($relative)) {
+                $paths[] = $relative;
+                \array_push($paths, ...\is_dir($absolute) && !\is_link($absolute) ? self::tree($root, $relative) : []);
+            }
         }
 
         return $paths;
