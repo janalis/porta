@@ -548,4 +548,40 @@ final class RemoteIndexTest extends TestCase
 
         $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['a']));
     }
+
+    /** @return iterable<string, array{\Closure(RemoteIndex): void}> */
+    public static function forgets(): iterable
+    {
+        yield 'forgotten' => [static fn (RemoteIndex $index) => $index->forget('a')];
+        yield 'removed alone' => [static fn (RemoteIndex $index) => $index->forgetEach(['a'])];
+        yield 'moved away' => [static fn (RemoteIndex $index) => $index->move('a', 'c')];
+    }
+
+    /** @param \Closure(RemoteIndex): void $forget */
+    #[DataProvider('forgets')]
+    public function testANameLearntThenGoneIsNotStaleAgain(\Closure $forget): void
+    {
+        $dir = new TempProject(['a' => 'stale', 'd/b' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+        $index->open();
+        $index->file('a', new RemoteStamp(1, 2), fetched: true); // learnt
+        $index->save();
+
+        $forget($index);
+        $index->save();
+
+        $this->assertSame(['a'], new RemoteIndex($dir->dir)->theUsers(['a']), 'one made there later is the user\'s');
+    }
+
+    public function testALossAllOfItTheUsersStaysOverWithTheIndexStillEmpty(): void
+    {
+        $dir = new TempProject(['notes.md' => 'mine']);
+        $index = new RemoteIndex($dir->dir);
+        $index->open();
+
+        $index->listedIn('', []); // the server has none of it
+        $index->save();
+
+        $this->assertSame(['notes.md'], new RemoteIndex($dir->dir)->theUsers(['notes.md']));
+    }
 }

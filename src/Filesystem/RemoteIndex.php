@@ -47,9 +47,6 @@ final class RemoteIndex
      */
     private ?array $onDisk = [];
 
-    /** Whether a name went from {@see $stale} unlearnt — forgotten, gone there: the mark, read back, would say it still. */
-    private bool $dropped = false;
-
     private const string LOST = '.porta/remote-index-lost.json';
 
     /** Whether anything but Porta's own and the Finder's stood here as the index was made: what a lost one leaves. */
@@ -112,7 +109,7 @@ final class RemoteIndex
     public function move(string $from, string $to): void
     {
         $this->entries();
-        $this->drop(RemotePaths::movedKeys(RemotePaths::without($this->stale, $to), $from, $to)); // as stale where it went
+        $this->stale = RemotePaths::movedKeys(RemotePaths::without($this->stale, $to), $from, $to); // as stale where it went
         foreach ($this->entries() as $relative => $entry) {
             $moved = self::moved((string) $relative, $from, $to); // a folder named `2024` is an int key
             if (null !== $moved) {
@@ -204,14 +201,14 @@ final class RemoteIndex
             return; // nothing went: the index is not copied
         }
         $this->entries = \array_diff_key($this->entries(), \array_flip($paths));
-        $this->drop(\array_diff_key($this->stale, \array_flip($paths)));
+        $this->stale = \array_diff_key($this->stale, \array_flip($paths));
     }
 
     /** $relative, and everything under it, is gone. */
     public function forget(string $relative): void
     {
         $this->entries = \array_filter($this->entries(), static fn (int|string $known): bool => null === self::moved((string) $known, $relative, $relative), \ARRAY_FILTER_USE_KEY);
-        $this->drop(RemotePaths::without($this->stale, $relative)); // gone: one made there later is the user's
+        $this->stale = RemotePaths::without($this->stale, $relative); // gone: one made there later is the user's
     }
 
     /**
@@ -227,14 +224,7 @@ final class RemoteIndex
         $listed = \array_fill_keys(\array_map(static fn (string $name): string => RemotePaths::join($dir, $name), $names), value: true);
         $gone = \array_filter($this->stale, static fn (int|string $path): bool => RemotePaths::parent((string) $path) === $dir && !\array_key_exists($path, $listed), \ARRAY_FILTER_USE_KEY);
         // One pass, each path's folders asked: a listing that drops thousands is not thousands of passes.
-        $this->drop([] === $gone ? $this->stale : \array_filter($this->stale, static fn (int|string $path): bool => !self::isUnder((string) $path, $gone), \ARRAY_FILTER_USE_KEY));
-    }
-
-    /** @param array<array-key, true> $stale what may be stale now: a name gone from it unlearnt, the mark to say so */
-    private function drop(array $stale): void
-    {
-        $this->dropped = $this->dropped || [] !== \array_diff_key($this->stale, $stale);
-        $this->stale = $stale;
+        $this->stale = [] === $gone ? $this->stale : \array_filter($this->stale, static fn (int|string $path): bool => !self::isUnder((string) $path, $gone), \ARRAY_FILTER_USE_KEY);
     }
 
     /**
@@ -294,9 +284,8 @@ final class RemoteIndex
             $grew = null === $this->onDisk || [] !== \array_diff_key($this->stale, $this->onDisk);
             $safe = !$grew || $this->markAs(($this->onDisk ?? []) + $this->stale) || [] === $this->stale;
             $written = $safe && $this->write();
-            // Only learnt since: the index says them now, a mark saying more says nothing wrong — not rewritten.
-            $wrong = $this->dropped || ([] === $this->stale && [] !== $this->onDisk);
-            \array_map(fn (): bool => $this->markAs($this->stale), \array_filter([$written && $wrong && $this->onDisk !== $this->stale]));
+            // Exact once the index is: a name it learnt, then forgot, a mark saying more would make stale again.
+            \array_map(fn (): bool => $this->markAs($this->stale), \array_filter([$written && $this->onDisk !== $this->stale]));
         }
     }
 
@@ -307,15 +296,16 @@ final class RemoteIndex
     }
 
     /**
-     * The mark beside the index to say $stale — gone when nothing: whether it does.
+     * The mark beside the index to say $stale — gone when nothing, but for an
+     * index still empty, which without it would read as lost anew: whether it does.
      *
      * @param array<array-key, true> $stale
      */
     private function markAs(array $stale): bool
     {
-        $said = [] === $stale ? $this->unmark() : JsonFile::writeInProject($this->fs, $this->root, $this->root.'/'.self::LOST, RemotePaths::paths($stale));
+        $gone = [] === $stale && [] !== $this->entries;
+        $said = $gone ? $this->unmark() : JsonFile::writeInProject($this->fs, $this->root, $this->root.'/'.self::LOST, RemotePaths::paths($stale));
         $this->onDisk = $said ? $stale : null; // failed: said again at the next save
-        $this->dropped = $this->dropped && (!$said || $stale !== $this->stale);
 
         return $said;
     }
