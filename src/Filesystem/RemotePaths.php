@@ -221,8 +221,8 @@ final class RemotePaths
 
     /**
      * Take away, from $relative down, what is the server's — $relative
-     * itself, a stale one where the server has the other kind or nothing,
-     * and each of $known under it — each file through $remove, then each
+     * itself if it is not known as a folder (unknown, a stale one where the
+     * server has the other kind or nothing), and each of $known under it — each file through $remove, then each
      * folder once empty. What else is there stays, with the folders that
      * hold it: a later listing takes them away once it is gone. Only a
      * folder on the way to one of $known is read; a folder is never
@@ -254,21 +254,43 @@ final class RemotePaths
     /**
      * @param array<array-key, bool> $known path => whether a folder
      *
-     * @return list<string> those of $known seen gone from here — or made
-     *                      the other kind, a link too: the user's then —
-     *                      not under a folder that cannot be read or
-     *                      searched, where nothing is seen
+     * @return list<string> those of $known seen gone from here — not under a
+     *                      folder that cannot be read or searched, where
+     *                      nothing is seen. One made the other kind here is
+     *                      the user's, and known still: what the server
+     *                      lands there is refused, never fetched over it.
      */
     public static function goneHere(string $root, array $known): array
+    {
+        return self::seen($root, $known, static fn (string $here): bool => !self::present($here));
+    }
+
+    /**
+     * @param array<array-key, bool> $known path => whether a folder
+     *
+     * @return list<string> those of $known no longer the server's here:
+     *                      gone, or made the other kind — a link too
+     */
+    public static function notTheServersHere(string $root, array $known): array
+    {
+        return self::seen($root, $known, static fn (string $here, string $path): bool => !self::present($here) || \is_link($here) || \is_dir($here) !== $known[$path]);
+    }
+
+    /**
+     * @param array<array-key, bool> $known
+     * @param \Closure(string, string): bool $not $root's path, the relative one
+     *
+     * @return list<string>
+     */
+    private static function seen(string $root, array $known, \Closure $not): array
     {
         /** @var array<string, string> $folders */
         $folders = [];
 
-        return \array_values(\array_filter(self::paths($known), static function (string $path) use ($root, $known, &$folders): bool {
+        return \array_values(\array_filter(self::paths($known), static function (string $path) use ($root, $not, &$folders): bool {
             $above = self::folderState($root, \dirname($path), $folders);
-            $here = $root.'/'.$path;
 
-            return self::GONE === $above || (self::OPEN === $above && (!self::present($here) || (\is_dir($here) && !\is_link($here)) !== $known[$path]));
+            return self::GONE === $above || (self::OPEN === $above && $not($root.'/'.$path, $path));
         }));
     }
 
