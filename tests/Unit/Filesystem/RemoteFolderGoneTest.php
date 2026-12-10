@@ -36,6 +36,29 @@ final class RemoteFolderGoneTest extends TestCase
         $this->transport = new FakeRemoteTransport($this->server->dir);
     }
 
+    public function testAFolderMadeHereIsNotListedBeforeTheServerMadeIt(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->mkdir($this->cache->path('made')); // its make waits behind the link
+
+        foreach (\range(1, 3) as $round) {
+            $files->poll(); // every folder in turn
+        }
+
+        $this->assertNotContains('list made', $this->transport->calls, 'not there yet: the server would say nothing is');
+        $this->transport->release();
+        $this->assertDirectoryExists($this->server->path('made'), 'made there');
+        $this->assertStringNotContainsString('Cannot read', $this->flashText($status));
+        $this->transport->calls = [];
+        foreach (\range(1, 3) as $round) {
+            $files->poll();
+        }
+        $this->assertContains('list made', $this->transport->calls, 'made, it is in the rotation');
+    }
+
     public function testAFolderGoneTakesAwayWhatWasTheServersAndKeepsWhatWasMadeOutsidePorta(): void
     {
         $disk = new FailingDisk();

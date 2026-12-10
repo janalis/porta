@@ -523,7 +523,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $dirs[] = $others[($this->pollCursor + $i) % $count];
         }
         $this->pollCursor += self::POLL_BATCH;
-        foreach (\array_slice(\array_values(\array_unique($dirs)), offset: 0, length: self::POLL_BATCH) as $dir) {
+        // Not one a change of ours is on its way to: a folder made here is not there yet, and what the server
+        // says of one moved or removed is out of date before it lands. Its make, once answered, asks for it.
+        $due = \array_filter(\array_unique($dirs), fn (string $dir): bool => !$this->queue->touches($dir));
+        foreach (\array_slice(\array_values($due), offset: 0, length: self::POLL_BATCH) as $dir) {
             $this->list($transport, $dir);
         }
     }
