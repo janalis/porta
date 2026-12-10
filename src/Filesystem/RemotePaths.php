@@ -254,6 +254,19 @@ final class RemotePaths
         return \file_exists($path) || \is_link($path);
     }
 
+    /**
+     * Throws if $path, or a folder between $root and it, is a link: Porta
+     * makes none in the cache, so it is the user's, and a write of the
+     * server's through it would land wherever it points ({@see
+     * Files::throughLink()}).
+     */
+    public static function refuseThroughALink(string $root, string $path): void
+    {
+        if (Files::throughLink($root, $path)) {
+            throw new IOException('reached through a link of the user\'s', path: $path);
+        }
+    }
+
     /** Throws if anything is still at $path: what the server never had, the user's. */
     public static function refuseLeft(string $path): void
     {

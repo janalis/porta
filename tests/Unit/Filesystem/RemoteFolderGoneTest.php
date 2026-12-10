@@ -554,6 +554,57 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertNull($this->index()->get('README.md'), 'not the server\'s');
     }
 
+    public function testAFetchThatLandsWhereALinkOfTheUsersNowIsWritesNothingThroughIt(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $outside = new TempProject(['bashrc' => 'the user\'s']);
+        $this->transport->hold = true;
+        $told = [];
+        $files->available(
+            $this->cache->path('README.md'),
+            static function () use (&$told): void {
+                $told[] = 'here';
+            },
+            static function () use (&$told): void {
+                $told[] = 'not';
+            },
+        );
+        \unlink($this->cache->path('README.md')); // the placeholder, swapped while its fetch is on its way
+        \symlink($outside->path('bashrc'), $this->cache->path('README.md'));
+
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)();
+        }
+
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('bashrc')), 'never written through');
+        $this->assertTrue(\is_link($this->cache->path('README.md')));
+        $this->assertNotSame(['here'], $told, 'not opened as the server\'s');
+        $this->assertStringContainsString('README.md', $this->flashText($status));
+    }
+
+    public function testAListingThatLandsInAKnownFolderNowALinkOfTheUsersWritesNothingThroughIt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        $outside = new TempProject();
+        $this->server->write('dst/new.md', content: 'new');
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+        while (!\in_array('list dst', $this->transport->calls, strict: true)) {
+            $files->poll();
+        }
+        new Filesystem()->remove($this->cache->path('dst'));
+        \symlink($outside->dir, $this->cache->path('dst')); // a known folder, swapped while its listing is on its way
+
+        $this->transport->held[\array_search('list dst', $this->transport->calls, strict: true)]();
+
+        $this->assertSame([], \array_values(\array_diff((array) \scandir($outside->dir), ['.', '..'])), 'nothing landed through it');
+    }
+
     public function testAFolderNamedInDigitsGoes(): void
     {
         $this->server->write('2024/x.md', content: 'x');

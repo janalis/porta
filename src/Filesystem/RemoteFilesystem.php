@@ -782,6 +782,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->takeAwayKnown([$relative], $gone); // refused below too: what went of it went
             RemotePaths::refuseLeft($path); // what could not be taken away, too
         }
+        RemotePaths::refuseThroughALink($this->realRoot, $this->absolute($relative)); // a folder above it, linked
     }
 
     /**
@@ -925,7 +926,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $here = $this->wroteHere(
                 $relative,
                 function () use ($relative, $answer, $listedFor): void {
-                    $this->fs->dumpFile($this->absolute($relative), $answer->bytes);
+                    $this->dumpHere($relative, $answer->bytes);
                     $this->index->file($relative, $answer->stamp, fetched: true);
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
                     // Written: the stamp listed for it stays asked for — its own, nothing else's.
@@ -937,6 +938,17 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // its HEAD) has asked for it once.
             $this->watchers->end($relative, here: $here, then: $then, failed: $failed); // told, not left waiting
         });
+    }
+
+    /**
+     * The server's $bytes written at $relative here — never through a link of
+     * the user's, which dumpFile() follows out of the project: a placeholder
+     * swapped for `-> ~/.bashrc` while its fetch was on its way. Throws then.
+     */
+    private function dumpHere(string $relative, string $bytes): void
+    {
+        RemotePaths::refuseThroughALink($this->realRoot, $this->absolute($relative));
+        $this->fs->dumpFile($this->absolute($relative), $bytes);
     }
 
     /**
@@ -1379,7 +1391,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         return;
                     }
                     $at = $this->unwritten($target, $queuedAt, $savedAt); // where it is now
-                    if (!$this->wroteHere(\implode(', ', $at), fn (): array => \array_map(fn (string $path) => $this->fs->dumpFile($this->absolute($path), $answer->bytes), $at))) {
+                    if (!$this->wroteHere(\implode(', ', $at), fn (): array => \array_map(fn (string $path) => $this->dumpHere($path, $answer->bytes), $at))) {
                         // Undone: not sent — the server would hold what is not here.
                         $this->undoStubs($target, $queuedAt, $savedAt);
                         $answered(null);
