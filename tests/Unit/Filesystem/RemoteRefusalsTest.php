@@ -512,7 +512,10 @@ final class RemoteRefusalsTest extends TestCase
         $this->transport->release();
         $this->transport->calls = [];
         $files->poll();
-        $this->assertSame(['list lib'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'list '))));
+        $this->assertSame(['list lib', 'list lib/new'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with(
+            $call,
+            'list ',
+        ))), 'and the one made in it, where it is now');
 
         $this->transport->down = 'connection lost';
         $files->listed($this->cache->path('docs')); // the link went: asked again once it is back

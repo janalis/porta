@@ -307,13 +307,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $target = $this->relative($to);
         RemotePaths::refuseALinkIn($from, null === $source && null !== $target);
         RemotePaths::refuseOntoALinkedFolder($from, $to);
-        // A folder onto one there: rename(2) refuses, and Symfony mirrors it in — a copy, refused as one is.
-        \array_map(fn () => RemotePaths::refuseUncopyable($from, $this->whyNotCopied($from, $to)), \array_filter([!\in_array(false, [\is_dir($from), \is_dir($to)], strict: true)]));
         // Out of the project, what is only the server's would be lost as its copy there is removed; into a
         // folder of the user's linked here, it would never be fetched. Only then is it walked. A move replaces
         // the name it lands at, link or not: the folder it lands in is what is asked.
         $walked = !\in_array(false, [\is_string($source), $this->nowhere($target, \dirname($this->absolute((string) $target)))], strict: true);
         \array_map(fn () => RemotePaths::refuseUnfetched($from, $this->unfetched(...)), \array_filter([$walked]));
+        RemotePaths::makeWayFor($this->fs, $from, $to, $overwrite); // never Symfony's mirror: rename(2) moves it whole
         $this->fs->rename($from, $to, $overwrite);
         if ($source === $target) {
             return; // renamed to itself, or outside the project both: nothing moved here
@@ -1296,12 +1295,17 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index->directory($relative);
         $this->index->save();
         $this->listed = \array_fill_keys($made, value: true) + $this->listed + \array_fill_keys($new, value: false);
+        $queuedAt = $this->marks->count(); // moved before its make answers, it is listed where it is then
         $this->change(
             $relative,
-            fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, $this->settled($relative, function (?string $error) use ($relative, $answered): void {
-                // Made there, one only asked is listed now: what the server had in it before, it has still.
+            fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, $this->settled($relative, function (?string $error) use ($relative, $answered, $queuedAt): void {
+                // Made there, one only asked — where it is now — is listed now, unless its listing is on its
+                // way: what the server had in it before, it has still.
                 $this->wanted += \array_fill_keys(
-                    \array_filter([$relative], fn (string $folder): bool => !\in_array(false, [null === $error, false === ($this->listed[$folder] ?? null)], strict: true)),
+                    \array_filter(
+                        $this->where($relative, $queuedAt),
+                        fn (string $folder): bool => !\in_array(false, [null === $error, false === ($this->listed[$folder] ?? null), !\array_key_exists($folder, $this->listing)], strict: true),
+                    ),
                     value: true,
                 );
                 $answered($error);

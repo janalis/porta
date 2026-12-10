@@ -193,6 +193,40 @@ final class RemotePaths
     }
 
     /**
+     * Way made for a move of $from to $to that rename(2) cannot make whole,
+     * and Symfony would mirror instead — a copy that can fail halfway, walk
+     * through a link, or copy a tree into itself. A folder is not moved into
+     * itself; a link is not moved onto a folder, which rename(2) cannot,
+     * and a mirror would copy what it points at; a folder moved, overwriting,
+     * onto a folder there — not the same one under another spelling —
+     * replaces it: removed first, links in it as names, as the mirror's
+     * delete would have.
+     */
+    // @mago-expect lint:no-boolean-flag-parameter -- rename()'s own overwrite, passed on
+    public static function makeWayFor(Filesystem $fs, string $from, string $to, bool $overwrite): void
+    {
+        $same = self::sameFile($from, $to); // a case-only rename on a case-insensitive disk
+        if (!\in_array(true, [$same, \is_link($from)], strict: true)) { // a link moves as a name: never into what it points at
+            self::refuseIntoItself($from, $to);
+        }
+        if (!\in_array(false, [\is_link($from), \is_dir($to)], strict: true)) {
+            throw new IOException(\sprintf('"%s" is a link: it is not moved onto a folder.', $from), path: $from);
+        }
+        if (!\in_array(false, [$overwrite, !$same, \is_dir($from), \is_dir($to), !\is_link($to)], strict: true)) {
+            $fs->remove($to);
+        }
+    }
+
+    /** Whether $a and $b are the same file — on the same device, the same inode — as each is reached. */
+    private static function sameFile(string $a, string $b): bool
+    {
+        $one = \file_exists($a) ? \stat($a) : false;
+        $other = \file_exists($b) ? \stat($b) : false;
+
+        return false !== $one && false !== $other && 0 !== $one['ino'] && [$one['dev'], $one['ino']] === [$other['dev'], $other['ino']];
+    }
+
+    /**
      * A folder is not moved onto a link of the user's to a folder: rename(2)
      * cannot, and what Symfony does instead — a mirror through the link —
      * would replace what it points at, outside the project perhaps.

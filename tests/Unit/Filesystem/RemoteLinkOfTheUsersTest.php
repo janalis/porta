@@ -621,7 +621,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->assertContains('list docs/new', $this->transport->calls, 'made there: listed now');
     }
 
-    public function testAFolderIsNotMovedOntoOneHoldingALinkOfTheUsersAtANameItHasToo(): void
+    public function testAFolderMovedOntoOneHoldingALinkOfTheUsersReplacesItNotWhatTheLinkPointsAt(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
@@ -630,15 +630,62 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files->available($this->cache->path('dst/sub/s.md'), static fn (): null => null);
         $outside = new TempProject(['s.md' => 'the user\'s']);
         \mkdir($this->cache->path('proj'));
-        \symlink($outside->dir, $this->cache->path('proj/sub')); // rename(2) refuses a full folder: Symfony mirrors through it
+        \symlink($outside->dir, $this->cache->path('proj/sub')); // rename(2) refuses a full folder: Symfony would mirror through it
+
+        $files->rename($this->cache->path('dst'), $this->cache->path('proj'), overwrite: true);
+
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('s.md')), 'not written through');
+        $this->assertFalse(\is_link($this->cache->path('proj/sub')), 'replaced: the link went as a name');
+        $this->assertSame('sub', \file_get_contents($this->cache->path('proj/sub/s.md')));
+    }
+
+    public function testAFolderIsNotMovedIntoItself(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
 
         try {
-            $files->rename($this->cache->path('dst'), $this->cache->path('proj'), overwrite: true);
-            $this->fail('refused: written over what it points at');
+            $files->rename($this->cache->path('dst'), $this->cache->path('dst/sub'), overwrite: true);
+            $this->fail('refused: mirrored into itself, then removed, it would be gone');
         } catch (IOException $e) {
-            $this->assertStringContainsString('through a link', $e->getMessage());
+            $this->assertStringContainsString('inside', $e->getMessage());
         }
 
-        $this->assertSame('the user\'s', \file_get_contents($outside->path('s.md')));
+        $this->assertDirectoryExists($this->cache->path('dst/sub'));
+        $this->assertFileExists($this->cache->path('dst/keep.md'));
+    }
+
+    public function testALinkOfTheUsersIsNotMovedOntoAFolder(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $outside = new TempProject(['a.md' => 'the user\'s']);
+        \symlink($outside->dir, $this->cache->path('home'));
+        \mkdir($this->cache->path('backup'));
+
+        try {
+            $files->rename($this->cache->path('home'), $this->cache->path('backup'), overwrite: true);
+            $this->fail('refused: mirrored, what it points at would be copied in');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('is a link', $e->getMessage());
+        }
+
+        $this->assertTrue(\is_link($this->cache->path('home')));
+        $this->assertFileDoesNotExist($this->cache->path('backup/a.md'));
+    }
+
+    public function testAFolderRenamedInAnotherCaseOnlyIsNotRemovedFirst(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        if (!\is_dir($this->cache->path('DST'))) {
+            $this->markTestSkipped('a case-sensitive disk: DST is another name');
+        }
+
+        $files->rename($this->cache->path('dst'), $this->cache->path('DST'), overwrite: true);
+
+        $this->assertFileExists($this->cache->path('DST/keep.md'), 'the same folder: renamed, not removed');
     }
 }
