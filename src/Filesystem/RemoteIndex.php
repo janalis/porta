@@ -256,7 +256,20 @@ final class RemoteIndex
         $this->entries();
         // Found lost: what stands here said at once, and the index written — a session that never saves leaves
         // the next to go on from it, not to take anew what the user made since.
-        \array_map(fn (): bool => $this->markAs(($this->onDisk ?? []) + $this->stale) && $this->write(), \array_filter([[] !== \array_diff_key($this->stale, $this->onDisk ?? [])]));
+        \array_map(fn (): bool => $this->markAs(($this->onDisk ?? []) + $this->stale) && $this->write(), \array_filter([
+            [] !== \array_diff_key($this->stale, $this->onDisk ?? []) || (!$this->sure && \file_exists($this->root.'/'.self::LOST)),
+        ]));
+    }
+
+    /**
+     * Whether the mark, $wanted, says more than it does — or is unsure, or
+     * wanted and not there: written before the index.
+     *
+     * @param array<array-key, true>|null $wanted
+     */
+    private function grew(?array $wanted): bool
+    {
+        return !$this->sure || [] !== \array_diff_key($this->stale, $this->onDisk ?? []) || (null !== $wanted && null === $this->onDisk);
     }
 
     /**
@@ -295,13 +308,12 @@ final class RemoteIndex
             // Never an index, read back, knowing less than its mark says may be stale: a name gone from both
             // would be the user's. A mark that grew says all it said and the more first; the index; then the
             // mark as it is now.
-            // Before it, only ever written, never taken away.
-            $grew = !$this->sure || [] !== \array_diff_key($this->stale, $this->onDisk ?? []);
-            $safe = !$grew || $this->markAs(($this->onDisk ?? []) + $this->stale) || [] === $this->stale;
-            $written = $safe && $this->write();
-            // Exact once the index is: a name it learnt, then forgot, a mark saying more would make stale again.
-            // Rewritten so at each save while anything is stale — the cost of a lost index, until it is over.
+            // Before it, only ever written, never taken away; one wanted, never left out.
             $wanted = $this->wanted();
+            $safe = !$this->grew($wanted) || $this->markAs(($this->onDisk ?? []) + $this->stale) || null === $wanted;
+            $written = $safe && $this->write();
+            // Made exact once the index is, whenever it differs: a name the index learnt, then forgot, a mark
+            // saying more would make stale again.
             \array_map(fn (): bool => $this->markAs($wanted), \array_filter([$written && $this->onDisk !== $wanted]));
         }
     }

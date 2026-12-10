@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteIndex;
 use Porta\Filesystem\RemoteStamp;
+use Porta\Tests\Support\FailingDisk;
 use Porta\Tests\Support\TempProject;
 
 /** What the server said of each path, kept across sessions. */
@@ -614,42 +615,6 @@ final class RemoteIndexTest extends TestCase
         $this->assertFileDoesNotExist($dir->path('.porta/remote-index-lost.json'));
     }
 
-    public function testAMarkUnsureIsNeverTakenAwayBeforeTheIndexIsWritten(): void
-    {
-        $dir = new TempProject(['a' => 'stale']);
-        $index = new RemoteIndex($dir->dir);
-        $index->open();
-        \unlink($dir->path('.porta/remote-index-lost.json'));
-        \mkdir($dir->path('.porta/remote-index-lost.json')); // a write fails: unsure
-        $index->file('b', new RemoteStamp(1, 2), fetched: true);
-        $index->save();
-        \rmdir($dir->path('.porta/remote-index-lost.json'));
-        \file_put_contents($dir->path('.porta/remote-index-lost.json'), '["a"]');
-        \unlink($dir->path('.porta/remote-index.json'));
-        \mkdir($dir->path('.porta/remote-index.json')); // and now the index cannot be written
-
-        $index->listedIn('', ['b']); // nothing stale
-        $index->save();
-
-        $this->assertFileExists($dir->path('.porta/remote-index-lost.json'), 'the index on disk not written: its mark kept');
-    }
-
-    public function testAMarkThatFailedIsWrittenAgainThoughNothingChanged(): void
-    {
-        $dir = new TempProject(['a' => 'stale', 'c' => 'stale']);
-        $index = new RemoteIndex($dir->dir);
-        $index->open();
-        \unlink($dir->path('.porta/remote-index-lost.json'));
-        \mkdir($dir->path('.porta/remote-index-lost.json')); // it cannot be written
-        $index->file('c', new RemoteStamp(1, 2), fetched: true);
-        $index->save();
-        \rmdir($dir->path('.porta/remote-index-lost.json'));
-
-        $index->save();
-
-        $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['a']));
-    }
-
     public function testAMarkUnreadableBesideAnIndexGoes(): void
     {
         $dir = new TempProject(['.porta/remote-index.json' => '{"a": {"dir": false, "size": 1, "mtime": 2, "fetched": true}}', '.porta/remote-index-lost.json' => 'garbled']);
@@ -671,5 +636,65 @@ final class RemoteIndexTest extends TestCase
         $index->save();
 
         $this->assertSame(['x'], new RemoteIndex($dir->dir)->theUsers(['x']), 'x, made later, is the user\'s');
+    }
+
+    public function testAMarkUnsureIsNeverTakenAwayBeforeTheIndexIsWritten(): void
+    {
+        $dir = new TempProject(['a' => 'stale', 'c' => 'stale']);
+        $disk = new FailingDisk();
+        $index = new RemoteIndex($dir->dir, $disk);
+        $index->open();
+        $disk->fail = ['remote-index-lost.json'];
+        $index->file('c', new RemoteStamp(1, 2), fetched: true);
+        $index->save(); // the index written, its mark made exact: failed, unsure
+        $disk->fail = ['remote-index.json'];
+
+        $index->file('a', new RemoteStamp(1, 2), fetched: true); // nothing stale now
+        $index->save();
+
+        $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['a']), 'the index on disk does not know a: its mark says it still');
+    }
+
+    public function testAMarkThatFailedIsWrittenAgainThoughNothingChanged(): void
+    {
+        $dir = new TempProject(['a' => 'stale', 'c' => 'stale']);
+        $disk = new FailingDisk();
+        $index = new RemoteIndex($dir->dir, $disk);
+        $index->open();
+        $disk->fail = ['remote-index-lost.json'];
+        $index->file('c', new RemoteStamp(1, 2), fetched: true);
+        $index->save();
+        $disk->fail = [];
+
+        $index->save();
+
+        $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['a']), 'said again: a stale still');
+    }
+
+    public function testAnIndexForgottenWholeIsNeverWrittenEmptyPastItsMark(): void
+    {
+        $dir = new TempProject(['a' => 'stale', 'notes.md' => 'mine']);
+        $disk = new FailingDisk();
+        $index = new RemoteIndex($dir->dir, $disk);
+        $index->open();
+        $index->file('a', new RemoteStamp(1, 2), fetched: true);
+        $index->listedIn('', ['a']); // notes.md: the user's
+        $index->save();
+        $disk->fail = ['remote-index-lost.json'];
+
+        $index->forget('a');
+        $index->save();
+
+        $this->assertSame(['notes.md'], new RemoteIndex($dir->dir)->theUsers(['notes.md']), 'read back, not lost anew');
+    }
+
+    public function testAMarkOfALossBeforeIsMadeEmptyAsALossAnewOpens(): void
+    {
+        $dir = new TempProject(['.porta/remote-index-lost.json' => '["x"]']); // the index gone, nothing here
+        new RemoteIndex($dir->dir)->open(); // a session that never saves
+
+        \file_put_contents($dir->path('x'), 'mine');
+
+        $this->assertSame(['x'], new RemoteIndex($dir->dir)->theUsers(['x']));
     }
 }
