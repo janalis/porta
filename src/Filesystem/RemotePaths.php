@@ -149,15 +149,15 @@ final class RemotePaths
      * is: found halfway, what was copied before it would be left behind.
      * What cannot be read — a folder that cannot be listed, or what one that
      * cannot be searched holds — something neither a file nor a folder (a
-     * FIFO would block the loop), and, where $unfetched is given (no server
-     * copy lands at the target), a placeholder: its bytes are not here.
+     * FIFO would block the loop), and what $unfetched says is a placeholder
+     * no server copy lands for: its bytes are not here.
      * Search access is not asked of a folder: PHP on Windows says none has it. A link in it is left
      * out of the copy, so not looked into. A second walk of the source,
      * which the copy walks again: what it saves is a copy left half done.
      *
-     * @param ?\Closure(string): bool $unfetched
+     * @param \Closure(string): bool $unfetched
      */
-    public static function refuseUncopyable(string $source, ?\Closure $unfetched): void
+    public static function refuseUncopyable(string $source, \Closure $unfetched): void
     {
         $dir = \is_dir($source);
         $open = \is_readable($source); // a folder that lists but cannot be searched: what it holds is not
@@ -165,7 +165,7 @@ final class RemotePaths
         $why = match (true) {
             !$open || false === $names => 'cannot be read',
             !$dir && !\is_file($source) => 'is not a file or a folder',
-            null !== $unfetched && $unfetched($source) => 'is not fetched yet',
+            $unfetched($source) => 'is not fetched yet',
             default => null,
         };
         if (null !== $why) {
@@ -173,6 +173,24 @@ final class RemotePaths
         }
         foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
             \is_link($source.'/'.$name) ? null : self::refuseUncopyable($source.'/'.$name, $unfetched);
+        }
+    }
+
+    /**
+     * What a move would lose is refused before anything moves: a placeholder
+     * in $path — or $path itself — that $unfetched says lands nowhere. A link
+     * in it moves as a name, so is not looked into.
+     *
+     * @param \Closure(string): bool $unfetched
+     */
+    public static function refuseUnfetched(string $path, \Closure $unfetched): void
+    {
+        if ($unfetched($path)) {
+            throw new IOException(\sprintf('"%s" is not fetched yet.', $path), path: $path);
+        }
+        $names = \is_dir($path) && !\is_link($path) ? self::list($path) : [];
+        foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
+            self::refuseUnfetched($path.'/'.$name, $unfetched);
         }
     }
 

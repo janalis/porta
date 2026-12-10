@@ -712,6 +712,7 @@ final class RemoteFilesystemTest extends TestCase
     {
         $files = $this->files();
         $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null); // fetched: a placeholder is refused
 
         $files->rename($this->cache->path('README.md'), $this->cache->path('.porta/README.md'));
 

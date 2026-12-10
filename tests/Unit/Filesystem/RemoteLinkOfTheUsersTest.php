@@ -38,7 +38,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
 
     private function index(): RemoteIndex
     {
-        return new RemoteIndex($this->cache->path('.porta/remote-index.json'));
+        return new RemoteIndex($this->cache->dir);
     }
 
     public function testALinkOfTheUsersAtANameTheIndexNeverKnewIsRefusedNotRemoved(): void
@@ -109,12 +109,14 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files->listed($this->cache->path('dst/sub'));
         $files->poll(); // the session's first round
         $this->transport->hold = true;
+        $polls = 0;
         do { // the others answered as they come: one held holds the poll
             while ([] !== $this->transport->held) {
                 \array_shift($this->transport->held)();
             }
             $this->transport->calls = [];
             $files->poll();
+            $this->assertLessThan(20, ++$polls, 'dst is listed in turn');
         } while (!\in_array('list dst', $this->transport->calls, strict: true));
         $outside = new TempProject(['keep.md' => 'the user\'s', 'sub/s.md' => 'the user\'s']);
         new Filesystem()->remove($this->cache->path('dst'));
@@ -176,8 +178,10 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->server->write('dst/new.md', content: 'new');
         $this->transport->hold = true;
         $this->transport->calls = [];
+        $polls = 0;
         while (!\in_array('list dst', $this->transport->calls, strict: true)) {
             $files->poll();
+            $this->assertLessThan(20, ++$polls, 'dst is listed in turn');
         }
         new Filesystem()->remove($this->cache->path('dst'));
         \symlink($outside->dir, $this->cache->path('dst')); // a known folder, swapped while its listing is on its way
@@ -185,5 +189,61 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->transport->held[\array_search('list dst', $this->transport->calls, strict: true)]();
 
         $this->assertSame([], \array_values(\array_diff((array) \scandir($outside->dir), ['.', '..'])), 'nothing landed through it');
+    }
+
+    public function testAPlaceholderCopiedOntoALinkOfTheUsersDeepInTheTargetIsRefusedBeforeAnyStub(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs')); // docs/a.md: a placeholder
+        $outside = new TempProject();
+        \mkdir($this->cache->path('dst/docs')); // the user's, merged onto
+        \symlink($outside->path('a.md'), $this->cache->path('dst/docs/a.md'));
+
+        try {
+            $files->copy($this->cache->path('docs'), $this->cache->path('dst/docs'));
+            $this->fail('refused: its server copy would land through a link');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('not fetched', $e->getMessage());
+        }
+
+        $this->assertFileDoesNotExist($outside->path('a.md'), 'no stub through it');
+    }
+
+    public function testAPlaceholderMovedIntoAFolderOfTheUsersLinkedHereIsRefused(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $outside = new TempProject();
+        \symlink($outside->dir, $this->cache->path('lib'));
+
+        try {
+            $files->rename($this->cache->path('README.md'), $this->cache->path('lib/README.md'));
+            $this->fail('refused: never fetched through it');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('not fetched', $e->getMessage());
+        }
+
+        $this->assertFileDoesNotExist($outside->path('README.md'));
+        $this->assertFileExists($this->cache->path('README.md'), 'left where it was');
+    }
+
+    public function testAPlaceholderMovedOutOfTheProjectIsRefusedAndTheServersCopyKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $outside = new TempProject();
+
+        try {
+            $files->rename($this->cache->path('docs'), $outside->path('docs')); // a.md in it never fetched
+            $this->fail('refused: the server\'s copy would go, and only an empty file come out');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('a.md', $e->getMessage());
+        }
+
+        $this->assertFileExists($this->server->path('docs/a.md'), 'not removed there');
+        $this->assertDirectoryDoesNotExist($outside->path('docs'));
+        $this->assertDirectoryExists($this->cache->path('docs'));
     }
 }

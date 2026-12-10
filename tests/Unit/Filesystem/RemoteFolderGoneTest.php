@@ -84,7 +84,7 @@ final class RemoteFolderGoneTest extends TestCase
 
     private function index(): RemoteIndex
     {
-        return new RemoteIndex($this->cache->path('.porta/remote-index.json'));
+        return new RemoteIndex($this->cache->dir);
     }
 
     /**

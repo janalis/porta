@@ -15,15 +15,15 @@ final class RemoteIndexTest extends TestCase
     public function testItRemembersFilesAndDirectoriesAcrossSessions(): void
     {
         $dir = new TempProject();
-        $index = new RemoteIndex($dir->path('index.json'));
+        $index = new RemoteIndex($dir->dir);
 
         $index->directory('src');
         $index->file('src/A.php', new RemoteStamp(12, 34), fetched: true);
         $index->file('B.php', new RemoteStamp(5, 6), fetched: false);
-        $this->assertNull(new RemoteIndex($dir->path('index.json'))->get('src'), 'nothing is written before a save');
+        $this->assertNull(new RemoteIndex($dir->dir)->get('src'), 'nothing is written before a save');
         $index->save();
 
-        $again = new RemoteIndex($dir->path('index.json'));
+        $again = new RemoteIndex($dir->dir);
         $this->assertSame(['dir' => true, 'size' => 0, 'mtime' => 0, 'fetched' => true], $again->get('src'));
         $this->assertEquals(new RemoteStamp(12, 34), $again->stamp('src/A.php'));
         $this->assertNull($again->stamp('B.php'), 'no content here: nothing it was fetched at');
@@ -39,8 +39,8 @@ final class RemoteIndexTest extends TestCase
         $dir = new TempProject();
         $entry = ['dir' => false, 'size' => 1, 'mtime' => 1, 'fetched' => false];
         // A hand-edited or corrupted index: dirname('/x') is '/', and dirname('/') is '/' again.
-        \file_put_contents($dir->path('index.json'), \json_encode(['/x' => $entry, 'dst/a.md' => $entry, 'dst' => ['dir' => true] + $entry], \JSON_THROW_ON_ERROR));
-        $index = new RemoteIndex($dir->path('index.json'));
+        $dir->write(RemoteIndex::FILE, content: \json_encode(['/x' => $entry, 'dst/a.md' => $entry, 'dst' => ['dir' => true] + $entry], \JSON_THROW_ON_ERROR));
+        $index = new RemoteIndex($dir->dir);
 
         $this->assertSame(['dst/a.md' => false, 'dst' => true], $index->under(['dst']), 'and returns');
         $this->assertSame([], $index->under([]));
@@ -51,7 +51,7 @@ final class RemoteIndexTest extends TestCase
         $dir = new TempProject();
         $outside = new TempProject();
         \symlink($outside->dir, $dir->path('.porta')); // a clone's: aims Porta's own writes anywhere
-        $index = new RemoteIndex($dir->path('.porta/remote-index.json'));
+        $index = new RemoteIndex($dir->dir);
         $index->directory('src');
 
         $index->save();
@@ -62,14 +62,14 @@ final class RemoteIndexTest extends TestCase
     public function testMovingAndForgettingTakeEverythingUnder(): void
     {
         $dir = new TempProject();
-        $index = new RemoteIndex($dir->path('index.json'));
+        $index = new RemoteIndex($dir->dir);
         $index->directory('src');
         $index->file('src/A.php', new RemoteStamp(1, 1), fetched: true);
         $index->file('srcx.php', new RemoteStamp(1, 1), fetched: true);
 
         $index->move('src', to: 'lib');
         $index->save();
-        $this->assertNotNull(new RemoteIndex($dir->path('index.json'))->get('lib/A.php'), 'a move is saved');
+        $this->assertNotNull(new RemoteIndex($dir->dir)->get('lib/A.php'), 'a move is saved');
 
         $this->assertNull($index->get('src/A.php'));
         $this->assertNotNull($index->get('lib/A.php'));
@@ -82,26 +82,27 @@ final class RemoteIndexTest extends TestCase
         $this->assertNull($index->get('lib'));
         $this->assertNull($index->get('lib/A.php'));
         $this->assertNotNull($index->get('srcx.php'));
-        $this->assertNull(new RemoteIndex($dir->path('index.json'))->get('lib/A.php'), 'and it is saved');
+        $this->assertNull(new RemoteIndex($dir->dir)->get('lib/A.php'), 'and it is saved');
     }
 
     public function testAMalformedFileReadsAsWhatCanBeRead(): void
     {
-        $dir = new TempProject(['index.json' => '{"b": 3, "0": {"dir": true}, "a": {"dir": false, "size": "7", "fetched": true}}']);
+        $dir = new TempProject([RemoteIndex::FILE => '{"b": 3, "0": {"dir": true}, "a": {"dir": false, "size": "7", "fetched": true}}']);
 
-        $index = new RemoteIndex($dir->path('index.json'));
+        $index = new RemoteIndex($dir->dir);
 
         $this->assertSame(['dir' => false, 'size' => 0, 'mtime' => 0, 'fetched' => true], $index->get('a'));
         $this->assertNull($index->get('b'));
         $this->assertSame(['dir' => true, 'size' => 0, 'mtime' => 0, 'fetched' => false], $index->get('0'), 'a path of digits is a path: JSON hands it back as an int key');
-        $this->assertNull(new RemoteIndex($dir->path('missing.json'))->get('a'));
+        $none = new TempProject();
+        $this->assertNull(new RemoteIndex($none->dir)->get('a'), 'none kept: nothing known');
     }
 
     /** A top-level folder named by digits — `2024/` in a site's uploads — moves and is forgotten like any other. */
     public function testAPathOfDigitsMovesAndIsForgotten(): void
     {
         $dir = new TempProject();
-        $index = new RemoteIndex($dir->path('index.json'));
+        $index = new RemoteIndex($dir->dir);
         $index->directory('2024');
         $index->file('a.txt', new RemoteStamp(1, 1), fetched: true);
 
@@ -118,15 +119,15 @@ final class RemoteIndexTest extends TestCase
     public function testRecordingFirstStillKeepsWhatWasSaved(): void
     {
         $dir = new TempProject();
-        $first = new RemoteIndex($dir->path('index.json'));
+        $first = new RemoteIndex($dir->dir);
         $first->directory('kept');
         $first->save();
 
-        $second = new RemoteIndex($dir->path('index.json'));
+        $second = new RemoteIndex($dir->dir);
         $second->directory('added');
         $second->save();
 
-        $this->assertNotNull(new RemoteIndex($dir->path('index.json'))->get('kept'));
+        $this->assertNotNull(new RemoteIndex($dir->dir)->get('kept'));
     }
 
     public function testMovedRerootsOnlyWhatIsUnder(): void

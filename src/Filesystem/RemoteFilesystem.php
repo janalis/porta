@@ -55,7 +55,6 @@ use Symfony\Component\Filesystem\Filesystem;
 #[AsTaggedItem(priority: 240)]
 final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 {
-    private const string INDEX = '.porta/remote-index.json';
     public const float POLL_SECONDS = 3.0;
     /** How many directories one poll re-lists. */
     private const int POLL_BATCH = 2;
@@ -139,7 +138,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         private readonly Filesystem $fs = new Filesystem(),
     ) {
         $this->realRoot = Files::canonical($rootDir);
-        $this->index = new RemoteIndex($this->realRoot.'/'.self::INDEX, $fs);
+        $this->index = new RemoteIndex($this->realRoot, $fs);
         $this->queue = new ChangeQueue();
         $this->marks = new ChangeMarks();
         $this->watchers = new FetchWatchers();
@@ -307,6 +306,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $source = $this->relative($from);
         RemotePaths::refuseALinkIn($from, null === $source && null !== $this->relative($to));
+        RemotePaths::refuseUnfetched($from, $this->landsNowhere($from, $to)); // its server copy would be lost, or never land
         $this->fs->rename($from, $to, $overwrite);
         $target = $this->relative($to);
         if ($source === $target) {
@@ -376,10 +376,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function copy(string $source, string $target): void
     {
         RemotePaths::refuseIntoItself($source, $target);
-        // No server copy lands outside the project, nor through a link of the user's ({@see dumpHere()}).
-        $relative = $this->relative($target); // spelled as the root is: /var is /private/var on macOS
-        $landsNone = \in_array(true, [null === $relative, Files::throughLink($this->realRoot, $this->absolute((string) $relative))], strict: true);
-        RemotePaths::refuseUncopyable($source, $landsNone ? fn (string $path): bool => null !== $this->placeholder($path) : null);
+        RemotePaths::refuseUncopyable($source, $this->landsNowhere($source, $target));
         $this->copyHere($source, $target);
         $relative = $this->relative($target);
         if (null !== $relative) {
@@ -942,6 +939,24 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // its HEAD) has asked for it once.
             $this->watchers->end($relative, here: $here, then: $then, failed: $failed); // told, not left waiting
         });
+    }
+
+    /**
+     * Whether a path in $source is a placeholder whose server copy lands
+     * nowhere at its place under $target: outside the project, or reached
+     * through a link of the user's ({@see dumpHere()}) — a link deep in a
+     * folder copied or moved onto too. Its bytes are not here.
+     *
+     * @return \Closure(string): bool
+     */
+    private function landsNowhere(string $source, string $target): \Closure
+    {
+        return function (string $path) use ($source, $target): bool {
+            $relative = $this->relative($target.\substr($path, \strlen($source))); // as the root is spelled: /var is /private/var
+            $nowhere = \in_array(true, [null === $relative, Files::throughLink($this->realRoot, $this->absolute((string) $relative))], strict: true);
+
+            return !\in_array(false, [null !== $this->placeholder($path), $nowhere], strict: true);
+        };
     }
 
     /**

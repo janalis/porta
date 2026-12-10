@@ -26,10 +26,17 @@ final class RemoteIndex
     /** @var array<array-key, array{dir: bool, size: int, mtime: int, fetched: bool}>|null null until first asked; a path of digits is an int key */
     private ?array $entries = null;
 
+    /** Where it is kept, in the project: Porta's own. */
+    public const string FILE = '.porta/remote-index.json';
+
+    private readonly string $file;
+
     public function __construct(
-        private readonly string $file,
+        private readonly string $root,
         private readonly Filesystem $fs = new Filesystem(),
-    ) {}
+    ) {
+        $this->file = $root.'/'.self::FILE;
+    }
 
     /** @return array{dir: bool, size: int, mtime: int, fetched: bool}|null */
     public function get(string $relative): ?array
@@ -158,7 +165,7 @@ final class RemoteIndex
     {
         if (null !== $this->entries) {
             // Porta's own, in the project's `.porta/`: never written through a link there.
-            JsonFile::writeInProject($this->fs, \dirname($this->file, levels: 2), $this->file, $this->entries);
+            JsonFile::writeInProject($this->fs, $this->root, $this->file, $this->entries);
         }
     }
 
