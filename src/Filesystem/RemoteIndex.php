@@ -66,12 +66,25 @@ final class RemoteIndex
     {
         $entry = $this->get($relative);
 
-        return null === $entry || !$entry['fetched'] ? null : new RemoteStamp($entry['size'], $entry['mtime']);
+        return null === $entry || !($entry['fetched'] || $entry['dir']) ? null : new RemoteStamp($entry['size'], $entry['mtime']);
     }
 
-    public function directory(string $relative): void
+    /**
+     * Folder $relative is on the server — $listed once what is in it is
+     * known here, by its listing or the walk, or as it was made here new (a
+     * folder's `fetched`); a folder known listed stays so.
+     */
+    public function directory(string $relative, bool $listed = false): void
     {
-        $this->set($relative, ['dir' => true, 'size' => 0, 'mtime' => 0, 'fetched' => true]);
+        $this->set($relative, ['dir' => true, 'size' => 0, 'mtime' => 0, 'fetched' => $listed || $this->isListed($relative)]);
+    }
+
+    /** Whether $relative is a folder whose listing landed — kept from a session before too. */
+    private function isListed(string $relative): bool
+    {
+        $entry = $this->get($relative);
+
+        return null !== $entry && $entry['dir'] && $entry['fetched'];
     }
 
     /** File $relative is at $stamp on the server, and its content is here or ($fetched false) only its placeholder. */
@@ -93,32 +106,33 @@ final class RemoteIndex
     }
 
     /**
-     * Of $relatives, the ones the server's to take away: a name known, or
-     * one in a folder the index does not know — lost with the index, or
-     * never listed: a stale one of the server's, from a session before.
-     * One the index never knew in a folder it knows is the user's.
+     * Of $relatives, the ones the user's: a name the index never knew, in
+     * a folder whose listing landed. One in a folder never listed — or
+     * listed only before the index was lost — is a stale one of the
+     * server's, from a session before.
      *
      * @param list<string> $relatives
      *
      * @return list<string>
      */
-    public function theServers(array $relatives): array
+    public function theUsers(array $relatives): array
     {
-        return \array_values(\array_filter($relatives, fn (string $relative): bool => null !== $this->get($relative) || !$this->vouchesFor($relative)));
+        return \array_values(\array_filter($relatives, fn (string $relative): bool => null === $this->get($relative) && $this->vouchesFor($relative)));
     }
 
     /** A listing of $dir landed: a name it did not know there, made since, is the user's. */
     public function listedAt(string $dir): void
     {
         $this->rootListed = $this->rootListed || '' === $dir;
+        \array_map(fn (string $folder) => $this->directory($folder, listed: true), \array_filter([$dir], $this->isFolder(...)));
     }
 
-    /** Whether the index — read, as theServers() has — knows the folder $relative is in: the root once listed; a lost index never was. */
+    /** Whether the index — read, as theUsers() has — knows what is in the folder $relative is in: the root once listed; a lost index never was. */
     private function vouchesFor(string $relative): bool
     {
         $slash = \strrpos($relative, needle: '/');
 
-        return false === $slash ? $this->rootListed : $this->isFolder(\substr($relative, offset: 0, length: $slash));
+        return false === $slash ? $this->rootListed : $this->isListed(\substr($relative, offset: 0, length: $slash));
     }
 
     /**

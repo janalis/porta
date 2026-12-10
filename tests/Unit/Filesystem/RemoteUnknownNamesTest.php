@@ -1,0 +1,133 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Porta\Tests\Unit\Filesystem;
+
+use PHPUnit\Framework\TestCase;
+use Porta\Tests\Support\FakeRemoteTransport;
+use Porta\Tests\Support\PumpsLoop;
+use Porta\Tests\Support\StatusReads;
+use Porta\Tests\Support\TempProject;
+use Porta\Widget\StatusBarWidget;
+
+/**
+ * A name the index never knew, where the server has the other kind: the
+ * user's in a folder whose listing landed — kept, the server's refused — a
+ * stale one of the server's where the index cannot vouch for its folder.
+ */
+final class RemoteUnknownNamesTest extends TestCase
+{
+    use PumpsLoop;
+    use StatusReads;
+
+    /** Held for the test's length: dropped, a TempProject deletes its tree. */
+    private TempProject $server;
+    private TempProject $cache;
+    private FakeRemoteTransport $transport;
+
+    protected function setUp(): void
+    {
+        $this->server = new TempProject(['README.md' => "# hi\n", 'docs/a.md' => 'a', 'dst/keep.md' => 'keep', 'dst/sub/s.md' => 'sub']);
+        $this->cache = new TempProject();
+        $this->transport = new FakeRemoteTransport($this->server->dir);
+    }
+
+    public function testAFileOfTheUsersWhereTheServerMadeAFolderIsKept(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        \file_put_contents($this->cache->path('extra'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('dst/extra'), 'mine too');
+        $this->server->write('extra/x.md', content: 'theirs');
+        $this->server->write('dst/extra/y.md', content: 'theirs');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // every folder in turn
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('extra')), 'the index knows its folder: never the server\'s');
+        $this->assertSame('mine too', \file_get_contents($this->cache->path('dst/extra')));
+        $this->assertStringContainsString('Could not write', $this->flashText($status), 'the server\'s folder refused, and said');
+    }
+
+    public function testAnIndexReadBackKnowsTheRootSoTheUsersFileThereIsKept(): void
+    {
+        $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir); // a session before: kept
+        \file_put_contents($this->cache->path('extra'), 'mine'); // an agent's: never known
+        $this->server->write('extra/x.md', content: 'theirs');
+
+        $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir);
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('extra')));
+    }
+
+    public function testOnlyTheRootsOwnListingKnowsIt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $this->cache->write('docs', content: 'stale: a session\'s whose index was lost');
+        $files->listed($this->cache->path('dst')); // a folder's listing first: the root's names still unknown
+
+        $files->listed($this->cache->dir);
+
+        $this->assertDirectoryExists($this->cache->path('docs'), 'stale: the server\'s folder is there now');
+    }
+
+    public function testBelowTheRootTooAFolderNeverListedSinceTheIndexWasLostVouchesForNothing(): void
+    {
+        $this->cache->write('dst/sub', content: 'stale: a session\'s whose index was lost');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir); // dst known: a folder, its listing not landed yet
+
+        $files->listed($this->cache->path('dst'));
+
+        $this->assertDirectoryExists($this->cache->path('dst/sub'), 'stale: the server\'s folder is there now');
+    }
+
+    public function testAnEmptyFolderOfTheUsersWhereTheServerHasAFileGoes(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        \mkdir($this->cache->path('build')); // an agent's: never known, nothing in it
+        $this->server->write('build', content: 'theirs');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertFileExists($this->cache->path('build'), 'nothing in it lost: the server\'s file is there now');
+        $this->assertDirectoryDoesNotExist($this->cache->path('build'));
+    }
+
+    public function testAFolderTheWalkLandedKnowsWhatIsInIt(): void
+    {
+        $this->transport->walks = true;
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->poll(); // the walk: dst and all in it
+        $this->turn();
+        \file_put_contents($this->cache->path('dst/extra'), 'mine'); // an agent's: never known
+        $this->server->write('dst/extra/y.md', content: 'theirs');
+
+        $files->listed($this->cache->path('dst'));
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('dst/extra')));
+    }
+
+    public function testAFolderMadeHereKnowsWhatIsInIt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->mkdir($this->cache->path('made')); // all of what is in it ours
+        \file_put_contents($this->cache->path('made/extra'), 'mine'); // an agent's: never known
+        $this->server->write('made/extra/y.md', content: 'theirs');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('made/extra')));
+    }
+}

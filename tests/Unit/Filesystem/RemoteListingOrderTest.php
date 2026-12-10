@@ -10,6 +10,7 @@ use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * What the server says, in the order it is asked: no folder a change of ours
@@ -207,6 +208,63 @@ final class RemoteListingOrderTest extends TestCase
 
         $index = (string) \file_get_contents($this->cache->path('.porta/remote-index.json'));
         $this->assertStringContainsString('"README.md"', $index, 'known still: its upload, on its way, is checked against what was known');
+    }
+
+    public function testAWalkOlderThanAListingLandsNothingUnderWhatTheListingFoundGone(): void
+    {
+        $this->transport->walks = true;
+        $this->server->write('composer.json', content: '{}');
+        $this->server->write('dst/sub/y/z.md', content: 'deep');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $this->transport->actNow = true; // each answer read as it is asked
+        $files->poll(); // the walk's prelude: composer.json
+        \array_shift($this->transport->held)(); // the walk asked, read now: dst/sub whole
+        new Filesystem()->remove($this->server->path('dst/sub'));
+        $files->listed($this->cache->path('dst')); // asked after the walk: dst/sub gone
+
+        $walk = \array_shift($this->transport->held);
+        $this->transport->release(); // the listing lands first
+        $walk();
+        $this->turn();
+
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst/sub'), 'never here, gone there: not made again');
+    }
+
+    public function testAFileSavedAsTheWalkIsAskedAsksNoSecondWalk(): void
+    {
+        $this->transport->walks = true;
+        $this->server->write('composer.json', content: '{}');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'saved');
+        $files->poll(); // the walk's prelude, behind the save
+
+        $this->transport->release();
+        $this->turn();
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertSame(1, $this->walks());
+    }
+
+    public function testAFolderWhoseMakeWasRefusedIsNotListed(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $this->transport->fail['made'] = 'Permission denied';
+        $files->mkdir($this->cache->path('made')); // refused: kept here
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertNotContains('list made', $this->transport->calls, 'not there: the server would say nothing is');
     }
 
     public function testAWalkOlderThanAListingDoesNotUndoWhatTheListingSaw(): void

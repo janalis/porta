@@ -24,10 +24,11 @@ final class RemoteIndexTest extends TestCase
         $index->save();
 
         $again = new RemoteIndex($dir->dir);
-        $this->assertSame(['dir' => true, 'size' => 0, 'mtime' => 0, 'fetched' => true], $again->get('src'));
+        $this->assertSame(['dir' => true, 'size' => 0, 'mtime' => 0, 'fetched' => false], $again->get('src'), 'a folder: its fetched, whether its listing landed');
         $this->assertEquals(new RemoteStamp(12, 34), $again->stamp('src/A.php'));
         $this->assertNull($again->stamp('B.php'), 'no content here: nothing it was fetched at');
         $this->assertNull($again->stamp('nope'));
+        $this->assertEquals(new RemoteStamp(0, 0), $again->stamp('src'), 'a folder, listed or not, as an upload over it has always been checked');
         $this->assertTrue($again->isPlaceholder('B.php'));
         $this->assertFalse($again->isPlaceholder('src/A.php'));
         $this->assertFalse($again->isPlaceholder('src'));
