@@ -185,6 +185,48 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertFileExists($this->cache->path('dst/keep.md'));
     }
 
+    public function testAFileOfTheUsersWhereTheServerMadeAFolderIsKept(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        \file_put_contents($this->cache->path('extra'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('dst/extra'), 'mine too');
+        $this->server->write('extra/x.md', content: 'theirs');
+        $this->server->write('dst/extra/y.md', content: 'theirs');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // every folder in turn
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('extra')), 'the index knows its folder: never the server\'s');
+        $this->assertSame('mine too', \file_get_contents($this->cache->path('dst/extra')));
+        $this->assertStringContainsString('Could not write', $this->flashText($status), 'the server\'s folder refused, and said');
+    }
+
+    public function testAnIndexReadBackKnowsTheRootSoTheUsersFileThereIsKept(): void
+    {
+        $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir); // a session before: kept
+        \file_put_contents($this->cache->path('extra'), 'mine'); // an agent's: never known
+        $this->server->write('extra/x.md', content: 'theirs');
+
+        $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir);
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('extra')));
+    }
+
+    public function testOnlyTheRootsOwnListingKnowsIt(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $this->cache->write('docs', content: 'stale: a session\'s whose index was lost');
+        $files->listed($this->cache->path('dst')); // a folder's listing first: the root's names still unknown
+
+        $files->listed($this->cache->dir);
+
+        $this->assertDirectoryExists($this->cache->path('docs'), 'stale: the server\'s folder is there now');
+    }
+
     public function testAFileOfTheUsersWhereAFolderOnTheWayWasIsKept(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);

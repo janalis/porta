@@ -26,6 +26,9 @@ final class RemoteIndex
     /** @var array<array-key, array{dir: bool, size: int, mtime: int, fetched: bool}>|null null until first asked; a path of digits is an int key */
     private ?array $entries = null;
 
+    /** Whether the root was listed: read back knowing something, or a listing of it landed since. */
+    private bool $rootListed = false;
+
     /** Where it is kept, in the project: Porta's own. */
     private const string FILE = '.porta/remote-index.json';
 
@@ -87,6 +90,35 @@ final class RemoteIndex
                 $this->entries[$moved] = $entry;
             }
         }
+    }
+
+    /**
+     * Of $relatives, the ones the server's to take away: a name known, or
+     * one in a folder the index does not know — lost with the index, or
+     * never listed: a stale one of the server's, from a session before.
+     * One the index never knew in a folder it knows is the user's.
+     *
+     * @param list<string> $relatives
+     *
+     * @return list<string>
+     */
+    public function theServers(array $relatives): array
+    {
+        return \array_values(\array_filter($relatives, fn (string $relative): bool => null !== $this->get($relative) || !$this->vouchesFor($relative)));
+    }
+
+    /** A listing of $dir landed: a name it did not know there, made since, is the user's. */
+    public function listedAt(string $dir): void
+    {
+        $this->rootListed = $this->rootListed || '' === $dir;
+    }
+
+    /** Whether the index — read, as theServers() has — knows the folder $relative is in: the root once listed; a lost index never was. */
+    private function vouchesFor(string $relative): bool
+    {
+        $slash = \strrpos($relative, needle: '/');
+
+        return false === $slash ? $this->rootListed : $this->isFolder(\substr($relative, offset: 0, length: $slash));
     }
 
     /**
@@ -197,8 +229,10 @@ final class RemoteIndex
             return $this->entries;
         }
         $this->entries = [];
+        $read = JsonFile::read($this->file) ?? [];
+        $this->rootListed = $this->rootListed || [] !== $read; // kept knowing something: its root was listed
         // @mago-expect analysis:mixed-assignment -- a decoded file: each entry is narrowed below
-        foreach (JsonFile::read($this->file) ?? [] as $relative => $entry) {
+        foreach ($read as $relative => $entry) {
             // A path of digits (`2024/`) decodes as an int key, and is a path all the same.
             if (!\is_array($entry)) {
                 continue;

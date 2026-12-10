@@ -48,6 +48,16 @@ final class ChangeQueue
     }
 
     /**
+     * Every path a waiting or running change touches.
+     *
+     * @return list<string>
+     */
+    public function touchedPaths(): array
+    {
+        return RemotePaths::paths($this->touched);
+    }
+
+    /**
      * Whether a waiting or running change touches $relative or a folder it
      * is in — made, moved or removed there: what the server says of it now
      * is not of what it is about to be.

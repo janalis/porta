@@ -26,6 +26,11 @@ final class RemoteListingOrderTest extends TestCase
     private TempProject $cache;
     private FakeRemoteTransport $transport;
 
+    private function walks(): int
+    {
+        return \count(\array_keys($this->transport->calls, 'walk ', strict: true));
+    }
+
     protected function setUp(): void
     {
         $this->server = new TempProject(['README.md' => "# hi\n", 'docs/a.md' => 'a', 'dst/keep.md' => 'keep', 'dst/sub/s.md' => 'sub']);
@@ -133,6 +138,75 @@ final class RemoteListingOrderTest extends TestCase
         $files->poll();
         $this->assertContains('list moved/sub', $this->transport->calls, 'moved: asked for still');
         $this->assertStringNotContainsString('Cannot read', $this->flashText($status));
+    }
+
+    public function testAWalkReadBeforeAMoveThatLandsFirstIsAskedAgainForWhereItMoved(): void
+    {
+        $this->transport->walks = true;
+        $this->server->write('composer.json', content: '{}');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->rename($this->cache->path('dst'), $this->cache->path('moved')); // its move waits behind the link
+        $files->poll(); // the walk's prelude: composer.json
+        $this->transport->actNow = true; // the walk read as it is asked: dst whole
+        \array_pop($this->transport->held)();
+        $this->transport->actNow = false;
+        $walk = \array_pop($this->transport->held);
+        \array_shift($this->transport->held)(); // the move answered first
+
+        $walk();
+        $this->turn();
+
+        $this->assertFileDoesNotExist($this->cache->path('dst'), 'read before the move: nothing of it made again');
+        $this->transport->release();
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('NEW.md'), content: 'on its way');
+        $files->poll();
+        $this->assertSame([2], \array_keys($this->transport->calls, 'fetch composer.json', strict: true), 'a change of ours queued: not asked again yet');
+        $this->transport->release();
+        foreach (\range(1, 3) as $round) {
+            $files->poll(); // nothing of ours queued: the walk asked again, after what the save asked for
+        }
+        $this->turn();
+        $this->assertFileExists($this->cache->path('moved/sub/s.md'), 'what it left, landed where it is now');
+        $this->assertSame(2, $this->walks(), 'asked again once, not every poll');
+    }
+
+    public function testAFolderAskedForUnderAMoveIsNotListedOnceItWent(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->rename($this->cache->path('dst'), $this->cache->path('moved')); // its move waits behind the link
+        $files->listed($this->cache->path('dst/sub')); // a tree not yet told: asked for, under the move
+
+        $this->transport->release();
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertNotContains('list dst/sub', $this->transport->calls, 'moved away: the server has nothing there');
+        $this->assertStringNotContainsString('Cannot read', $this->flashText($status));
+    }
+
+    public function testANameKnownWithAnUploadOnItsWayStaysKnown(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, on its way');
+        \unlink($this->cache->path('README.md')); // a shell's, outside Porta
+        \unlink($this->server->path('README.md'));
+        $this->transport->actNow = true;
+        $files->poll(); // the root, read before the upload
+        $this->transport->actNow = false;
+        \array_pop($this->transport->held)(); // the listing answers first
+
+        $index = (string) \file_get_contents($this->cache->path('.porta/remote-index.json'));
+        $this->assertStringContainsString('"README.md"', $index, 'known still: its upload, on its way, is checked against what was known');
     }
 
     public function testAWalkOlderThanAListingDoesNotUndoWhatTheListingSaw(): void

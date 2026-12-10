@@ -506,7 +506,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // there yet, and what the server says of one removed is out of date before it lands. Asked by a later poll.
         $onItsWay = fn (string $dir): bool => $this->queue->touchesAtOrAbove($dir);
         $later = \array_filter(RemotePaths::paths($this->wanted), $onItsWay);
-        $wanted = \array_values(\array_diff(RemotePaths::paths($this->wanted), $later));
+        // One gone from here since it was asked for — moved or removed — is not the tree's to wait on.
+        $wanted = \array_values(\array_filter(\array_diff(RemotePaths::paths($this->wanted), $later), fn (string $dir): bool => \is_dir($this->absolute($dir))));
         $this->wanted = \array_fill_keys($later, value: true);
         foreach ($wanted as $dir) {
             $this->listed[$dir] ??= false; // asked: landed once it answers — asked again, all of it is here still
@@ -556,7 +557,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function walk(RemoteTransport $transport): bool
     {
-        if ($this->order->walked()) {
+        if (!$this->order->due($this->queue->pending())) {
             return false;
         }
         $this->order->walking();
@@ -602,7 +603,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** The walk itself, once the server's composer.json said what to prune by path; whether the transport took it. */
     private function walkSkipping(RemoteTransport $transport, int $asked): bool
     {
-        $ask = $this->order->walk();
+        $ask = $this->order->walk($this->queue->touchedPaths());
 
         return $transport->walkSkipping('', self::WALK_SKIP, null === $this->vendorPath ? [] : [$this->vendorPath], function (array|string $answer) use ($transport, $asked, $ask): void {
             if (\is_string($answer)) {
@@ -638,12 +639,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $failed = [];
         foreach (\array_splice($entries, offset: 0, length: self::WALK_CHUNK) as $entry) {
             // A newer listing's own folder only: one it found gone, or made a file, is marked gone ({@see markGone()}).
-            // Nor at or under a folder a change of ours is moving away: the walk was read before it moved.
+            // Nor at or under what a change of ours was on its way to as the walk was asked ({@see ListingOrder::heldBack()}).
             $skipped = [
                 $this->order->newerThan(RemotePaths::parent($entry->name), $ask),
                 !RemotePaths::syncable($entry->name),
                 $this->ours($entry->name),
-                $this->queue->touchesAtOrAbove($entry->name),
+                $this->order->heldBack($entry->name),
                 $this->marks->changedSince($entry->name, $asked),
             ];
             if (\in_array(true, $skipped, strict: true)) {
@@ -706,6 +707,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->listed[$relative] = true; // landed: all of it here now — moved out, nothing only the server's is lost
             $this->order->landed($relative, $ask);
             $this->reconcile($relative, $answer);
+            $this->index->listedAt($relative);
         });
     }
 
@@ -741,7 +743,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // later at that name would be taken for the server's.
         foreach (\array_unique([...RemotePaths::names($local), ...$this->index->namesIn($dir)]) as $name) {
             $relative = RemotePaths::join($dir, $name);
-            if (!\array_key_exists($name, $seen) && RemotePaths::syncable($relative) && null !== $this->index->get($relative) && !$this->holdsOurs($relative)) {
+            // Not one with a change of ours on its way: gone here, an upload still makes it there.
+            $theirs = [!\array_key_exists($name, $seen), RemotePaths::syncable($relative), null !== $this->index->get($relative), !$this->ours($relative), !$this->holdsOurs($relative)];
+            if (!\in_array(false, $theirs, strict: true)) {
                 $gone[] = $relative;
             }
         }
@@ -835,7 +839,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function takeAwayKnown(array $relatives, \Closure $went): array
     {
-        $wanted = RemotePaths::wanted($this->realRoot, $relatives, $known = $this->index->under($relatives));
+        // A name the index never knew, in a folder it knows, is the user's: left, and the server's kind refused.
+        $wanted = RemotePaths::wanted($this->realRoot, $this->index->theServers($relatives), $known = $this->index->under($relatives));
         $failed = [];
         try {
             $failed = \array_map(fn (string $relative): ?string => RemotePaths::notWrittenAt($relative, fn () => RemotePaths::takeAwayKnown(

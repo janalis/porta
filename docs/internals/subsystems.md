@@ -300,11 +300,16 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   Listings and the walk are numbered as they are asked
   (`Filesystem/ListingOrder`): the walk lands nothing in a folder whose
   listing was asked after it and has landed, which is newer; nor anything at
-  or under a folder a queued change of ours moves. A folder the tree opens
-  meanwhile is asked for by the next poll.
+  or under what a change of ours was on its way to as the walk was asked —
+  the walk is asked again once nothing of ours is queued. A folder the tree
+  opens meanwhile is asked for by the next poll, unless it went from here.
 - A listing forgets what the index knows in its folder that is gone there
   and here, even unseen (removed outside Porta): a file the user makes later
   at that name is never taken for the server's and taken away.
+- A name the index never knew, in a folder it knows (the root once it was
+  listed), is the user's: where the server has the other kind, theirs is
+  refused and said, never taken away. Only where the index cannot vouch — a
+  lost index, a folder never listed — is it a stale one of the server's.
 - Saves are numbered too. A conflict keeps the number of the last save when
   its warning was first said: only a save after it overwrites, so one made
   before — queued behind the conflict, or sealed by a move — is checked
