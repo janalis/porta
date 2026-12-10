@@ -709,10 +709,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $relative = RemotePaths::join($dir, $name);
             $gone = !\array_key_exists($name, $seen) && RemotePaths::syncable($relative);
             if ($gone && null !== $this->index->get($relative) && !$this->holdsOurs($relative)) {
-                $failed[] = RemotePaths::notWrittenAt($relative, function () use ($local, $name, $relative): void {
-                    $this->fs->remove($local.'/'.$name);
-                    $this->index->forget($relative); // not removed: still known, and removed by the next listing
-                });
+                $failed[] = RemotePaths::notWrittenAt($relative, fn () => $this->takeAwayKnown($relative));
             }
         }
         $this->index->save();
@@ -758,9 +755,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * The other kind here at $relative — a file where the server has a
-     * folder, or the reverse — taken away, and forgotten first: if what
-     * the server has cannot be made, the index says what the disk does. A
-     * folder holding a change of ours ({@see holdsOurs()}) is the user's: refused.
+     * folder, or the reverse — taken away ({@see takeAwayKnown()}). A folder
+     * holding a change of ours ({@see holdsOurs()}), or what the index never
+     * knew, is the user's: refused.
      *
      * @param \Closure(string): bool $other
      */
@@ -770,9 +767,31 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if ($this->holdsOurs($relative)) {
                 throw new IOException('holds a change not on the server', path: $path);
             }
-            $this->index->forget($relative);
-            $this->fs->remove($path);
+            $this->takeAwayKnown($relative);
+            RemotePaths::refuseLeft($path);
         }
+    }
+
+    /**
+     * $relative taken away as far as it is the server's: each name the index
+     * knows — and $relative itself, a stale one where the server has the
+     * other kind or nothing — removed, then forgotten, so a removal that
+     * fails halfway leaves the index true. What the index never knew — an
+     * agent's, a shell's — stays, with the folders that hold it, which are
+     * forgotten: the user's now, a listing leaves them be.
+     */
+    private function takeAwayKnown(string $relative): void
+    {
+        RemotePaths::takeAwayKnown(
+            $this->realRoot,
+            $relative,
+            fn (string $path): bool => null !== $this->index->get($path),
+            function (string $path): void {
+                $this->fs->remove($this->absolute($path));
+                $this->index->forget($path);
+            },
+            $this->index->forget(...),
+        );
     }
 
     private function landFile(string $relative, RemoteStamp $stamp): void
@@ -1468,25 +1487,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * Whether a change of ours — on its way and still here, or refused — is
-     * at or under $relative, or a name the index never knew under it:
-     * removing it would lose it. A removal or a rename away on its way
-     * leaves nothing here to lose; the name itself, unknown, is a stale one
-     * the server's replaces.
+     * at or under $relative: removing it would lose it. A removal or a
+     * rename away on its way leaves nothing here to lose.
      */
     private function holdsOurs(string $relative): bool
     {
         $here = fn (string $path): bool => RemotePaths::present($this->absolute($path));
         $under = static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative);
-        $unknown = fn (string $path): bool => null === $this->index->get($path); // made here outside Porta: an agent's, a shell's
 
-        /** @var list<\Closure(): bool> $holds */
-        $holds = [
-            fn (): bool => \array_any($this->queue->touchedUnder($relative), $here),
-            fn (): bool => \array_any(RemotePaths::paths($this->unsent), $under),
-            fn (): bool => \array_any(\array_diff(RemotePaths::under($this->realRoot, $relative), [$relative]), $unknown),
-        ];
-
-        return \array_any($holds, static fn (\Closure $one): bool => true === $one());
+        return \array_any($this->queue->touchedUnder($relative), $here) || \array_any(RemotePaths::paths($this->unsent), $under);
     }
 
     /** The last thing the server refused, or null once it answered yes: the cell says it, so a change is said. */

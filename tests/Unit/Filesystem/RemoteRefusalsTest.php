@@ -1213,28 +1213,69 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->cache->path('docs'), 'the server\'s word: nothing of ours was in it');
     }
 
-    public function testAFolderHoldingWhatWasMadeOutsidePortaIsKept(): void
+    public function testAFolderGoneTakesAwayWhatWasTheServersAndKeepsWhatWasMadeOutsidePorta(): void
     {
-        $files = $this->transport->filesystem($this->cache->dir);
+        $disk = self::failingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
         $files->listed($this->cache->path('dst'));
         $files->listed($this->cache->path('dst/sub'));
         $files->poll(); // the session's first round
         \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'an agent\'s'); // deep in folders it knows: never indexed
+        \symlink('..', $this->cache->path('dst/up')); // a shell's: a name, never followed
         \unlink($this->cache->path('docs/a.md'));
         \symlink('nowhere', $this->cache->path('docs/link')); // a shell's, dangling
         \unlink($this->server->path('docs/a.md'));
         \rmdir($this->server->path('docs'));
         $this->server->write('docs', content: 'a file now');
         new Filesystem()->remove($this->server->path('dst'));
+        $disk->failRemove = ['dst/keep.md']; // halfway
 
         foreach (\range(1, 4) as $round) {
             $files->poll(); // the root among the rest, in turn
         }
 
         $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')), 'a folder gone there');
+        $this->assertTrue(\is_link($this->cache->path('dst/up')));
         $this->assertTrue(\is_link($this->cache->path('docs/link')), 'a folder made a file there');
+        $this->assertFileExists($this->cache->path('dst/keep.md'), 'could not be removed: still known');
+        $disk->failRemove = [];
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+        $this->assertFileDoesNotExist($this->cache->path('dst/keep.md'), 'removed by a later listing');
+        $this->assertFileDoesNotExist($this->cache->path('dst/sub/s.md'), 'the server\'s: gone with its folder');
+        $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')), 'and the user\'s kept');
+        /** @var array<string, mixed> $index */
+        $index = \json_decode((string) \file_get_contents($this->cache->path('.porta/remote-index.json')), associative: true);
+        $known = \array_keys(\is_array($index['entries'] ?? null) ? $index['entries'] : $index);
+        $this->assertSame(
+            [],
+            \array_values(\array_filter($known, static fn (int|string $path): bool => \str_starts_with((string) $path, 'd'))),
+            'kept: the user\'s now, neither the server\'s folder nor its file',
+        );
+    }
+
+    public function testAFolderGoneHoldingOneThatCannotBeReadKeepsIt(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        if (!$this->cache->lock('dst/sub')) {
+            $this->markTestSkipped('root reads every folder');
+        }
+        new Filesystem()->remove($this->server->path('dst'));
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root among the rest, in turn
+        }
+
+        $this->assertDirectoryExists($this->cache->path('dst/sub'), 'what is in it cannot be seen: kept');
+        $this->assertStringNotContainsString('Could not', $this->flashText($status), 'kept, not tried and failed');
     }
 
     public function testAFileTheServerMadeAFolderThatCannotBeMadeIsForgotten(): void

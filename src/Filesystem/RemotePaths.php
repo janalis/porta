@@ -207,22 +207,47 @@ final class RemotePaths
         return \file_exists($path) || \is_link($path);
     }
 
-    /**
-     * $relative and every name under it here, as paths relative to $root —
-     * a link is a name, never followed; a dangling one is there too.
-     *
-     * @return list<string>
-     */
-    public static function under(string $root, string $relative): array
+    /** Throws if anything is still at $path: what the server never had, the user's. */
+    public static function refuseLeft(string $path): void
     {
+        if (self::present($path)) {
+            throw new IOException('holds what the server never had', path: $path);
+        }
+    }
+
+    /**
+     * Take away, from $relative down, what is the server's — $relative
+     * itself, a stale one where the server has the other kind or nothing,
+     * and what $known says under it — each file, then each folder left
+     * empty, through $takeAway; a folder still holding anything else, or one
+     * that cannot be read, is kept, through $keep. A link is a name, never
+     * followed.
+     *
+     * @param \Closure(string): bool $known
+     * @param \Closure(string): void $takeAway
+     * @param \Closure(string): void $keep
+     */
+    public static function takeAwayKnown(string $root, string $relative, \Closure $known, \Closure $takeAway, \Closure $keep): void
+    {
+        self::takeAwayFrom($root, $relative, [$known, $takeAway, $keep], static fn (): bool => true);
+    }
+
+    /** @param array{\Closure(string): bool, \Closure(string): void, \Closure(string): void} $how */
+    private static function takeAwayFrom(string $root, string $relative, array $how, \Closure $itsOwn): void
+    {
+        [$known, $takeAway, $keep] = $how;
         $path = $root.'/'.$relative;
-        $found = self::present($path) ? [$relative] : [];
         $names = \is_dir($path) && !\is_link($path) ? self::list($path) : [];
         foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
-            $found = [...$found, ...self::under($root, $relative.'/'.$name)];
+            self::takeAwayFrom($root, $relative.'/'.$name, $how, $known);
         }
-
-        return $found;
+        $after = [] === $names ? [] : self::list($path); // what the walk left: unreadable, all of it
+        $left = false === $after || [] !== \array_filter($after, self::isName(...));
+        match (true) {
+            $left => $keep($relative),
+            $itsOwn($relative) => $takeAway($relative),
+            default => null,
+        };
     }
 
     /** Null if $write wrote, $relative if it could not ({@see wrote()}). */
