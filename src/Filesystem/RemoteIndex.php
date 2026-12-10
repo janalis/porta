@@ -30,9 +30,14 @@ final class RemoteIndex
      * Whether what is here is all the index says, or the user's: it was read
      * back knowing something, or made where nothing was yet. Lost — deleted
      * or unreadable, the cache left as it was — what it never knew here may
-     * be a stale one of the server's, from a session before.
+     * be a stale one of the server's, from a session before — and stays so
+     * in the sessions after ({@see LOST}), folder by folder as each is
+     * listed again.
      */
     private bool $intact;
+
+    /** Kept beside the index while it is lost: whether the root was listed since. */
+    private const string LOST = '.porta/remote-index-lost.json';
 
     /** Whether a listing of the root landed: with the index lost, what it did not know there is the user's since. */
     private bool $rootListed = false;
@@ -47,7 +52,8 @@ final class RemoteIndex
         private readonly Filesystem $fs = new Filesystem(),
     ) {
         $this->file = $root.'/'.self::FILE;
-        $this->intact = [] === \array_diff(RemotePaths::names($root), ['.porta']);
+        // Porta's own, and the Finder's, made before anything was here: not what a lost index left.
+        $this->intact = [] === \array_diff(\array_filter(RemotePaths::names($root), RemotePaths::syncable(...)), ['.DS_Store']);
     }
 
     /** @return array{dir: bool, size: int, mtime: int, fetched: bool}|null */
@@ -242,6 +248,10 @@ final class RemoteIndex
         if (null !== $this->entries) {
             // Porta's own, in the project's `.porta/`: never written through a link there.
             JsonFile::writeInProject($this->fs, $this->root, $this->file, $this->entries);
+            \array_map(
+                fn (): bool => JsonFile::writeInProject($this->fs, $this->root, $this->root.'/'.self::LOST, ['root' => $this->rootListed]),
+                \array_filter([!$this->intact]),
+            );
         }
     }
 
@@ -253,7 +263,9 @@ final class RemoteIndex
         }
         $this->entries = [];
         $read = JsonFile::read($this->file) ?? [];
-        $this->intact = $this->intact || [] !== $read; // kept knowing something: not lost
+        $lost = JsonFile::read($this->root.'/'.self::LOST);
+        $this->intact = null === $lost && ($this->intact || [] !== $read); // kept knowing something, and never lost
+        $this->rootListed = \is_array($lost) && true === ($lost['root'] ?? null);
         // @mago-expect analysis:mixed-assignment -- a decoded file: each entry is narrowed below
         foreach ($read as $relative => $entry) {
             // A path of digits (`2024/`) decodes as an int key, and is a path all the same.

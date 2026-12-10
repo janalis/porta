@@ -156,6 +156,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $this->reconcile('', $root);
                 $this->order->landed('', $this->order->listing());
                 $this->index->listedAt('');
+                $this->index->save();
             },
             $this->cellChanged(...),
         );
@@ -613,7 +614,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** The walk itself, once the server's composer.json said what to prune by path; whether the transport took it. */
     private function walkSkipping(RemoteTransport $transport, int $asked): bool
     {
-        $ask = $this->order->walk($this->queue->touchedPaths(), RemotePaths::paths($this->written)); // a save: queued or on its way
+        $ask = $this->order->walk($this->queue->touchedPaths());
 
         return $transport->walkSkipping('', self::WALK_SKIP, null === $this->vendorPath ? [] : [$this->vendorPath], function (array|string $answer) use ($transport, $asked, $ask): void {
             if (\is_string($answer)) {
@@ -656,7 +657,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 !\is_dir($this->absolute(RemotePaths::parent($entry->name))),
                 !RemotePaths::syncable($entry->name),
                 $this->ours($entry->name),
-                $this->order->heldBack($entry->name, $ask),
+                $this->order->heldBack($entry->name, $ask, RemotePaths::present($this->absolute($entry->name))),
                 $this->marks->changedSince($entry->name, $asked),
             ];
             if (\in_array(true, $skipped, strict: true)) {
@@ -721,6 +722,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->order->landed($relative, $ask);
             $this->reconcile($relative, $answer);
             $this->index->listedAt($relative);
+            $this->index->save(); // listed, kept: a session after knows it too
         });
     }
 
@@ -1334,7 +1336,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // New to the index in one not landed yet: asked, not seen — not listed before its make lands.
         $new = \array_filter([$relative], fn (string $folder): bool => !$this->index->isFolder($folder));
         $made = \array_filter($new, fn (string $folder): bool => true === ($this->listed[RemotePaths::parent($folder)] ?? null));
-        $this->index->directory($relative);
+        $this->index->directory($relative, listed: [] !== $new); // made here new: nothing in it is stale, even refused there
         $this->index->save();
         $this->listed = \array_fill_keys($made, value: true) + $this->listed + \array_fill_keys($new, value: false);
         $queuedAt = $this->marks->count(); // moved before its make answers, it is listed where it is then

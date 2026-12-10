@@ -309,10 +309,12 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
 - A name the index never knew is the user's: where the server has the
   other kind, theirs is refused and said, never taken away — an empty
   folder of theirs goes, with nothing lost. Only with the index lost (the
-  cache holding something the index was never read back for) is it a stale
-  one of the server's, until its folder is listed again (a folder entry's
-  `fetched`; the root's own flag). The walk lands nothing in a folder not
-  here as it lands, and a save on its way asks for no second walk.
+  cache holding something of its own when the index read back empty) is it
+  a stale one of the server's, until its folder is listed again (a folder
+  entry's `fetched`; the root's flag in `.porta/remote-index-lost.json`,
+  which keeps the index lost in the sessions after), or made here new. The
+  walk lands nothing in a folder not here as it lands; it is asked again
+  only for what it held back that is not here (a move or a remove refused).
 - Saves are numbered too. A conflict keeps the number of the last save when
   its warning was first said: only a save after it overwrites, so one made
   before — queued behind the conflict, or sealed by a move — is checked

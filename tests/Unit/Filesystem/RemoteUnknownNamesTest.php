@@ -116,6 +116,8 @@ final class RemoteUnknownNamesTest extends TestCase
     public function testPortasOwnFolderAloneIsNoLostIndex(): void
     {
         $this->cache->write('.porta/settings.json', content: '{}'); // Porta's own, made first
+        $this->cache->write('.porta.json', content: '{}');
+        $this->cache->write('.DS_Store', content: 'the Finder\'s');
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         \file_put_contents($this->cache->path('dst/extra'), 'mine'); // an agent's: never known
@@ -124,6 +126,44 @@ final class RemoteUnknownNamesTest extends TestCase
         $files->listed($this->cache->path('dst'));
 
         $this->assertSame('mine', \file_get_contents($this->cache->path('dst/extra')));
+    }
+
+    public function testAnIndexLostStaysLostInTheSessionsAfter(): void
+    {
+        $this->cache->write('dst/sub', content: 'stale: a session\'s whose index was lost');
+        $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir); // saved knowing something, dst never listed
+
+        $this->transport->filesystem($this->cache->dir)->listed($this->cache->path('dst'));
+
+        $this->assertDirectoryExists($this->cache->path('dst/sub'), 'stale still: the server\'s folder is there now');
+    }
+
+    public function testWithTheIndexLostTheRootListedOnceVouchesInTheSessionsAfter(): void
+    {
+        $this->cache->write('old', content: 'stale: a session\'s whose index was lost');
+        $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir); // the root listed since
+        \file_put_contents($this->cache->path('extra'), 'mine'); // an agent's, between the sessions
+        $this->server->write('extra/x.md', content: 'theirs');
+
+        $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir);
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('extra')));
+    }
+
+    public function testWithTheIndexLostAFolderMadeHereVouchesForWhatIsInIt(): void
+    {
+        $this->cache->write('old', content: 'stale: a session\'s whose index was lost');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->mkdir($this->cache->path('new')); // nothing in it stale
+        \file_put_contents($this->cache->path('new/notes'), 'mine'); // an agent's: never known
+        $this->server->write('new/notes/y.md', content: 'theirs');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('new/notes')));
     }
 
     public function testWithTheIndexLostTheWalkVouchesForNothing(): void
