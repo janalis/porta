@@ -37,12 +37,6 @@ final class RemoteIndex
         return $this->entries()[$relative] ?? null;
     }
 
-    /** Whether $relative is known as a folder. */
-    public function isFolder(string $relative): bool
-    {
-        return $this->get($relative)['dir'] ?? false;
-    }
-
     /** Whether $relative is a file whose content was never fetched — only its placeholder is here. */
     public function isPlaceholder(string $relative): bool
     {

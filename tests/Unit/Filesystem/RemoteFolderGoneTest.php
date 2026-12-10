@@ -205,7 +205,7 @@ final class RemoteFolderGoneTest extends TestCase
         }
     }
 
-    public function testAFileOfTheUsersWhereAKnownFolderWasIsKept(): void
+    public function testWhatStandsWhereAKnownFolderWasIsTheServersToTakeAway(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
@@ -213,60 +213,54 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst/sub'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst/sub'));
-        \file_put_contents($this->cache->path('dst/sub'), 'the user\'s, where the server\'s folder was');
+        \file_put_contents($this->cache->path('dst/sub'), 'at a name the index knows');
         new Filesystem()->remove($this->server->path('dst'));
 
         foreach (\range(1, 4) as $round) {
             $files->poll();
         }
 
-        $this->assertSame('the user\'s, where the server\'s folder was', \file_get_contents($this->cache->path('dst/sub')));
-        $this->assertContains('dst/sub', $this->known(['dst']), 'known still: what the server lands there is refused, not fetched over it');
+        // A name known is the server's, whatever kind stands there: the rule, as for a placeholder rewritten here.
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'));
+        $this->assertFileDoesNotExist($this->cache->path('dst'));
+        $this->assertSame([], $this->known(['dst']));
     }
 
-    public function testAFileOfTheUsersWhereTheKnownFolderGoneWasIsKept(): void
+    public function testAFileWhereTheKnownFolderGoneWasIsTakenAway(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('dst'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst'));
-        \file_put_contents($this->cache->path('dst'), 'the user\'s');
+        \file_put_contents($this->cache->path('dst'), 'at a name the index knows');
         new Filesystem()->remove($this->server->path('dst'));
 
         foreach (\range(1, 4) as $round) {
             $files->poll();
         }
 
-        $this->assertSame('the user\'s', \file_get_contents($this->cache->path('dst')));
-        $this->assertSame(['dst'], $this->known(['dst']), 'known still, a folder: kept, never fetched over');
+        $this->assertFileDoesNotExist($this->cache->path('dst'));
+        $this->assertSame([], $this->known(['dst']));
     }
 
-    public function testAFileOfTheUsersWhereTheServerStillHasItsFolderIsKeptRoundAfterRound(): void
+    public function testAFileWhereTheServerStillHasItsKnownFolderIsReplacedByIt(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('dst'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst/sub'));
-        \file_put_contents($this->cache->path('dst/sub'), 'the user\'s');
-        new Filesystem()->remove($this->server->path('dst/sub'));
-        $this->server->write('dst/sub/s.md', content: 'a folder again');
+        \file_put_contents($this->cache->path('dst/sub'), 'at a name the index knows');
 
         foreach (\range(1, 12) as $round) {
             $files->poll(); // listing after listing
         }
 
-        $this->assertSame('the user\'s', \file_get_contents($this->cache->path('dst/sub')), 'a folder: refused, round after round');
-        new Filesystem()->remove($this->server->path('dst/sub'));
-        $this->server->write('dst/sub', content: 'theirs, a file');
-        foreach (\range(1, 12) as $round) {
-            $files->poll();
-        }
-        $this->assertSame('the user\'s', \file_get_contents($this->cache->path('dst/sub')), 'a file: refused too, never fetched over it');
+        $this->assertDirectoryExists($this->cache->path('dst/sub'), 'the server\'s folder, landed: once, and stays');
     }
 
-    public function testAListingOfAFolderMadeTheUsersFileThatAnswersLateIsNotRetried(): void
+    public function testAListingOfAKnownFolderMadeAFileThatAnswersLateIsNotRetried(): void
     {
         $status = new StatusBarWidget();
         $files = $this->transport->filesystem($this->cache->dir, $status);
@@ -274,7 +268,7 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst'));
-        \file_put_contents($this->cache->path('dst'), 'the user\'s');
+        \file_put_contents($this->cache->path('dst'), 'at a name the index knows');
         new Filesystem()->remove($this->server->path('dst'));
         $this->transport->hold = true;
         $this->transport->calls = [];
@@ -285,8 +279,7 @@ final class RemoteFolderGoneTest extends TestCase
             \array_shift($this->transport->held)(); // the root first
         }
 
-        $this->assertStringNotContainsString('dst', $this->flashText($status), 'about a folder no longer the server\'s here: dropped');
-        $this->assertSame('the user\'s', \file_get_contents($this->cache->path('dst')));
+        $this->assertStringNotContainsString('dst', $this->flashText($status), 'about a name gone: dropped');
     }
 
     public function testAFolderNamedInDigitsGoes(): void
@@ -354,8 +347,8 @@ final class RemoteFolderGoneTest extends TestCase
         }
 
         $this->assertFileExists($outside.'/s.md', 'a link is a name: taken away, never followed');
-        $this->assertTrue(\is_link($this->cache->path('dst/sub')), 'the user\'s, where a known folder was: kept');
-        $this->assertSame(['dst', 'dst/sub'], $this->known(['dst']), 'nothing through the link is the server\'s');
+        $this->assertFalse(\is_link($this->cache->path('dst/sub')), 'a name known: the link taken away, what it reaches left');
+        $this->assertSame([], $this->known(['dst']));
         $this->transport->calls = [];
         foreach (\range(1, 40) as $round) {
             $files->poll(); // past a retry's wait

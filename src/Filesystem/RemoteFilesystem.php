@@ -710,7 +710,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $relative = RemotePaths::join($dir, $name);
             $gone = !\array_key_exists($name, $seen) && RemotePaths::syncable($relative);
             if ($gone && null !== $this->index->get($relative) && !$this->holdsOurs($relative)) {
-                $failed[] = RemotePaths::notWrittenAt($relative, fn () => $this->takeAwayKnown($relative));
+                $failed[] = RemotePaths::notWrittenAt($relative, function () use ($relative): void {
+                    try {
+                        $this->takeAwayKnown($relative);
+                    } finally {
+                        // Gone there and here: an answer about it asked before, still on its way, lands nothing
+                        // (kept, it is asked again). Not where the server has the other kind: that is landing.
+                        \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), \array_filter([$relative], fn (): bool => !RemotePaths::present($this->absolute($relative))));
+                    }
+                });
             }
         }
         $this->index->save();
@@ -769,20 +777,23 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if ($this->holdsOurs($relative)) {
                 throw new IOException('holds a change not on the server', path: $path);
             }
+            $folder = \is_dir($path);
             $this->takeAwayKnown($relative);
             RemotePaths::refuseLeft($path);
+            // A folder made a file, gone: a listing of it still on its way lands nothing. (A file made a
+            // folder is not marked: the walk's entries under it, asked before, are the server's.)
+            \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), \array_filter([$relative], static fn (): bool => $folder));
         }
     }
 
     /**
      * $relative taken away as far as it is the server's: each name the index
-     * knows — and $relative itself, a stale one where the server has the
+     * knows, whatever kind stands there now — and $relative itself, a stale one where the server has the
      * other kind or nothing — removed, then forgotten, so a removal that
      * fails halfway leaves the index true, and a known name gone from here
      * unseen is forgotten too. What the index never knew — an agent's, a
      * shell's, a Finder's — stays, with the folders that hold it, known
-     * still: the next listing takes them away once it is gone. So does
-     * what stands where a known folder was, $relative too: the user's.
+     * still: the next listing takes them away once it is gone.
      */
     private function takeAwayKnown(string $relative): void
     {
@@ -792,22 +803,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         } finally {
             $this->index->forgetEach(RemotePaths::goneHere($this->realRoot, $known)); // what went, even halfway, and what had gone unseen
             $this->forgetListings($relative); // not the server's to list any more
-            // No longer the server's here — gone, or the user's — an answer about it on its way lands
-            // nothing. Marked only then: a kept one is taken away again by every listing.
-            $onItsWay = \array_any(
-                [...RemotePaths::paths($this->listing), ...RemotePaths::paths($this->fetching)],
-                static fn (string $asked): bool => null !== RemoteIndex::moved($asked, $relative, $relative),
-            );
-            $mark = \array_filter(RemotePaths::notTheServersHere($this->realRoot, \array_intersect_key($known, [$relative => true])), static fn (): bool => $onItsWay);
-            \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), $mark);
         }
     }
 
     private function landFile(string $relative, RemoteStamp $stamp): void
     {
         $path = $this->absolute($relative);
-        // A folder here, or a name known as one the user made a file: never fetched over.
-        $this->makeRoom($relative, fn (string $path): bool => \in_array(true, [\is_dir($path), $this->index->isFolder($relative)], strict: true));
+        $this->makeRoom($relative, \is_dir(...));
         // The server's, now: a listing leaves alone what has a change of ours on its way.
         unset($this->written[$relative]);
         $known = \is_file($path) ? $this->index->stamp($relative) : null;

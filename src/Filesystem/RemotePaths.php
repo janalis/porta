@@ -221,8 +221,8 @@ final class RemotePaths
 
     /**
      * Take away, from $relative down, what is the server's — $relative
-     * itself if it is not known as a folder (unknown, a stale one where the
-     * server has the other kind or nothing), and each of $known under it — each file through $remove, then each
+     * itself, a stale one where the server has the other kind or nothing,
+     * and each of $known under it — each file through $remove, then each
      * folder once empty. What else is there stays, with the folders that
      * hold it: a later listing takes them away once it is gone. Only a
      * folder on the way to one of $known is read; a folder is never
@@ -234,10 +234,9 @@ final class RemotePaths
      */
     public static function takeAwayKnown(string $root, string $relative, array $known, \Closure $remove): void
     {
-        // A file known is the server's, taken away; a folder known, or on the way to a name known, is read
-        // if it is one still — what stands there instead is the user's.
-        // $relative itself, unknown, is a stale one where the server has the other kind or nothing: taken away.
-        $wanted = \array_map(self::isAFile(...), $known) + [$relative => true];
+        // A name known is the server's, whatever stands there now: taken away (a folder, read). One only
+        // on the way to a name known is read if it is a folder — what stands there instead is the user's.
+        $wanted = [$relative => true] + \array_fill_keys(self::paths($known), value: true);
         foreach (self::paths($known) as $path) {
             for ($path = \dirname($path); $path !== $relative && \str_contains($path, '/'); $path = \dirname($path)) {
                 $wanted[$path] ??= false;
@@ -246,51 +245,22 @@ final class RemotePaths
         self::takeAwayFrom($root, $relative, $wanted, $remove);
     }
 
-    private static function isAFile(bool $folder): bool
-    {
-        return !$folder;
-    }
-
     /**
      * @param array<array-key, bool> $known path => whether a folder
      *
-     * @return list<string> those of $known seen gone from here — not under a
-     *                      folder that cannot be read or searched, where
-     *                      nothing is seen. One made the other kind here is
-     *                      the user's, and known still: what the server
-     *                      lands there is refused, never fetched over it.
+     * @return list<string> those of $known seen gone from here — not under
+     *                      a folder that cannot be read or searched, where
+     *                      nothing is seen
      */
     public static function goneHere(string $root, array $known): array
-    {
-        return self::seen($root, $known, static fn (string $here): bool => !self::present($here));
-    }
-
-    /**
-     * @param array<array-key, bool> $known path => whether a folder
-     *
-     * @return list<string> those of $known no longer the server's here:
-     *                      gone, or made the other kind — a link too
-     */
-    public static function notTheServersHere(string $root, array $known): array
-    {
-        return self::seen($root, $known, static fn (string $here, string $path): bool => !self::present($here) || \is_link($here) || \is_dir($here) !== $known[$path]);
-    }
-
-    /**
-     * @param array<array-key, bool> $known
-     * @param \Closure(string, string): bool $not $root's path, the relative one
-     *
-     * @return list<string>
-     */
-    private static function seen(string $root, array $known, \Closure $not): array
     {
         /** @var array<string, string> $folders */
         $folders = [];
 
-        return \array_values(\array_filter(self::paths($known), static function (string $path) use ($root, $not, &$folders): bool {
+        return \array_values(\array_filter(self::paths($known), static function (string $path) use ($root, &$folders): bool {
             $above = self::folderState($root, \dirname($path), $folders);
 
-            return self::GONE === $above || (self::OPEN === $above && $not($root.'/'.$path, $path));
+            return self::GONE === $above || (self::OPEN === $above && !self::present($root.'/'.$path));
         }));
     }
 
