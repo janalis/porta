@@ -177,6 +177,18 @@ final class RemotePaths
     }
 
     /**
+     * A folder is not moved onto a link of the user's to a folder: rename(2)
+     * cannot, and what Symfony does instead — a mirror through the link —
+     * would replace what it points at, outside the project perhaps.
+     */
+    public static function refuseOntoALinkedFolder(string $from, string $to): void
+    {
+        if (!\in_array(false, [\is_dir($from), !\is_link($from), \is_link($to), \is_dir($to)], strict: true)) {
+            throw new IOException(\sprintf('"%s" is a link to a folder: what it points at is not replaced.', $to), path: $to);
+        }
+    }
+
+    /**
      * What a move would lose is refused before anything moves: what in
      * $path — or $path itself — $unfetched says is lost, and a folder in it
      * that cannot be listed, whose names cannot be asked. A link in it moves

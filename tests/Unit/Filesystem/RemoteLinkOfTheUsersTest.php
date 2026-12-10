@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\Tests\Unit\Filesystem;
 
 use PHPUnit\Framework\TestCase;
+use Porta\Filesystem\RemoteFilesystem;
 use Porta\Filesystem\RemoteIndex;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\PumpsLoop;
@@ -360,7 +361,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         try {
             $files->rename($this->cache->path('dst'), $this->cache->path('moved'));
         } finally {
-            \chmod($this->cache->path('moved/sub'), permissions: 0o755);
+            \chmod($this->cache->path(\is_dir($this->cache->path('moved/sub')) ? 'moved/sub' : 'dst/sub'), permissions: 0o755);
         }
 
         $this->assertFileExists($this->server->path('moved/keep.md'), 'the server moves its copy');
@@ -378,5 +379,129 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->assertFalse(\is_link($this->cache->path('notes.md')));
         $this->assertSame('the user\'s', \file_get_contents($outside->path('notes.md')));
         $this->assertSame("# hi\n", \file_get_contents($this->server->path('notes.md')), 'moved there too');
+    }
+
+    /** @return string what refused moving $folder out of the project; '' if it moved */
+    private function movingOut(RemoteFilesystem $files, string $folder): string
+    {
+        $outside = new TempProject();
+        try {
+            $files->rename($this->cache->path($folder), $outside->path($folder));
+        } catch (IOException $e) {
+            return $e->getMessage();
+        }
+
+        return '';
+    }
+
+    public function testAFolderWhoseListingWasDroppedAsOutOfDateIsNotMovedOut(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->listed($this->cache->path('docs'));
+        $files->dumpFile($this->cache->path('docs/x.md'), content: 'saved while it was asked'); // the listing out of date
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)();
+        }
+
+        $this->assertStringContainsString('not fetched', $this->movingOut($files, 'docs'));
+        $this->assertFileExists($this->server->path('docs/a.md'));
+    }
+
+    public function testAFolderMovedWithinWhileItsListingWasOnItsWayIsNotMovedOut(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->listed($this->cache->path('docs'));
+        $files->rename($this->cache->path('docs'), $this->cache->path('docs2'));
+
+        $this->assertStringContainsString('not fetched', $this->movingOut($files, 'docs2'));
+    }
+
+    public function testAFolderMadeAgainWhereTheServerHasOneIsNotTakenAsSeen(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->mkdir($this->cache->path('docs')); // as a move into it makes it first
+
+        $this->assertStringContainsString('not fetched', $this->movingOut($files, 'docs'));
+    }
+
+    public function testAFolderMadeHereNewMovesOut(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->mkdir($this->cache->path('fresh'));
+
+        $this->assertSame('', $this->movingOut($files, 'fresh'), 'all of it here: made here');
+    }
+
+    public function testAFolderIsNotMovedOntoALinkOfTheUsersToAFolder(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $outside = new TempProject(['mine.md' => 'the user\'s']);
+        \symlink($outside->dir, $this->cache->path('lib'));
+
+        try {
+            $files->rename($this->cache->path('dst'), $this->cache->path('lib'), overwrite: true);
+            $this->fail('refused: a mirror through it would replace what it points at');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('link to a folder', $e->getMessage());
+        }
+
+        $this->assertSame('the user\'s', \file_get_contents($outside->path('mine.md')));
+        $this->assertDirectoryExists($this->cache->path('dst'));
+    }
+
+    public function testAFolderThePollAsksForAgainIsNotSeenUntilItsListingLands(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->listed($this->cache->path('docs'));
+        $files->dumpFile($this->cache->path('docs/x.md'), content: 'saved while it was asked'); // dropped: asked again by the poll
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)();
+        }
+        $this->transport->calls = [];
+        $polls = 0;
+        while (!\in_array('list docs', $this->transport->calls, strict: true)) {
+            $files->poll();
+            $this->assertLessThan(20, ++$polls, 'docs is asked again');
+        }
+
+        $this->assertStringContainsString('not fetched', $this->movingOut($files, 'docs'), 'asked, not landed');
+    }
+
+    public function testAFolderListedThatThePollAsksForAgainIsStillSeen(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs')); // landed
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $files->poll(); // the session's first round
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+        $polls = 0;
+        while (!\in_array('list docs', $this->transport->calls, strict: true)) {
+            $files->poll();
+            $this->assertLessThan(20, ++$polls, 'docs is listed in turn');
+        }
+        $files->dumpFile($this->cache->path('docs/x.md'), content: 'saved while it was asked'); // dropped: asked again
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)();
+        }
+        $this->transport->calls = [];
+        $polls = 0;
+        while (!\in_array('list docs', $this->transport->calls, strict: true)) {
+            $files->poll();
+            $this->assertLessThan(20, ++$polls, 'docs is asked again');
+        }
+
+        $this->assertSame('', $this->movingOut($files, 'docs'), 'landed before: asked again, all of it here still');
     }
 }
