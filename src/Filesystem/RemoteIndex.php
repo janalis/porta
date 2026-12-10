@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\Filesystem;
 
 use Porta\Support\JsonFile;
+use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
@@ -27,20 +28,23 @@ final class RemoteIndex
     private ?array $entries = null;
 
     /**
-     * Whether what is here is all the index says, or the user's: it was read
-     * back knowing something, or made where nothing was yet. Lost — deleted
-     * or unreadable, the cache left as it was — what it never knew here may
-     * be a stale one of the server's, from a session before — and stays so
-     * in the sessions after ({@see LOST}), folder by folder as each is
-     * listed again.
+     * With the index lost — deleted or unreadable, the cache left as it was —
+     * what stood here then, and the index has not learnt since: path => true.
+     * Only such a name may be a stale one of the server's; any other the
+     * index never knew was made since, the user's. Kept beside the index
+     * ({@see LOST}) until it learnt them all.
+     *
+     * @var array<array-key, true>
      */
-    private bool $intact;
+    private array $stale = [];
 
-    /** Kept beside the index while it is lost: whether the root was listed since. */
+    /** How many of {@see $stale} the mark beside the index says: written again only once that changed. */
+    private int $marked = 0;
+
     private const string LOST = '.porta/remote-index-lost.json';
 
-    /** Whether a listing of the root landed: with the index lost, what it did not know there is the user's since. */
-    private bool $rootListed = false;
+    /** Whether anything but Porta's own and the Finder's stood here as the index was made: what a lost one leaves. */
+    private readonly bool $held;
 
     /** Where it is kept, in the project: Porta's own. */
     private const string FILE = '.porta/remote-index.json';
@@ -52,8 +56,7 @@ final class RemoteIndex
         private readonly Filesystem $fs = new Filesystem(),
     ) {
         $this->file = $root.'/'.self::FILE;
-        // Porta's own, and the Finder's, made before anything was here: not what a lost index left.
-        $this->intact = [] === \array_diff(\array_filter(RemotePaths::names($root), RemotePaths::syncable(...)), ['.DS_Store']);
+        $this->held = [] !== \array_diff(\array_filter(RemotePaths::names($root), RemotePaths::syncable(...)), ['.DS_Store']);
     }
 
     /** @return array{dir: bool, size: int, mtime: int, fetched: bool}|null */
@@ -84,22 +87,10 @@ final class RemoteIndex
         return null === $entry || !($entry['fetched'] || $entry['dir']) ? null : new RemoteStamp($entry['size'], $entry['mtime']);
     }
 
-    /**
-     * Folder $relative is on the server — $listed once what is in it is
-     * known here, by its listing or the walk, or as it was made here new (a
-     * folder's `fetched`); a folder known listed stays so.
-     */
-    public function directory(string $relative, bool $listed = false): void
+    /** Folder $relative is on the server. */
+    public function directory(string $relative): void
     {
-        $this->set($relative, ['dir' => true, 'size' => 0, 'mtime' => 0, 'fetched' => $listed || $this->isListed($relative)]);
-    }
-
-    /** Whether $relative is a folder whose listing landed — kept from a session before too. */
-    private function isListed(string $relative): bool
-    {
-        $entry = $this->get($relative);
-
-        return null !== $entry && $entry['dir'] && $entry['fetched'];
+        $this->set($relative, ['dir' => true, 'size' => 0, 'mtime' => 0, 'fetched' => false]);
     }
 
     /** File $relative is at $stamp on the server, and its content is here or ($fetched false) only its placeholder. */
@@ -114,16 +105,15 @@ final class RemoteIndex
         foreach ($this->entries() as $relative => $entry) {
             $moved = self::moved((string) $relative, $from, $to); // a folder named `2024` is an int key
             if (null !== $moved) {
-                unset($this->entries[$relative]);
+                unset($this->entries[$relative], $this->stale[$moved]);
                 $this->entries[$moved] = $entry;
             }
         }
     }
 
     /**
-     * Of $relatives, the ones the user's: a name the index never knew —
-     * with the index lost, only in a folder whose listing landed since. One
-     * in a folder not listed since the index was lost is a stale one of the
+     * Of $relatives, the ones the user's: a name the index never knew — but
+     * for one that stood here as the index was lost, a stale one of the
      * server's, from a session before.
      *
      * @param list<string> $relatives
@@ -132,25 +122,7 @@ final class RemoteIndex
      */
     public function theUsers(array $relatives): array
     {
-        return \array_values(\array_filter($relatives, fn (string $relative): bool => null === $this->get($relative) && $this->vouchesFor($relative)));
-    }
-
-    /** A listing of $dir landed: a name it did not know there, made since, is the user's. Whether that is news, to save. */
-    public function listedAt(string $dir): bool
-    {
-        $news = !$this->intact && !('' === $dir ? $this->rootListed : $this->isListed($dir));
-        $this->rootListed = $this->rootListed || '' === $dir;
-        \array_map(fn (string $folder) => $this->directory($folder, listed: true), \array_filter([$dir], $this->isFolder(...)));
-
-        return $news;
-    }
-
-    /** Whether the index — read, as theUsers() has — knows what is in the folder $relative is in: intact, or listed since it was lost. */
-    private function vouchesFor(string $relative): bool
-    {
-        $slash = \strrpos($relative, needle: '/');
-
-        return $this->intact || (false === $slash ? $this->rootListed : $this->isListed(\substr($relative, offset: 0, length: $slash)));
+        return \array_values(\array_filter($relatives, fn (string $relative): bool => null === $this->get($relative) && !\array_key_exists($relative, $this->stale)));
     }
 
     /**
@@ -240,6 +212,7 @@ final class RemoteIndex
     {
         $this->entries();
         $this->entries[$relative] = $entry;
+        unset($this->stale[$relative]); // learnt: the server's, whatever it was
     }
 
     /**
@@ -249,19 +222,33 @@ final class RemoteIndex
     public function save(): void
     {
         if (null !== $this->entries) {
-            // Lost: said beside it first — an index kept knowing something, its mark not, would read back intact.
-            $marked = $this->intact || JsonFile::writeInProject($this->fs, $this->root, $this->root.'/'.self::LOST, ['root' => $this->rootListed]);
+            // Lost: said beside it first — an index kept knowing something, its mark not, would read back whole.
+            $marked = $this->mark();
             // Porta's own, in the project's `.porta/`: never written through a link there.
             \array_map(fn (): bool => JsonFile::writeInProject($this->fs, $this->root, $this->file, $this->entries ?? []), \array_filter([$marked]));
-            \array_map(fn () => JsonFile::removeInProject($this->fs, $this->root, $this->root.'/'.self::LOST), \array_filter([$this->intact]));
         }
     }
 
-    /** The walk landed whole: all the server has is known here again, and what the index never knew is the user's. */
-    public function walked(): void
+    /** The mark beside the index says what of the cache may be stale — written as that changed, gone once nothing: whether it says so now. */
+    private function mark(): bool
     {
-        $this->entries();
-        $this->intact = true;
+        $count = \count($this->stale);
+        $said = $count === $this->marked || (0 === $count ? $this->unmark() : JsonFile::writeInProject($this->fs, $this->root, $this->root.'/'.self::LOST, \array_keys($this->stale)));
+        $this->marked = $said ? $count : -1; // failed: tried again at the next save
+
+        return $said;
+    }
+
+    /** Nothing stale left: the mark goes, or is left over saying only names known now — a save never throws into the loop. */
+    private function unmark(): bool
+    {
+        // @mago-expect lint:no-empty-catch-clause -- left over, the mark says only names the index knows now
+        try {
+            JsonFile::removeInProject($this->fs, $this->root, $this->root.'/'.self::LOST);
+        } catch (IOExceptionInterface) {
+        }
+
+        return true;
     }
 
     /** @return array<array-key, array{dir: bool, size: int, mtime: int, fetched: bool}> */
@@ -272,10 +259,11 @@ final class RemoteIndex
         }
         $this->entries = [];
         $read = JsonFile::read($this->file) ?? [];
-        $lost = JsonFile::read($this->root.'/'.self::LOST);
-        // Read back empty, the cache holding something: lost now, whatever a loss before said. Else lost as marked.
-        $this->intact = [] === $read ? $this->intact : null === $lost;
-        $this->rootListed = $this->rootListed || ([] !== $read && \is_array($lost) && true === ($lost['root'] ?? null));
+        // Read back empty, the cache holding something: lost now, whatever a loss before said — else as marked.
+        $lost = [] === $read ? null : JsonFile::read($this->root.'/'.self::LOST);
+        $stale = [] === $read && $this->held ? RemotePaths::tree($this->root) : \array_filter(\is_array($lost) ? $lost : [], \is_string(...));
+        $this->stale = \array_fill_keys($stale, value: true);
+        $this->marked = [] === $read ? 0 : \count($this->stale);
         // @mago-expect analysis:mixed-assignment -- a decoded file: each entry is narrowed below
         foreach ($read as $relative => $entry) {
             // A path of digits (`2024/`) decodes as an int key, and is a path all the same.

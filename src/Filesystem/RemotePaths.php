@@ -48,6 +48,25 @@ final class RemotePaths
         return \array_values(\array_filter(false === $names ? [] : $names, self::isName(...)));
     }
 
+    /**
+     * Every path under $root that syncs, as it stands: a link a name, never
+     * looked into.
+     *
+     * @return list<string>
+     */
+    public static function tree(string $root, string $dir = ''): array
+    {
+        $paths = [];
+        foreach (self::names('' === $dir ? $root : $root.'/'.$dir) as $name) {
+            $relative = self::join($dir, $name);
+            $absolute = $root.'/'.$relative;
+            $syncs = self::syncable($relative);
+            $paths = [...$paths, ...($syncs ? [$relative] : []), ...($syncs && \is_dir($absolute) && !\is_link($absolute) ? self::tree($root, $relative) : [])];
+        }
+
+        return $paths;
+    }
+
     public static function join(string $dir, string $name): string
     {
         return '' === $dir ? $name : $dir.'/'.$name;

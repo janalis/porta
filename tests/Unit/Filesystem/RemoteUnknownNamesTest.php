@@ -127,6 +127,7 @@ final class RemoteUnknownNamesTest extends TestCase
         $files->listed($this->cache->path('dst'));
 
         $this->assertSame('mine', \file_get_contents($this->cache->path('dst/extra')));
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-index-lost.json'), 'nothing stale to mark');
     }
 
     public function testAnIndexLostStaysLostInTheSessionsAfter(): void
@@ -167,22 +168,18 @@ final class RemoteUnknownNamesTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->cache->path('new/notes')));
     }
 
-    public function testAWalkLandedWholeEndsALostIndex(): void
+    public function testWithTheIndexLostANameMadeSinceIsTheUsersInAFolderNeverListed(): void
     {
         $this->cache->write('old', content: 'stale: a session\'s whose index was lost');
-        $this->transport->walks = true;
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
-        $this->assertFileExists($this->cache->path('.porta/remote-index-lost.json'));
+        \mkdir($this->cache->path('b')); // made since: copied here, say
+        \file_put_contents($this->cache->path('b/x'), 'mine'); // an agent's: never known
+        $this->server->write('b/x/y.md', content: 'theirs');
 
-        $files->poll(); // the walk, landed whole: all the server has is known
-        $this->turn();
+        $files->listed($this->cache->path('b'));
 
-        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-index-lost.json'));
-        \file_put_contents($this->cache->path('dst/sub/extra'), 'mine'); // an agent's: never known
-        $this->server->write('dst/sub/extra/y.md', content: 'theirs');
-        $files->listed($this->cache->path('dst/sub'));
-        $this->assertSame('mine', \file_get_contents($this->cache->path('dst/sub/extra')));
+        $this->assertSame('mine', \file_get_contents($this->cache->path('b/x')));
     }
 
     public function testWithTheIndexLostAFolderMadeWhereOneStoodVouchesForNothing(): void
@@ -216,29 +213,12 @@ final class RemoteUnknownNamesTest extends TestCase
         $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir); // lost: marked
         \array_map(fn (string $name) => new Filesystem()->remove($this->cache->path($name)), ['old', 'README.md', 'docs', 'dst', '.porta/remote-index.json']);
         $files = $this->transport->filesystem($this->cache->dir); // nothing here to be stale, the old mark left
-        \file_put_contents($this->cache->path('extra'), 'mine'); // an agent's: never known
-        $this->server->write('extra/x.md', content: 'theirs');
+        \file_put_contents($this->cache->path('old'), 'mine'); // an agent's, at a name the old mark says
+        $this->server->write('old/x.md', content: 'theirs');
 
         $files->listed($this->cache->dir);
 
-        $this->assertSame('mine', \file_get_contents($this->cache->path('extra')));
-    }
-
-    public function testAWalkInChunksEndsALostIndexOnlyOnceItLandedWhole(): void
-    {
-        $this->cache->write('old', content: 'stale');
-        foreach (\range(1, 501) as $n) {
-            $this->server->write("many/{$n}.md", content: 'x');
-        }
-        $this->transport->walks = true;
-        $files = $this->transport->filesystem($this->cache->dir);
-        $files->listed($this->cache->dir);
-
-        $files->poll(); // the walk answered at once: its first chunk lands now, the rest on later turns
-
-        $this->assertFileExists($this->cache->path('.porta/remote-index-lost.json'), 'not all of it known yet');
-        $this->turn();
-        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-index-lost.json'));
+        $this->assertSame('mine', \file_get_contents($this->cache->path('old')));
     }
 
     public function testWithTheIndexLostTheWalkVouchesForNothing(): void

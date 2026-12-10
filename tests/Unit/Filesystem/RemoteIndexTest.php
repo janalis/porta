@@ -156,15 +156,47 @@ final class RemoteIndexTest extends TestCase
         $this->assertNull(RemoteIndex::moved('other', from: 'src', to: 'lib'));
     }
 
-    public function testARootListedFirstThingOfALostIndexIsKeptBesideIt(): void
+    public function testALostIndexMarksWhatStoodHereUntilItLearntIt(): void
     {
-        $dir = new TempProject(['old' => 'stale: what a lost index left']);
+        $dir = new TempProject(['old' => 'stale', 'src/A.php' => 'stale', '.porta/settings.json' => '{}']);
+        \symlink($dir->path('src'), $dir->path('lnk')); // a name: never looked into
         $index = new RemoteIndex($dir->dir);
-
-        $index->listedAt(''); // before anything else asked it
+        $index->directory('src'); // learnt
         $index->save();
 
-        $this->assertSame(['root' => true], \json_decode((string) \file_get_contents($dir->path('.porta/remote-index-lost.json')), associative: true));
+        $this->assertSame(['lnk', 'old', 'src/A.php'], \json_decode((string) \file_get_contents($dir->path('.porta/remote-index-lost.json')), associative: true), 'Porta\'s own is never stale');
+        $again = new RemoteIndex($dir->dir);
+        $this->assertSame(['new'], $again->theUsers(['old', 'src/A.php', 'new']), 'kept across sessions; one made since is the user\'s');
+        $again->file('a', new RemoteStamp(1, 2), fetched: true);
+        $again->move('a', 'lnk'); // learnt as it was moved over
+        $again->forget('lnk');
+        $this->assertSame(['lnk'], $again->theUsers(['lnk']), 'gone here and there since: one made there later is the user\'s');
+        $again->file('old', new RemoteStamp(1, 2), fetched: true);
+        $again->file('src/A.php', new RemoteStamp(1, 2), fetched: true);
+        $again->forget('src/A.php'); // gone here and there: a name made there later is the user's
+        $again->save();
+        $this->assertFileDoesNotExist($dir->path('.porta/remote-index-lost.json'), 'all learnt: nothing stale left');
+        $this->assertSame(['src/A.php'], new RemoteIndex($dir->dir)->theUsers(['src/A.php']));
+    }
+
+    public function testAMarkThatCannotGoIsLeftQuietly(): void
+    {
+        $dir = new TempProject(['old' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+        $index->directory('src');
+        $index->save();
+        \unlink($dir->path('.porta/remote-index-lost.json'));
+        \mkdir($dir->path('.porta/remote-index-lost.json/x'), recursive: true);
+        \chmod($dir->path('.porta/remote-index-lost.json'), permissions: 0o500); // its own cannot be removed
+
+        try {
+            $index->file('old', new RemoteStamp(1, 2), fetched: true);
+            $index->save();
+        } finally {
+            \chmod($dir->path('.porta/remote-index-lost.json'), permissions: 0o700);
+        }
+
+        $this->assertNotNull(new RemoteIndex($dir->dir)->get('old'), 'the index saved all the same');
     }
 
     public function testALostIndexNotMarkedSoIsNotSavedEither(): void
@@ -175,6 +207,7 @@ final class RemoteIndexTest extends TestCase
         $index->directory('src');
 
         $index->save();
+        $index->save(); // its mark failed: tried again, not taken as said
 
         $this->assertFileDoesNotExist($dir->path('.porta/remote-index.json'), 'read back unmarked, it would vouch as intact');
     }
