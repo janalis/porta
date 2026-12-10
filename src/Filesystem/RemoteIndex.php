@@ -39,13 +39,15 @@ final class RemoteIndex
     private array $stale = [];
 
     /**
-     * What the mark beside the index says now, null when that is not known
-     * (a write failed, or a mark of before): what of it the index does not
-     * know may be stale, read back.
+     * What the mark beside the index says — null when there is none: what of
+     * it the index does not know may be stale, read back.
      *
      * @var array<array-key, true>|null
      */
-    private ?array $onDisk = [];
+    private ?array $onDisk = null;
+
+    /** Whether {@see $onDisk} is what is there: not when a write failed, or for a mark of before. */
+    private bool $sure = true;
 
     private const string LOST = '.porta/remote-index-lost.json';
 
@@ -257,6 +259,18 @@ final class RemoteIndex
         \array_map(fn (): bool => $this->markAs(($this->onDisk ?? []) + $this->stale) && $this->write(), \array_filter([[] !== \array_diff_key($this->stale, $this->onDisk ?? [])]));
     }
 
+    /**
+     * What the mark is to say once the index is written: what may be stale —
+     * nothing, while the index is empty (without it, read back, lost anew) —
+     * or, nothing stale and the index knowing something, no mark at all.
+     *
+     * @return array<array-key, true>|null
+     */
+    private function wanted(): ?array
+    {
+        return [] === $this->stale && [] !== $this->entries ? null : $this->stale;
+    }
+
     /** $relative re-rooted from $from to $to, or null when it is not $from or under it. */
     public static function moved(string $relative, string $from, string $to): ?string
     {
@@ -281,11 +295,14 @@ final class RemoteIndex
             // Never an index, read back, knowing less than its mark says may be stale: a name gone from both
             // would be the user's. A mark that grew says all it said and the more first; the index; then the
             // mark as it is now.
-            $grew = null === $this->onDisk || [] !== \array_diff_key($this->stale, $this->onDisk);
+            // Before it, only ever written, never taken away.
+            $grew = !$this->sure || [] !== \array_diff_key($this->stale, $this->onDisk ?? []);
             $safe = !$grew || $this->markAs(($this->onDisk ?? []) + $this->stale) || [] === $this->stale;
             $written = $safe && $this->write();
             // Exact once the index is: a name it learnt, then forgot, a mark saying more would make stale again.
-            \array_map(fn (): bool => $this->markAs($this->stale), \array_filter([$written && $this->onDisk !== $this->stale]));
+            // Rewritten so at each save while anything is stale — the cost of a lost index, until it is over.
+            $wanted = $this->wanted();
+            \array_map(fn (): bool => $this->markAs($wanted), \array_filter([$written && $this->onDisk !== $wanted]));
         }
     }
 
@@ -296,16 +313,15 @@ final class RemoteIndex
     }
 
     /**
-     * The mark beside the index to say $stale — gone when nothing, but for an
-     * index still empty, which without it would read as lost anew: whether it does.
+     * The mark beside the index to say $stale — none, null: whether it does.
      *
-     * @param array<array-key, true> $stale
+     * @param array<array-key, true>|null $stale
      */
-    private function markAs(array $stale): bool
+    private function markAs(?array $stale): bool
     {
-        $gone = [] === $stale && [] !== $this->entries;
-        $said = $gone ? $this->unmark() : JsonFile::writeInProject($this->fs, $this->root, $this->root.'/'.self::LOST, RemotePaths::paths($stale));
-        $this->onDisk = $said ? $stale : null; // failed: said again at the next save
+        $said = null === $stale ? $this->unmark() : JsonFile::writeInProject($this->fs, $this->root, $this->root.'/'.self::LOST, RemotePaths::paths($stale));
+        $this->onDisk = $stale;
+        $this->sure = $said; // failed: said again at the next save
 
         return $said;
     }
@@ -356,8 +372,9 @@ final class RemoteIndex
         $fresh = [] !== $read ? [] === $this->entries : null === $says;
         $taken = $fresh && $this->held ? \array_fill_keys(RemotePaths::tree($this->root), value: true) : [];
         $this->stale = $fresh ? $taken : \array_diff_key(\array_fill_keys($marked, value: true), $this->entries);
-        $known = \file_exists($this->root.'/'.self::LOST) ? $says : [];
-        $this->onDisk = $fresh ? null : $known; // lost anew: marked as it is now, what a mark of before said not
+        $there = \file_exists($this->root.'/'.self::LOST);
+        $this->onDisk = $there && !$fresh ? $says : null;
+        $this->sure = !$fresh && (!$there || null !== $says); // lost anew: marked as it is now, what a mark of before said not
 
         return $this->entries;
     }
