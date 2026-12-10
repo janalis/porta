@@ -270,9 +270,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function requestListing(string $relative): void
     {
         $transport = $this->transport();
-        if (null === $transport) {
+        if (null === $transport || $this->queue->touchesAtOrAbove($relative)) {
             // Plugins activate after the tree is first built: asked again by
-            // the first poll, once there may be one.
+            // the first poll, once there may be one. A folder a change of ours
+            // is going to is not there yet: asked by a poll once it is.
             $this->wanted[$relative] = true;
 
             return;
@@ -636,12 +637,16 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $failed = [];
         foreach (\array_splice($entries, offset: 0, length: self::WALK_CHUNK) as $entry) {
-            if (
-                $this->order->newerThan(RemotePaths::parent($entry->name), $ask)
-                || !RemotePaths::syncable($entry->name)
-                || $this->ours($entry->name)
-                || $this->marks->changedSince($entry->name, $asked)
-            ) {
+            // A newer listing's own folder only: one it found gone, or made a file, is marked gone ({@see markGone()}).
+            // Nor at or under a folder a change of ours is moving away: the walk was read before it moved.
+            $skipped = [
+                $this->order->newerThan(RemotePaths::parent($entry->name), $ask),
+                !RemotePaths::syncable($entry->name),
+                $this->ours($entry->name),
+                $this->queue->touchesAtOrAbove($entry->name),
+                $this->marks->changedSince($entry->name, $asked),
+            ];
+            if (\in_array(true, $skipped, strict: true)) {
                 continue;
             }
             $failed[] = $this->land($entry->name, $entry);
@@ -732,7 +737,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             }
         }
         $gone = [];
-        foreach (RemotePaths::names($local) as $name) {
+        // What stands here, and what the index knows here that went unseen: forgotten, or the user's own made
+        // later at that name would be taken for the server's.
+        foreach (\array_unique([...RemotePaths::names($local), ...$this->index->namesIn($dir)]) as $name) {
             $relative = RemotePaths::join($dir, $name);
             if (!\array_key_exists($name, $seen) && RemotePaths::syncable($relative) && null !== $this->index->get($relative) && !$this->holdsOurs($relative)) {
                 $gone[] = $relative;

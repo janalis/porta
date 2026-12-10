@@ -299,7 +299,12 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   folder it is in: a folder made or moved here is not on the server yet.
   Listings and the walk are numbered as they are asked
   (`Filesystem/ListingOrder`): the walk lands nothing in a folder whose
-  listing was asked after it and has landed, which is newer.
+  listing was asked after it and has landed, which is newer; nor anything at
+  or under a folder a queued change of ours moves. A folder the tree opens
+  meanwhile is asked for by the next poll.
+- A listing forgets what the index knows in its folder that is gone there
+  and here, even unseen (removed outside Porta): a file the user makes later
+  at that name is never taken for the server's and taken away.
 - Saves are numbered too. A conflict keeps the number of the last save when
   its warning was first said: only a save after it overwrites, so one made
   before — queued behind the conflict, or sealed by a move — is checked

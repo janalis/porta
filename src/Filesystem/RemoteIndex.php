@@ -90,6 +90,27 @@ final class RemoteIndex
     }
 
     /**
+     * The names known in the folder $dir — whatever stands there now, or
+     * nothing: one gone here unseen is known still, until its folder's
+     * listing says it is gone there too.
+     *
+     * @return list<string>
+     */
+    public function namesIn(string $dir): array
+    {
+        $names = [];
+        foreach (\array_keys($this->entries()) as $known) {
+            $known = (string) $known;
+            $slash = \strrpos($known, needle: '/');
+            if (('' === $dir && false === $slash) || (false !== $slash && \substr($known, offset: 0, length: $slash) === $dir)) {
+                $names[] = false === $slash ? $known : \substr($known, offset: $slash + 1);
+            }
+        }
+
+        return $names;
+    }
+
+    /**
      * @param list<string> $relatives
      *
      * @return array<array-key, bool> what is known at or under any of

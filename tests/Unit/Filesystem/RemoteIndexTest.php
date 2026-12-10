@@ -46,6 +46,23 @@ final class RemoteIndexTest extends TestCase
         $this->assertSame([], $index->under([]));
     }
 
+    public function testTheNamesInAFolderAreItsOwnOnly(): void
+    {
+        $dir = new TempProject();
+        $index = new RemoteIndex($dir->dir);
+        $index->directory('src');
+        $index->file('src/A.php', new RemoteStamp(1, 1), fetched: false);
+        $index->file('src/sub/B.php', new RemoteStamp(1, 1), fetched: false);
+        $index->directory('src/sub');
+        $index->file('srcs/C.php', new RemoteStamp(1, 1), fetched: false);
+        $index->file('123', new RemoteStamp(1, 1), fetched: false); // a key of digits: an int
+
+        $this->assertSame(['src', '123'], $index->namesIn(''));
+        $this->assertSame(['A.php', 'sub'], $index->namesIn('src'));
+        $this->assertSame(['B.php'], $index->namesIn('src/sub'));
+        $this->assertSame([], $index->namesIn('nope'));
+    }
+
     public function testItIsNeverSavedThroughALinkedPortaFolder(): void
     {
         $dir = new TempProject();
