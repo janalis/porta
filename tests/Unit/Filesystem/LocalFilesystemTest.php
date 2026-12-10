@@ -366,4 +366,35 @@ final class LocalFilesystemTest extends TestCase
             \chmod($project->path('locked'), permissions: 0o755);
         }
     }
+
+    public function testAFolderThatCannotBeRespelledKeepsWhatItHolds(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $project = new TempProject(['locked/F/a.md' => 'kept']);
+        if (!\file_exists($project->path('locked/f'))) {
+            $this->markTestSkipped('a case-sensitive disk: f is another name');
+        }
+        \chmod($project->path('locked'), permissions: 0o500);
+        try {
+            new LocalFilesystem()->rename($project->path('locked/F'), $project->path('locked/f'), overwrite: true);
+            $this->fail('not moved');
+        } catch (IOException) {
+            $this->assertSame('kept', \file_get_contents($project->path('locked/F/a.md')), 'the same folder: no half copy to remove');
+        } finally {
+            \chmod($project->path('locked'), permissions: 0o755);
+        }
+    }
+
+    public function testALinkMovedOverwritingAFileReplacesIt(): void
+    {
+        $project = new TempProject(['big/a.md' => '', 'lib.md' => 'theirs']);
+        \symlink('big', $project->path('lib'));
+
+        new LocalFilesystem()->rename($project->path('lib'), $project->path('lib.md'), overwrite: true);
+
+        $this->assertSame('big', \readlink($project->path('lib.md')));
+        $this->assertSame(['big', 'lib.md'], \array_values(\array_diff((array) \scandir($project->dir), ['.', '..'])), 'what it replaced removed, not left aside');
+    }
 }

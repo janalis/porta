@@ -6,6 +6,7 @@ namespace Porta\Filesystem;
 
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Filesystem\Path;
 
 /**
  * A move made whole, by rename(2) — not by the mirror Symfony's rename()
@@ -42,7 +43,8 @@ final class Moves
             throw new IOException(\sprintf('Cannot rename because the target "%s" already exists.', $to), path: $to);
         }
         $folder = !\in_array(false, [\is_dir($from), !\is_link($from)], strict: true);
-        $replaced = !\in_array(false, [$overwrite, false === $same, $folder, \is_dir($to), !\is_link($to)], strict: true);
+        $taken = $folder ? \is_dir($to) && !\is_link($to) : \is_link($from) && self::there($to); // a link too: made again across disks, it does not overwrite
+        $replaced = !\in_array(false, [$overwrite, false === $same, $taken], strict: true);
         $aside = \array_map(static fn (): string => \dirname($to).'/.porta-replaced-'.\bin2hex(\random_bytes(4)), \array_filter([$replaced]));
         \array_map(static fn (string $at) => self::renamed($to, $at), $aside);
         $byName =
@@ -56,7 +58,7 @@ final class Moves
         try {
             $byName ? self::moved($fs, $from, $to) : $fs->rename($from, $to, $overwrite);
         } catch (IOException|\UnexpectedValueException $e) { // the latter: a copy across disks that could not read a folder
-            \array_map(static fn () => $fs->remove($to), \array_filter([$empty && self::there($to)])); // what a copy across disks made, halfway
+            \array_map(static fn () => self::removeIfCan($fs, $to), \array_filter([$empty && self::there($to)])); // what a copy across disks made, halfway
             \array_map(static fn (string $at) => self::renamed($at, $to), $aside); // not moved: what was there is again — if it cannot be, the error names where it is
             self::removeEmpty($made, $to);
             throw $e instanceof IOException ? $e : new IOException($e->getMessage(), previous: $e, path: $to);
@@ -75,22 +77,31 @@ final class Moves
      */
     private static function moved(Filesystem $fs, string $from, string $to): void
     {
+        $pointing = \is_link($from) ? self::absolute((string) \readlink($from), \dirname($from)) : ''; // read before it moves
         // A link on another disk is not handed to PHP's rename(), which copies what it points at there.
         $why = \is_link($from) && self::otherDisk($from, $to) ? 'on a different disk' : self::tryRename($from, $to);
         $across = null !== $why && true !== self::sameFile($from, $to) && (1 === \preg_match('/cross-device|different disk/i', $why) || self::otherDisk($from, $to));
         self::refused($from, $to, $across ? null : $why);
-        \array_map(static fn () => \is_link($from) ? $fs->symlink((string) \readlink($from), $to) : $fs->mirror($from, $to), \array_filter([$across]));
+        \array_map(static fn () => \is_link($from) ? $fs->symlink($pointing, $to) : $fs->mirror($from, $to), \array_filter([$across]));
         \array_map(static fn () => self::removeIfCan($fs, $from), \array_filter([$across]));
     }
 
+    /** A link's $target as it reaches it from $in, wherever it is made again: a relative one made absolute. */
+    private static function absolute(string $target, string $in): string
+    {
+        return Path::isAbsolute($target) ? $target : $in.'/'.$target;
+    }
+
     /**
-     * Whether $from, as it is reached, is on another device than the folder
-     * $to goes in — the error alone does not say so wherever it is
-     * translated (Windows). A bind mount on one device is told by the error.
+     * Whether the folder $from is in is on another device than the one $to
+     * goes in — the error alone does not say so wherever it is translated
+     * (Windows). Not $from's own: a mount point's is the volume's, and its
+     * rename is refused as busy, never copied. A bind mount on one device is
+     * told by the error.
      */
     private static function otherDisk(string $from, string $to): bool
     {
-        $one = \lstat($from);
+        $one = \stat(\dirname($from));
         $other = \stat(\dirname($to));
 
         return false !== $one && false !== $other && $one['dev'] !== $other['dev'];
