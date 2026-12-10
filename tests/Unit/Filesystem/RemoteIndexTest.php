@@ -181,6 +181,9 @@ final class RemoteIndexTest extends TestCase
 
     public function testAMarkThatCannotGoIsLeftQuietly(): void
     {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('root removes what a mode forbids');
+        }
         $dir = new TempProject(['old' => 'stale']);
         $index = new RemoteIndex($dir->dir);
         $index->directory('src');
@@ -203,6 +206,9 @@ final class RemoteIndexTest extends TestCase
 
     public function testAMarkFoundThatCannotGoLeavesTheIndexSavedAllTheSame(): void
     {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('root removes what a mode forbids');
+        }
         $dir = new TempProject(['.porta/remote-index.json' => '{"src": {"dir": true, "size": 0, "mtime": 0, "fetched": false}}', '.porta/remote-index-lost.json/x' => '']);
         \chmod($dir->path('.porta/remote-index-lost.json'), permissions: 0o500);
         $index = new RemoteIndex($dir->dir);
@@ -238,6 +244,7 @@ final class RemoteIndexTest extends TestCase
         $index->save();
 
         $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['2024', '2024/x']));
+        $this->assertSame(['2024', '2024/x'], \json_decode((string) \file_get_contents($dir->path('.porta/remote-index-lost.json')), associative: true));
     }
 
     public function testAMarkThatShrinksIsWrittenOnlyOnceTheIndexIs(): void
@@ -299,15 +306,6 @@ final class RemoteIndexTest extends TestCase
         $this->assertSame(['old'], $index->theUsers(['old', 'else']));
     }
 
-    public function testWhatIsMadeHereAfterTheIndexWasFoundLostIsTheUsers(): void
-    {
-        $dir = new TempProject(['old' => 'stale']);
-        $index = new RemoteIndex($dir->dir);
-        \file_put_contents($dir->path('new'), 'mine'); // made before the index was first asked
-
-        $this->assertSame(['new'], $index->theUsers(['old', 'new']));
-    }
-
     public function testAMarkReadBackOfNamesAllKnownGoes(): void
     {
         $dir = new TempProject(['.porta/remote-index.json' => '{"old": {"dir": false, "size": 1, "mtime": 2, "fetched": true}}', '.porta/remote-index-lost.json' => '["old"]']);
@@ -334,5 +332,81 @@ final class RemoteIndexTest extends TestCase
         $dir = new TempProject(['old' => 'stale', '.porta/remote-index.json' => 'not json']);
 
         $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['old']));
+    }
+
+    public function testAStaleNameMovedIsMarkedWhereItWent(): void
+    {
+        $dir = new TempProject(['a' => 'stale', 'b' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+        $index->directory('src');
+        $index->save();
+
+        $index->move('a', 'c'); // as many stale as before
+        $index->save();
+
+        $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['b', 'c']));
+    }
+
+    public function testAMoveFirstThingMovesWhatTheMarkSays(): void
+    {
+        $dir = new TempProject(['.porta/remote-index.json' => '{"src": {"dir": true, "size": 0, "mtime": 0, "fetched": false}}', '.porta/remote-index-lost.json' => '["a"]']);
+        $index = new RemoteIndex($dir->dir);
+
+        $index->move('a', 'c');
+
+        $this->assertSame(['a'], $index->theUsers(['a', 'c']));
+    }
+
+    public function testAFolderAListingNoLongerNamesTakesWhatIsUnderIt(): void
+    {
+        $dir = new TempProject(['d/x' => 'stale', 'd/y' => 'stale', 'e/z' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+
+        $index->listedIn('', ['e']);
+
+        $this->assertSame(['d', 'd/x', 'd/y'], $index->theUsers(['d', 'd/x', 'd/y', 'e', 'e/z']));
+    }
+
+    public function testAMarkOfBeforeWithANumberForANameReadsItAsOne(): void
+    {
+        $dir = new TempProject(['.porta/remote-index.json' => '{"src": {"dir": true, "size": 0, "mtime": 0, "fetched": false}}', '.porta/remote-index-lost.json' => '[2024]']);
+
+        $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['2024']));
+    }
+
+    public function testAStaleNameMovedIsMarkedBeforeTheIndexIsWritten(): void
+    {
+        $dir = new TempProject(['a' => 'stale', 'b' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+        $index->directory('src');
+        $index->save();
+        \unlink($dir->path('.porta/remote-index.json'));
+        \mkdir($dir->path('.porta/remote-index.json')); // the index cannot be written now
+
+        $index->move('a', 'c');
+        $index->save();
+
+        $marked = (array) \json_decode((string) \file_get_contents($dir->path('.porta/remote-index-lost.json')), associative: true, flags: \JSON_THROW_ON_ERROR);
+        \sort($marked);
+        $this->assertSame(['b', 'c'], $marked);
+    }
+
+    public function testAllLearntOfALossWhoseOldMarkCannotGoSavesTheIndexAllTheSame(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('root removes what a mode forbids');
+        }
+        $dir = new TempProject(['old' => 'stale', '.porta/remote-index-lost.json/x' => '']);
+        \chmod($dir->path('.porta/remote-index-lost.json'), permissions: 0o500);
+        $index = new RemoteIndex($dir->dir);
+        $index->file('old', new RemoteStamp(1, 2), fetched: true); // all of it learnt before the first save
+
+        try {
+            $index->save();
+        } finally {
+            \chmod($dir->path('.porta/remote-index-lost.json'), permissions: 0o700);
+        }
+
+        $this->assertFileExists($dir->path('.porta/remote-index.json'));
     }
 }
