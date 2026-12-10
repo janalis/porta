@@ -851,8 +851,8 @@ final class RemoteFilesystemTest extends TestCase
 
     public function testADirectoryThatWasAFileHereBecomesOne(): void
     {
+        $this->cache->write('src', content: 'stale'); // a session's whose index was lost
         $files = $this->files();
-        $this->cache->write('src', content: 'stale');
 
         $files->listed($this->cache->dir);
 

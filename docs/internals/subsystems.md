@@ -306,13 +306,13 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
 - A listing forgets what the index knows in its folder that is gone there
   and here, even unseen (removed outside Porta): a file the user makes later
   at that name is never taken for the server's and taken away.
-- A name the index never knew, in a folder whose listing landed (or the
-  walk's, or made here new — a folder entry's `fetched`; the root once
-  listed), is the user's: where the server has the other kind, theirs is
-  refused and said, never taken away — an empty folder of theirs goes, with
-  nothing lost. Only where the index cannot vouch — a lost index, a folder
-  never listed — is it a stale one of the server's. The walk lands nothing
-  in a folder not here as it lands.
+- A name the index never knew is the user's: where the server has the
+  other kind, theirs is refused and said, never taken away — an empty
+  folder of theirs goes, with nothing lost. Only with the index lost (the
+  cache holding something the index was never read back for) is it a stale
+  one of the server's, until its folder is listed again (a folder entry's
+  `fetched`; the root's own flag). The walk lands nothing in a folder not
+  here as it lands, and a save on its way asks for no second walk.
 - Saves are numbered too. A conflict keeps the number of the last save when
   its warning was first said: only a save after it overwrites, so one made
   before — queued behind the conflict, or sealed by a move — is checked

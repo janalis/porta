@@ -26,7 +26,15 @@ final class RemoteIndex
     /** @var array<array-key, array{dir: bool, size: int, mtime: int, fetched: bool}>|null null until first asked; a path of digits is an int key */
     private ?array $entries = null;
 
-    /** Whether the root was listed: read back knowing something, or a listing of it landed since. */
+    /**
+     * Whether what is here is all the index says, or the user's: it was read
+     * back knowing something, or made where nothing was yet. Lost — deleted
+     * or unreadable, the cache left as it was — what it never knew here may
+     * be a stale one of the server's, from a session before.
+     */
+    private bool $intact;
+
+    /** Whether a listing of the root landed: with the index lost, what it did not know there is the user's since. */
     private bool $rootListed = false;
 
     /** Where it is kept, in the project: Porta's own. */
@@ -39,6 +47,7 @@ final class RemoteIndex
         private readonly Filesystem $fs = new Filesystem(),
     ) {
         $this->file = $root.'/'.self::FILE;
+        $this->intact = [] === \array_diff(RemotePaths::names($root), ['.porta']);
     }
 
     /** @return array{dir: bool, size: int, mtime: int, fetched: bool}|null */
@@ -106,9 +115,9 @@ final class RemoteIndex
     }
 
     /**
-     * Of $relatives, the ones the user's: a name the index never knew, in
-     * a folder whose listing landed. One in a folder never listed — or
-     * listed only before the index was lost — is a stale one of the
+     * Of $relatives, the ones the user's: a name the index never knew —
+     * with the index lost, only in a folder whose listing landed since. One
+     * in a folder not listed since the index was lost is a stale one of the
      * server's, from a session before.
      *
      * @param list<string> $relatives
@@ -127,12 +136,12 @@ final class RemoteIndex
         \array_map(fn (string $folder) => $this->directory($folder, listed: true), \array_filter([$dir], $this->isFolder(...)));
     }
 
-    /** Whether the index — read, as theUsers() has — knows what is in the folder $relative is in: the root once listed; a lost index never was. */
+    /** Whether the index — read, as theUsers() has — knows what is in the folder $relative is in: intact, or listed since it was lost. */
     private function vouchesFor(string $relative): bool
     {
         $slash = \strrpos($relative, needle: '/');
 
-        return false === $slash ? $this->rootListed : $this->isListed(\substr($relative, offset: 0, length: $slash));
+        return $this->intact || (false === $slash ? $this->rootListed : $this->isListed(\substr($relative, offset: 0, length: $slash)));
     }
 
     /**
@@ -244,7 +253,7 @@ final class RemoteIndex
         }
         $this->entries = [];
         $read = JsonFile::read($this->file) ?? [];
-        $this->rootListed = $this->rootListed || [] !== $read; // kept knowing something: its root was listed
+        $this->intact = $this->intact || [] !== $read; // kept knowing something: not lost
         // @mago-expect analysis:mixed-assignment -- a decoded file: each entry is narrowed below
         foreach ($read as $relative => $entry) {
             // A path of digits (`2024/`) decodes as an int key, and is a path all the same.

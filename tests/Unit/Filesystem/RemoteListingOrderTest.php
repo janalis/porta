@@ -240,16 +240,20 @@ final class RemoteListingOrderTest extends TestCase
         $files->listed($this->cache->dir);
         $files->available($this->cache->path('README.md'), static fn (): null => null);
         $this->transport->hold = true;
-        $files->dumpFile($this->cache->path('README.md'), content: 'saved');
-        $files->poll(); // the walk's prelude, behind the save
+        $files->dumpFile($this->cache->path('README.md'), content: 'saved'); // on its way
+        $files->poll(); // the walk's prelude
+        \array_pop($this->transport->held)(); // the walk asked, the save still on its way
+        $walk = \array_pop($this->transport->held);
+        $walk();
+        $this->turn();
 
         $this->transport->release();
-        $this->turn();
         foreach (\range(1, 4) as $round) {
             $files->poll();
         }
 
         $this->assertSame(1, $this->walks());
+        $this->assertSame('saved', \file_get_contents($this->server->path('README.md')));
     }
 
     public function testAFolderWhoseMakeWasRefusedIsNotListed(): void

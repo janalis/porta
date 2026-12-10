@@ -613,7 +613,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** The walk itself, once the server's composer.json said what to prune by path; whether the transport took it. */
     private function walkSkipping(RemoteTransport $transport, int $asked): bool
     {
-        $ask = $this->order->walk($this->queue->touchedPaths());
+        $ask = $this->order->walk($this->queue->touchedPaths(), RemotePaths::paths($this->written)); // a save: queued or on its way
 
         return $transport->walkSkipping('', self::WALK_SKIP, null === $this->vendorPath ? [] : [$this->vendorPath], function (array|string $answer) use ($transport, $asked, $ask): void {
             if (\is_string($answer)) {
@@ -662,7 +662,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if (\in_array(true, $skipped, strict: true)) {
                 continue;
             }
-            $failed[] = $this->land($entry->name, $entry, walked: true);
+            $failed[] = $this->land($entry->name, $entry);
         }
         $this->index->save();
         $this->notWritten($failed);
@@ -774,9 +774,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * land in the loop; one entry that cannot be written does not stop the
      * rest, and the next listing of its folder tries it again.
      */
-    private function land(string $relative, RemoteEntry $entry, bool $walked = false): ?string
+    private function land(string $relative, RemoteEntry $entry): ?string
     {
-        return RemotePaths::notWrittenAt($relative, fn () => $entry->isDir ? $this->landDirectory($relative, $walked) : $this->landFile($relative, $entry->stamp));
+        return RemotePaths::notWrittenAt($relative, fn () => $entry->isDir ? $this->landDirectory($relative) : $this->landFile($relative, $entry->stamp));
     }
 
     /**
@@ -797,14 +797,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
     }
 
-    private function landDirectory(string $relative, bool $walked = false): void
+    private function landDirectory(string $relative): void
     {
         $path = $this->absolute($relative);
         // Anything here but a folder — a file, a socket, a link: a name, never followed — a folder here is
         // the server's to land in. Nothing marked: the walk's entries under the folder, asked before, are the server's.
         $this->makeRoom($relative, RemotePaths::notAFolder(...), static fn (): null => null);
         $this->fs->mkdir($path);
-        $this->index->directory($relative, $walked);
+        $this->index->directory($relative);
     }
 
     /**
@@ -1334,7 +1334,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // New to the index in one not landed yet: asked, not seen — not listed before its make lands.
         $new = \array_filter([$relative], fn (string $folder): bool => !$this->index->isFolder($folder));
         $made = \array_filter($new, fn (string $folder): bool => true === ($this->listed[RemotePaths::parent($folder)] ?? null));
-        $this->index->directory($relative, listed: [] !== $made); // made new: all of what is in it is ours
+        $this->index->directory($relative);
         $this->index->save();
         $this->listed = \array_fill_keys($made, value: true) + $this->listed + \array_fill_keys($new, value: false);
         $queuedAt = $this->marks->count(); // moved before its make answers, it is listed where it is then

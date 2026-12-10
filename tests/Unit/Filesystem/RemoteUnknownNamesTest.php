@@ -66,8 +66,8 @@ final class RemoteUnknownNamesTest extends TestCase
 
     public function testOnlyTheRootsOwnListingKnowsIt(): void
     {
-        $files = $this->transport->filesystem($this->cache->dir);
         $this->cache->write('docs', content: 'stale: a session\'s whose index was lost');
+        $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->path('dst')); // a folder's listing first: the root's names still unknown
 
         $files->listed($this->cache->dir);
@@ -99,6 +99,44 @@ final class RemoteUnknownNamesTest extends TestCase
 
         $this->assertFileExists($this->cache->path('build'), 'nothing in it lost: the server\'s file is there now');
         $this->assertDirectoryDoesNotExist($this->cache->path('build'));
+    }
+
+    public function testAFileOfTheUsersInAFolderNeverListedOfAnIntactIndexIsKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir); // dst known: a folder, never listed
+        \file_put_contents($this->cache->path('dst/extra'), 'mine'); // an agent's: never known
+        $this->server->write('dst/extra/y.md', content: 'theirs');
+
+        $files->listed($this->cache->path('dst'));
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('dst/extra')));
+    }
+
+    public function testPortasOwnFolderAloneIsNoLostIndex(): void
+    {
+        $this->cache->write('.porta/settings.json', content: '{}'); // Porta's own, made first
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        \file_put_contents($this->cache->path('dst/extra'), 'mine'); // an agent's: never known
+        $this->server->write('dst/extra/y.md', content: 'theirs');
+
+        $files->listed($this->cache->path('dst'));
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('dst/extra')));
+    }
+
+    public function testWithTheIndexLostTheWalkVouchesForNothing(): void
+    {
+        $this->cache->write('dst/sub', content: 'stale: a session\'s whose index was lost');
+        $this->transport->walks = true;
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+
+        $files->poll(); // the walk: dst, then dst/sub
+        $this->turn();
+
+        $this->assertFileExists($this->cache->path('dst/sub/s.md'), 'stale: the server\'s folder is there now');
     }
 
     public function testAFolderTheWalkLandedKnowsWhatIsInIt(): void

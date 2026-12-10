@@ -43,12 +43,23 @@ final class ListingOrderTest extends TestCase
     {
         $order = new ListingOrder();
         $order->walking();
-        $ask = $order->walk(['README.md']);
+        $ask = $order->walk(['README.md'], saves: ['README.md']);
 
         $this->assertTrue($order->heldBack('README.md', $ask));
         $this->assertFalse($order->heldBack('README.md.bak', $ask), 'a name that only begins the same');
         $order->walkLanded($ask);
         $this->assertFalse($order->due(0));
+    }
+
+    public function testAFileMovedOrRemovedAsTheWalkWasAskedAsksASecondWalk(): void
+    {
+        $order = new ListingOrder();
+        $order->walking();
+        $ask = $order->walk(['old.php', 'saved.php'], saves: ['saved.php']);
+
+        $this->assertTrue($order->heldBack('old.php', $ask), 'the server may refuse the move: asked again');
+        $order->walkLanded($ask);
+        $this->assertTrue($order->due(0));
     }
 
     public function testAWalkLostWithTheLinkIsAskedAgain(): void

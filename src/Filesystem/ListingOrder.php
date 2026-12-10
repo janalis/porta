@@ -21,6 +21,9 @@ final class ListingOrder
     /** @var array<int, list<string>> walk => what changes of ours were on their way to as it was asked, until it landed */
     private array $held = [];
 
+    /** @var array<int, list<string>> walk => which of those were only a save, queued: the next listing of its folder is enough */
+    private array $saves = [];
+
     /** @var array<array-key, int> folder => the number of its listing that landed last */
     private array $landed = [];
 
@@ -52,17 +55,21 @@ final class ListingOrder
     {
         $this->walked = false;
         $this->held = [];
+        $this->saves = [];
     }
 
     /**
-     * A walk asked now, while changes of ours are on their way to $held: its
-     * number — a listing asked after it numbers higher.
+     * A walk asked now, while changes of ours are on their way to $held —
+     * $saves only uploads, queued: its number — a listing asked after it
+     * numbers higher.
      *
      * @param list<string> $held
+     * @param list<string> $saves
      */
-    public function walk(array $held): int
+    public function walk(array $held, array $saves = []): int
     {
         $this->held[++$this->asks] = $held;
+        $this->saves[$this->asks] = $saves;
 
         return $this->asks;
     }
@@ -70,23 +77,25 @@ final class ListingOrder
     /** The walk numbered $ask landed whole: another may be asked. */
     public function walkLanded(int $ask): void
     {
-        unset($this->held[$ask]);
+        unset($this->held[$ask], $this->saves[$ask]);
     }
 
     /**
      * Whether the walk $ask's $relative is at or under what a change of ours
      * was on its way to as it was asked — moved or removed, made or written
-     * since, whatever chunk it lands in: left. One under a folder so held is
-     * asked again, once nothing of ours is queued and the walk has landed,
-     * for what is there then; a file saved needs no second walk.
+     * since, whatever chunk it lands in: left, and asked again, once nothing
+     * of ours is queued and the walk has landed, for what is there then — a
+     * move or a remove the server refuses leaves it there. A file only saved
+     * needs no second walk.
      */
     public function heldBack(string $relative, int $ask): bool
     {
         $held = $this->held[$ask] ?? [];
         $under = \array_any($held, static fn (string $path): bool => \str_starts_with($relative, $path.'/'));
-        $this->again = $this->again || $under;
+        $at = \in_array($relative, $held, strict: true);
+        $this->again = $this->again || $under || ($at && !\in_array($relative, $this->saves[$ask] ?? [], strict: true));
 
-        return $under || \in_array($relative, $held, strict: true);
+        return $under || $at;
     }
 
     /** The listing numbered $ask of $dir landed. */
