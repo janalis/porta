@@ -91,8 +91,22 @@ final class FtpTransport extends CommandTransport
     #[\Override]
     public function list(string $path, \Closure $done): void
     {
+        $this->mlsd(
+            $path,
+            /** @param list<array{string, RemoteEntry}>|string $typed */
+            static fn (array|string $typed) => $done(\is_string($typed) ? $typed : self::entries($typed)),
+        );
+    }
+
+    /**
+     * What $path holds, each entry with its MLSD type, or why it cannot be listed.
+     *
+     * @param \Closure(list<array{string, RemoteEntry}>|string): void $done
+     */
+    private function mlsd(string $path, \Closure $done): void
+    {
         $this->curl(['-X', 'MLSD'], $this->directoryUrl($path), static function (int $code, string $out, string $err) use ($done): void {
-            $done(0 === $code ? self::entries($out) : self::failure($code, $err));
+            $done(0 === $code ? self::typed($out) : self::failure($code, $err));
         });
     }
 
@@ -186,7 +200,7 @@ final class FtpTransport extends CommandTransport
 
                 return;
             }
-            foreach (self::listed(self::entries($out)) as $entry) {
+            foreach (self::entries(self::typed($out)) as $entry) {
                 $relative = self::join($dir, $entry->name);
                 if ($entry->isDir && (\in_array($entry->name, $skip[0], strict: true) || \in_array($relative, $skip[1], strict: true))) {
                     continue;
@@ -198,16 +212,6 @@ final class FtpTransport extends CommandTransport
             }
             $this->walkFrom($pending, $root, $skip, $found, $done);
         });
-    }
-
-    /**
-     * @param array<mixed> $entries what {@see list()} answers on success
-     *
-     * @return list<RemoteEntry>
-     */
-    private static function listed(array $entries): array
-    {
-        return \array_values(\array_filter($entries, static fn (mixed $entry): bool => $entry instanceof RemoteEntry));
     }
 
     private static function join(string $dir, string $name): string
@@ -235,9 +239,9 @@ final class FtpTransport extends CommandTransport
      * what is there — a folder that holds something, as most servers refuse
      * it; a file, as some do: that set aside, hidden as a partial is, the
      * move made, and what was set aside removed; put back if the move is
-     * not. Each is told by its folder's listing, so a link — neither a file
-     * nor a folder there — is never set aside nor removed through, and
-     * without a source nothing is. Any other failure stands.
+     * not. Each is told by its folder's listing: a link — on a server that
+     * types it so — is set aside and DELEd as a file is, never removed
+     * through; without a source nothing is set aside. Any other failure stands.
      *
      * @param \Closure(?string): void $done
      */
@@ -284,10 +288,13 @@ final class FtpTransport extends CommandTransport
             return;
         }
         $name = \basename($path);
-        $this->list(\str_contains($path, '/') ? \dirname($path) : '', static function (array|string $entries) use ($name, $done): void {
-            $named = \array_values(\array_filter(self::listed(\is_array($entries) ? $entries : []), static fn (RemoteEntry $entry): bool => $entry->name === $name));
-            $done([] === $named ? null : $named[0]->isDir);
-        });
+        $this->mlsd(
+            \str_contains($path, '/') ? \dirname($path) : '',
+            /** @param list<array{string, RemoteEntry}>|string $typed */ static function (array|string $typed) use ($name, $done): void {
+                $named = \array_values(\array_filter(\is_array($typed) ? $typed : [], static fn (array $entry): bool => $entry[1]->name === $name));
+                $done([] === $named ? null : $named[0][1]->isDir); // a link is no folder: set aside, DELEd
+            },
+        );
     }
 
     /**
@@ -304,9 +311,12 @@ final class FtpTransport extends CommandTransport
             return;
         }
         // Everything it holds, a link — DELEd, never followed — and a partial left by a cut too: not only what is listed.
-        $this->curl(['-X', 'MLSD'], $this->directoryUrl($path), function (int $code, string $out, string $err) use ($path, $done): void {
-            0 === $code ? $this->removeEach($path, \array_map(static fn (array $typed): RemoteEntry => $typed[1], self::typed($out)), $done) : $done(self::failure($code, $err));
-        });
+        $this->mlsd(
+            $path,
+            /** @param list<array{string, RemoteEntry}>|string $typed */ function (array|string $typed) use ($path, $done): void {
+                \is_string($typed) ? $done($typed) : $this->removeEach($path, \array_values(\array_map(static fn (array $entry): RemoteEntry => $entry[1], $typed)), $done);
+            },
+        );
     }
 
     /**
@@ -496,13 +506,15 @@ final class FtpTransport extends CommandTransport
     /**
      * An MLSD listing's files and folders, a partial left out.
      *
+     * @param list<array{string, RemoteEntry}> $typed
+     *
      * @return list<RemoteEntry>
      */
-    private static function entries(string $listing): array
+    private static function entries(array $typed): array
     {
         return \array_values(\array_map(
-            static fn (array $typed): RemoteEntry => $typed[1],
-            \array_filter(self::typed($listing), static fn (array $typed): bool => \in_array($typed[0], ['file', 'dir'], strict: true) && !\str_starts_with($typed[1]->name, self::PARTIAL)),
+            static fn (array $entry): RemoteEntry => $entry[1],
+            \array_filter($typed, static fn (array $typed): bool => \in_array($typed[0], ['file', 'dir'], strict: true) && !\str_starts_with($typed[1]->name, self::PARTIAL)),
         ));
     }
 
@@ -528,7 +540,7 @@ final class FtpTransport extends CommandTransport
                 $facts[\strtolower($pair[0])] = $pair[1] ?? '';
             }
             $type = \strtolower($facts['type'] ?? '');
-            if (\in_array($type, ['cdir', 'pdir', ''], strict: true)) {
+            if (\in_array($type, ['cdir', 'pdir', ''], strict: true) || \in_array($parts[1], ['.', '..'], strict: true)) { // by name too: never removed through
                 continue;
             }
             $entries[] = [$type, new RemoteEntry($parts[1], 'dir' === $type, new RemoteStamp((int) ($facts['size'] ?? 0), self::time($facts['modify'] ?? '')))];

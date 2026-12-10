@@ -273,14 +273,45 @@ final class FtpTransportTest extends TestCase
         $this->assertSame([], \glob($this->server->dir.'/.porta*'));
     }
 
-    public function testAFolderIsNotMovedOntoALinkNorRemovedThroughIt(): void
+    public function testAFolderMovedOntoALinkReplacesTheLinkNotWhatItPointsAt(): void
     {
         $shared = new TempProject(['keep.txt' => 'shared']);
         \symlink($shared->dir, $this->server->path('lib'));
 
-        $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('src', to: 'lib', done: $done)));
-        $this->assertSame('shared', \file_get_contents($shared->path('keep.txt')));
-        $this->assertTrue(\is_link($this->server->path('lib')));
+        $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->rename('src', to: 'lib', done: $done)));
+        $this->assertFalse(\is_link($this->server->path('lib')));
+        $this->assertFileExists($this->server->path('lib/App.php'));
+        $this->assertSame(['keep.txt'], \array_values(\array_diff((array) \scandir($shared->dir), ['.', '..'])), 'nothing moved into it, nothing removed from it');
+        $this->assertSame([], \glob($this->server->dir.'/.porta*'));
+    }
+
+    public function testAnAnswerLostOnceTheMoveLandedSetsNothingAside(): void
+    {
+        $log = $this->server->path('curl.log');
+        \putenv('FAKE_CURL_LOG='.$log);
+        \putenv('FAKE_FTP_RNTO_LOST=1');
+        try {
+            $this->assertStringContainsString('(56)', (string) $this->answer(fn (\Closure $done) => $this->transport->rename('a name.txt', to: 'README.md', done: $done)));
+        } finally {
+            \putenv('FAKE_CURL_LOG');
+            \putenv('FAKE_FTP_RNTO_LOST');
+        }
+
+        $this->assertSame('spaced', \file_get_contents($this->server->path('README.md')), 'moved: what the user moved stays where it went');
+        $this->assertStringNotContainsString('replaced-', (string) \file_get_contents($log));
+    }
+
+    public function testDotsTypedAsFoldersAreNeverEntries(): void
+    {
+        \putenv('FAKE_FTP_DOTS_TYPED=1');
+        try {
+            $entries = $this->answer(fn (\Closure $done) => $this->transport->list('src', $done));
+        } finally {
+            \putenv('FAKE_FTP_DOTS_TYPED');
+        }
+
+        $this->assertIsArray($entries);
+        $this->assertSame(['App.php'], \array_map(static fn (RemoteEntry $e): string => $e->name, $entries));
     }
 
     public function testAFolderIsRemovedWithItsLinksAndPartialsNotWhatTheyPointAt(): void
