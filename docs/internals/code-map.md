@@ -97,6 +97,9 @@ The rest of this namespace:
   `RemotePaths` (the relative paths it keys by, and the per-path maps a move
   carries) and the `RemoteSpec`/`RemoteStamp`/`RemoteEntry`/`RemoteFile`
   value objects.
+- **Moves, local and remote:** `Moves::whole()`, a rename made by rename(2)
+  alone. Symfony's `rename()` falls back to a mirror that can write through
+  a link or fail halfway, so it only moves files and moves across disks.
 - **The plugin contract:** `RemoteTransport`, which plugins implement, and
   `CommandTransport`, the shared base for transports that drive a
   command-line tool.

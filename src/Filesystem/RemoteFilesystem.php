@@ -306,13 +306,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $source = $this->relative($from);
         $target = $this->relative($to);
         RemotePaths::refuseALinkIn($from, null === $source && null !== $target);
-        RemotePaths::refuseOntoALinkedFolder($from, $to);
         // Out of the project, what is only the server's would be lost as its copy there is removed; into a
         // folder of the user's linked here, it would never be fetched. Only then is it walked. A move replaces
         // the name it lands at, link or not: the folder it lands in is what is asked.
         $walked = !\in_array(false, [\is_string($source), $this->nowhere($target, \dirname($this->absolute((string) $target)))], strict: true);
         \array_map(fn () => RemotePaths::refuseUnfetched($from, $this->unfetched(...)), \array_filter([$walked]));
-        RemotePaths::moveWhole($this->fs, $from, $to, $overwrite); // never Symfony's mirror: rename(2) moves it whole
+        Moves::whole($this->fs, $from, $to, $overwrite);
         if ($source === $target) {
             return; // renamed to itself, or outside the project both: nothing moved here
         }
@@ -1297,15 +1296,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $queuedAt = $this->marks->count(); // moved before its make answers, it is listed where it is then
         $this->change(
             $relative,
-            fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, $this->settled($relative, function (?string $error) use ($relative, $answered, $queuedAt): void {
-                // Made there — where it is now: sent, and one only asked is listed now, what the server had
+            fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, function (?string $error) use ($relative, $answered, $queuedAt): void {
+                // Made there — where it is now, not where it was (not what stands at its old name now): sent, and one only asked is listed now, what the server had
                 // in it before it has still. Even with a listing of that name on its way: asked before the make,
                 // or of another folder moved off that name, it may be dropped as out of date.
                 $at = \array_filter($this->where($relative, $queuedAt), static fn (): bool => null === $error);
                 $this->unsent = \array_diff_key($this->unsent, \array_flip($at));
                 $this->wanted += \array_fill_keys(\array_filter($at, fn (string $folder): bool => false === ($this->listed[$folder] ?? null)), value: true);
                 $answered($error);
-            })),
+            }),
             fn (string $why, ?string $now) => $this->keep($relative, $now, $why),
         );
     }
@@ -1640,24 +1639,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function cellChanged(): void
     {
         $this->events->dispatch(new StatusCellsChanged());
-    }
-
-    /**
-     * What a change's answer means for $relative before the queue hears it:
-     * landed, and anything refused of it before is sent now.
-     *
-     * @param \Closure(?string): void $answered
-     *
-     * @return \Closure(?string): void
-     */
-    private function settled(string $relative, \Closure $answered): \Closure
-    {
-        return function (?string $error) use ($relative, $answered): void {
-            if (null === $error) {
-                unset($this->unsent[$relative]);
-            }
-            $answered($error);
-        };
     }
 
     private function cannotRead(string $relative, string $error): void

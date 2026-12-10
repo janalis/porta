@@ -855,4 +855,61 @@ final class RemoteLinkOfTheUsersTest extends TestCase
 
         $this->assertFileExists($this->cache->path($long.'/keep.md'));
     }
+
+    public function testAMakeLandingClearsNoRefusalOfWhatNowStandsAtItsOldName(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->fail['x.md'] = 'permission denied';
+        $files->dumpFile($this->cache->path('x.md'), content: 'mine'); // refused: kept unsent
+        $this->transport->fail['made'] = 'permission denied';
+        $files->mkdir($this->cache->path('made')); // refused too
+        $this->transport->hold = true;
+        $files->mkdir($this->cache->path('made')); // asked again
+        $files->rename($this->cache->path('made'), $this->cache->path('moved'));
+        $files->rename($this->cache->path('x.md'), $this->cache->path('made')); // x.md's refusal goes with it
+        \array_shift($this->transport->held)(); // the make lands, and nothing after it yet
+
+        $this->assertSame(3, $files->pending(), 'the two moves on their way, and x.md\'s refusal, now at made');
+    }
+
+    public function testAFolderIsNotMovedOntoItselfByAnotherPath(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->mkdir($this->cache->path('mine')); // made here: nothing in it to fetch
+        \symlink($this->cache->dir, $this->cache->path('alias')); // the user's: alias/mine is mine itself
+
+        try {
+            $files->rename($this->cache->path('mine'), $this->cache->path('alias/mine'), overwrite: true);
+            $this->fail('refused: rename(2) would do nothing, and the server would be told it moved');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('already there', $e->getMessage());
+        }
+
+        $this->assertSame([], \preg_grep('/^rename /', $this->transport->calls));
+        $this->assertDirectoryExists($this->cache->path('mine'));
+    }
+
+    public function testAFolderRenamedWhereRenameCannotIsNotCopiedThere(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        \mkdir($this->cache->path('locked/inner'), recursive: true);
+        \file_put_contents($this->cache->path('locked/inner/a.md'), 'here');
+        \chmod($this->cache->path('locked'), permissions: 0o500);
+        try {
+            $files->rename($this->cache->path('locked/inner'), $this->cache->path('fresh'));
+            $this->fail('not moved');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('Cannot rename', $e->getMessage());
+        } finally {
+            \chmod($this->cache->path('locked'), permissions: 0o755);
+        }
+
+        $this->assertFileDoesNotExist($this->cache->path('fresh'), 'not mirrored: no copy nobody knows of');
+    }
 }

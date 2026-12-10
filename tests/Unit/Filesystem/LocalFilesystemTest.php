@@ -22,6 +22,7 @@ use Porta\Tests\Support\TestTui;
 use Porta\Widget\StatusBarWidget;
 use Porta\Workbench\Notifier;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 
 /** A project on this machine: everything is here, and every verb is the disk's. */
@@ -150,5 +151,20 @@ final class LocalFilesystemTest extends TestCase
         $local = new ProjectFiles(new ProjectLocation(), $remote(null), new LocalFilesystem());
         $this->assertTrue($local->listed('/x'));
         $this->assertSame(0, $local->pending());
+    }
+
+    public function testALocalLinkIsNotMovedOntoTheFolderItPointsAt(): void
+    {
+        $project = new TempProject(['b/dir/f.md' => 'precious']);
+        \symlink('../b/dir', $project->path('dir'));
+
+        try {
+            new LocalFilesystem()->rename($project->path('dir'), $project->path('b/dir'), overwrite: true);
+            $this->fail('refused: Symfony would mirror the folder onto itself, emptying each file');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('it is not moved onto a folder', $e->getMessage());
+        }
+
+        $this->assertSame('precious', \file_get_contents($project->path('b/dir/f.md')));
     }
 }

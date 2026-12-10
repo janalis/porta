@@ -43,7 +43,7 @@ final readonly class LocalFilesystem implements ProjectFilesystem
     #[\Override]
     public function rename(string $from, string $to, bool $overwrite = false): void
     {
-        $this->fs->rename($from, $to, $overwrite);
+        Moves::whole($this->fs, $from, $to, $overwrite);
     }
 
     #[\Override]
