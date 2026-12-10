@@ -27,7 +27,7 @@ final class RemoteIndex
     private ?array $entries = null;
 
     /** Where it is kept, in the project: Porta's own. */
-    public const string FILE = '.porta/remote-index.json';
+    private const string FILE = '.porta/remote-index.json';
 
     private readonly string $file;
 

@@ -210,22 +210,18 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->assertFileDoesNotExist($outside->path('a.md'), 'no stub through it');
     }
 
-    public function testAPlaceholderMovedIntoAFolderOfTheUsersLinkedHereIsRefused(): void
+    public function testAPlaceholderMovedIntoAFolderOfTheUsersLinkedHereIsMovedThereToo(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $outside = new TempProject();
         \symlink($outside->dir, $this->cache->path('lib'));
+        \mkdir($this->server->path('lib'));
 
-        try {
-            $files->rename($this->cache->path('README.md'), $this->cache->path('lib/README.md'));
-            $this->fail('refused: never fetched through it');
-        } catch (IOException $e) {
-            $this->assertStringContainsString('not fetched', $e->getMessage());
-        }
+        $files->rename($this->cache->path('README.md'), $this->cache->path('lib/README.md'));
 
-        $this->assertFileDoesNotExist($outside->path('README.md'));
-        $this->assertFileExists($this->cache->path('README.md'), 'left where it was');
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('lib/README.md')), 'the server moves its copy: nothing lost');
+        $this->assertFileDoesNotExist($this->server->path('README.md'));
     }
 
     public function testAPlaceholderMovedOutOfTheProjectIsRefusedAndTheServersCopyKept(): void
@@ -245,5 +241,82 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->assertFileExists($this->server->path('docs/a.md'), 'not removed there');
         $this->assertDirectoryDoesNotExist($outside->path('docs'));
         $this->assertDirectoryExists($this->cache->path('docs'));
+    }
+
+    public function testAFolderNeverListedHereMovedOutOfTheProjectIsRefusedAndTheServersCopyKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir); // docs/ made here, empty: what is in it never seen
+        $outside = new TempProject();
+
+        try {
+            $files->rename($this->cache->path('docs'), $outside->path('docs'));
+            $this->fail('refused: the server\'s docs/a.md would go with it');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('not fetched', $e->getMessage());
+        }
+
+        $this->assertFileExists($this->server->path('docs/a.md'));
+    }
+
+    public function testAFolderAllFetchedMovesOutOfTheProject(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $outside = new TempProject();
+
+        $files->rename($this->cache->path('docs'), $outside->path('docs'));
+
+        $this->assertSame('a', \file_get_contents($outside->path('docs/a.md')), 'all of it here: moved out whole');
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'), 'and gone there, as a move out does');
+    }
+
+    public function testAFolderThatCannotBeListedIsNotMovedOutOfTheProject(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $outside = new TempProject();
+        \chmod($this->cache->path('docs'), permissions: 0o300); // searched, not listed: what is in it cannot be asked
+        try {
+            $files->rename($this->cache->path('docs'), $outside->path('docs'));
+            $this->fail('refused');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('cannot be read', $e->getMessage());
+        } finally {
+            \chmod($this->cache->path('docs'), permissions: 0o755);
+        }
+
+        $this->assertFileExists($this->server->path('docs/a.md'));
+    }
+
+    public function testAnEmptyFolderListedHereMovesOutOfTheProject(): void
+    {
+        \mkdir($this->server->path('empty'));
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('empty')); // seen empty: nothing only the server's
+        $outside = new TempProject();
+
+        $files->rename($this->cache->path('empty'), $outside->path('empty'));
+
+        $this->assertDirectoryExists($outside->path('empty'));
+    }
+
+    public function testAFolderFetchedInAnEarlierSessionMovesOutOfTheProject(): void
+    {
+        $before = $this->transport->filesystem($this->cache->dir);
+        $before->listed($this->cache->dir);
+        $before->listed($this->cache->path('docs'));
+        $before->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $files = $this->transport->filesystem($this->cache->dir); // the next session: docs not listed yet
+        $outside = new TempProject();
+
+        $files->rename($this->cache->path('docs'), $outside->path('docs'));
+
+        $this->assertSame('a', \file_get_contents($outside->path('docs/a.md')), 'what is in it known, and here');
     }
 }

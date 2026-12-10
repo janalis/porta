@@ -177,18 +177,24 @@ final class RemotePaths
     }
 
     /**
-     * What a move would lose is refused before anything moves: a placeholder
-     * in $path — or $path itself — that $unfetched says lands nowhere. A link
-     * in it moves as a name, so is not looked into.
+     * What a move would lose is refused before anything moves: what in
+     * $path — or $path itself — $unfetched says is lost, and a folder in it
+     * that cannot be listed, whose names cannot be asked. A link in it moves
+     * as a name, so is not looked into.
      *
      * @param \Closure(string): bool $unfetched
      */
     public static function refuseUnfetched(string $path, \Closure $unfetched): void
     {
-        if ($unfetched($path)) {
-            throw new IOException(\sprintf('"%s" is not fetched yet.', $path), path: $path);
-        }
         $names = \is_dir($path) && !\is_link($path) ? self::list($path) : [];
+        $why = match (true) {
+            false === $names => 'cannot be read',
+            $unfetched($path) => 'is not fetched yet',
+            default => null,
+        };
+        if (null !== $why) {
+            throw new IOException(\sprintf('"%s" %s.', $path, $why), path: $path);
+        }
         foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
             self::refuseUnfetched($path.'/'.$name, $unfetched);
         }

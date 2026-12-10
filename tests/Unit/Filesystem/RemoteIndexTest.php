@@ -39,7 +39,7 @@ final class RemoteIndexTest extends TestCase
         $dir = new TempProject();
         $entry = ['dir' => false, 'size' => 1, 'mtime' => 1, 'fetched' => false];
         // A hand-edited or corrupted index: dirname('/x') is '/', and dirname('/') is '/' again.
-        $dir->write(RemoteIndex::FILE, content: \json_encode(['/x' => $entry, 'dst/a.md' => $entry, 'dst' => ['dir' => true] + $entry], \JSON_THROW_ON_ERROR));
+        $dir->write('.porta/remote-index.json', content: \json_encode(['/x' => $entry, 'dst/a.md' => $entry, 'dst' => ['dir' => true] + $entry], \JSON_THROW_ON_ERROR));
         $index = new RemoteIndex($dir->dir);
 
         $this->assertSame(['dst/a.md' => false, 'dst' => true], $index->under(['dst']), 'and returns');
@@ -87,7 +87,7 @@ final class RemoteIndexTest extends TestCase
 
     public function testAMalformedFileReadsAsWhatCanBeRead(): void
     {
-        $dir = new TempProject([RemoteIndex::FILE => '{"b": 3, "0": {"dir": true}, "a": {"dir": false, "size": "7", "fetched": true}}']);
+        $dir = new TempProject(['.porta/remote-index.json' => '{"b": 3, "0": {"dir": true}, "a": {"dir": false, "size": "7", "fetched": true}}']);
 
         $index = new RemoteIndex($dir->dir);
 
