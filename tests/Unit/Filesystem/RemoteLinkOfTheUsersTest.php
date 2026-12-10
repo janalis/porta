@@ -637,7 +637,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $this->assertSame('the user\'s', \file_get_contents($outside->path('s.md')), 'not written through');
         $this->assertFalse(\is_link($this->cache->path('proj/sub')), 'replaced: the link went as a name');
         $this->assertSame('sub', \file_get_contents($this->cache->path('proj/sub/s.md')));
-        $this->assertSame([], \glob($this->cache->path('.proj.replaced-*')), 'what it replaced is gone, not left aside');
+        $this->assertSame([], \glob($this->cache->path('.porta-replaced-*')), 'what it replaced is gone, not left aside');
     }
 
     public function testAFolderIsNotMovedIntoItself(): void
@@ -669,7 +669,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
             $files->rename($this->cache->path('home'), $this->cache->path('backup'), overwrite: true);
             $this->fail('refused: mirrored, what it points at would be copied in');
         } catch (IOException $e) {
-            $this->assertStringContainsString('is a link', $e->getMessage());
+            $this->assertStringContainsString('it is not moved onto a folder', $e->getMessage());
         }
 
         $this->assertTrue(\is_link($this->cache->path('home')));
@@ -796,7 +796,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
             $files->rename($this->cache->path('dst/dir'), $this->cache->path('b/dir'), overwrite: true);
             $this->fail('refused: mirrored onto itself, every file in it emptied');
         } catch (IOException $e) {
-            $this->assertStringContainsString('is a link', $e->getMessage());
+            $this->assertStringContainsString('it is not moved onto a folder', $e->getMessage());
         }
 
         $this->assertSame('precious', \file_get_contents($this->cache->path('b/dir/f.md')));
@@ -816,10 +816,43 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         try {
             $files->rename($this->cache->path('dst'), $this->cache->path('proj'), overwrite: true);
         } finally {
-            \array_map(static fn (string $ro): bool => \chmod($ro, permissions: 0o755), (array) \glob($this->cache->path('.proj.replaced-*/ro')));
+            $left = \glob($this->cache->path('{.porta-replaced-*,proj}/ro'), flags: \GLOB_BRACE);
+            \array_map(static fn (string $ro): bool => \chmod($ro, permissions: 0o755), \is_array($left) ? $left : []);
         }
 
         $this->assertFileExists($this->cache->path('proj/keep.md'), 'moved');
         $this->assertContains('rename dst proj', $this->transport->calls, 'and sent');
+    }
+
+    public function testAFolderIsNotMovedOntoAFile(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        \file_put_contents($this->cache->path('plain'), 'mine');
+
+        try {
+            $files->rename($this->cache->path('dst'), $this->cache->path('plain'), overwrite: true);
+            $this->fail('refused: Symfony would mirror into a file, and throw what no caller catches');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('it is not moved onto a file', $e->getMessage());
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('plain')));
+        $this->assertFileExists($this->cache->path('dst/keep.md'));
+    }
+
+    public function testAFolderWithALongNameIsReplacedAllTheSame(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $long = \str_repeat('a', times: 240);
+        \mkdir($this->cache->path($long));
+        \file_put_contents($this->cache->path($long.'/old.md'), 'replaced');
+
+        $files->rename($this->cache->path('dst'), $this->cache->path($long), overwrite: true);
+
+        $this->assertFileExists($this->cache->path($long.'/keep.md'));
     }
 }

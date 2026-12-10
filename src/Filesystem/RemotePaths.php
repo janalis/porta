@@ -200,9 +200,9 @@ final class RemotePaths
      * not moved onto a folder. A folder moved, overwriting, onto another —
      * known not to be itself under another spelling — replaces it: the one
      * there is set aside, and removed, links in it as names, only once the
-     * move is made by rename(2) itself; put back if it is not. Nothing set
-     * aside, Symfony moves it, mirroring only where rename(2) cannot reach —
-     * another disk — and onto nothing.
+     * move is made by rename(2) itself; put back if it is not. A folder is
+     * not moved onto a file. Nothing set aside, Symfony moves it, mirroring
+     * only where rename(2) cannot reach — another disk — and onto nothing.
      */
     public static function moveWhole(Filesystem $fs, string $from, string $to, bool $overwrite): void
     {
@@ -216,8 +216,11 @@ final class RemotePaths
         if (!\in_array(false, [\is_link($from), \is_dir($to), !\is_link($to)], strict: true)) { // onto what it points at too: mirrored, emptied
             throw new IOException(\sprintf('"%s" is a link: it is not moved onto a folder.', $from), path: $from);
         }
+        if (!\in_array(false, [\is_dir($from), !\is_link($from), \in_array(true, [\is_file($to), \is_link($to)], strict: true), !\is_dir($to)], strict: true)) {
+            throw new IOException(\sprintf('"%s" is a folder: it is not moved onto a file.', $from), path: $to); // Symfony would mirror into it, and throw past every catch
+        }
         $replaced = !\in_array(false, [$overwrite, false === $same, \is_dir($from), \is_dir($to), !\is_link($to)], strict: true);
-        $aside = \array_map(static fn (): string => \dirname($to).'/.'.\basename($to).'.replaced-'.\bin2hex(\random_bytes(4)), \array_filter([$replaced]));
+        $aside = \array_map(static fn (): string => \dirname($to).'/.porta-replaced-'.\bin2hex(\random_bytes(4)), \array_filter([$replaced]));
         \array_map(static fn (string $at) => self::renamed($to, $at), $aside);
         try {
             [] === $aside ? $fs->rename($from, $to, $overwrite) : self::renamed($from, $to);
