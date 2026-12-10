@@ -47,6 +47,12 @@ final class ChangeQueue
         return \array_key_exists($relative, $this->touched);
     }
 
+    /** Whether a change to $relative or to anything under it is waiting or running: taking it away would lose that change. */
+    public function touchesUnder(string $relative): bool
+    {
+        return \array_any(\array_keys($this->touched), static fn (int|string $path): bool => null !== RemoteIndex::moved((string) $path, $relative, $relative));
+    }
+
     private function next(): void
     {
         $change = $this->running ? null : \array_shift($this->waiting);

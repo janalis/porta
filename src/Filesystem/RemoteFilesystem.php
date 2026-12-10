@@ -707,7 +707,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         foreach (RemotePaths::names($local) as $name) {
             $relative = RemotePaths::join($dir, $name);
             $gone = !\array_key_exists($name, $seen) && RemotePaths::syncable($relative);
-            if ($gone && !$this->ours($relative) && !$this->holdsUnsent($relative) && null !== $this->index->get($relative)) {
+            if ($gone && !$this->holdsOurs($relative) && null !== $this->index->get($relative)) {
                 $failed[] = RemotePaths::notWrittenAt($relative, function () use ($local, $name, $relative): void {
                     $this->fs->remove($local.'/'.$name);
                     $this->index->forget($relative); // not removed: still known, and removed by the next listing
@@ -759,15 +759,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * The other kind here at $relative — a file where the server has a
      * folder, or the reverse — taken away, and forgotten first: if what
      * the server has cannot be made, the index says what the disk does. A
-     * folder holding a change the server refused is the user's: refused.
+     * folder holding a change of ours — on its way, or refused — is the user's: refused.
      *
      * @param \Closure(string): bool $other
      */
     private function makeRoom(string $relative, \Closure $other): void
     {
         foreach (\array_filter([$this->absolute($relative)], $other) as $path) {
-            if ($this->holdsUnsent($relative)) {
-                throw new IOException('holds a change the server refused', path: $path);
+            if ($this->holdsOurs($relative)) {
+                throw new IOException('holds a change not on the server', path: $path);
             }
             $this->index->forget($relative);
             $this->fs->remove($path);
@@ -1465,10 +1465,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return $this->queue->touches($relative) || \array_key_exists($relative, $this->unsent);
     }
 
-    /** Whether anything unsent is at or under $relative: removing it would lose it. */
-    private function holdsUnsent(string $relative): bool
+    /** Whether a change of ours — on its way, or refused — is at or under $relative: removing it would lose it. */
+    private function holdsOurs(string $relative): bool
     {
-        return \array_any(RemotePaths::paths($this->unsent), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative));
+        return $this->queue->touchesUnder($relative) || \array_any(RemotePaths::paths($this->unsent), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative));
     }
 
     /** The last thing the server refused, or null once it answered yes: the cell says it, so a change is said. */

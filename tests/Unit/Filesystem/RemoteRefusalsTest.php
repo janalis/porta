@@ -1162,6 +1162,30 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('Could not write docs', $this->flashText($status));
     }
 
+    public function testAFolderHoldingASaveOnItsWayIsNeitherReplacedNorRemoved(): void
+    {
+        foreach (['a file now', null] as $docs) {
+            $this->setUp();
+            $files = $this->transport->filesystem($this->cache->dir);
+            $files->listed($this->cache->dir);
+            $files->listed($this->cache->path('docs'));
+            $files->poll(); // the session's first round
+            $this->transport->hold = true;
+            $this->transport->fail['docs/a.md'] = 'no such directory'; // as the server will answer it
+            $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'); // on its way
+            \unlink($this->server->path('docs/a.md'));
+            \rmdir($this->server->path('docs'));
+            if (null !== $docs) {
+                $this->server->write('docs', content: $docs);
+            }
+            $files->poll(); // the root listed while the save waits
+            $this->transport->held = \array_reverse($this->transport->held); // the listing answers first
+            $this->transport->release();
+
+            $this->assertSame('mine', \file_get_contents($this->cache->path('docs/a.md')), $docs ?? 'gone there');
+        }
+    }
+
     public function testAFileTheServerMadeAFolderThatCannotBeMadeIsForgotten(): void
     {
         $disk = self::failingDisk();
