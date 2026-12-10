@@ -93,7 +93,8 @@ function quoteCommands(array $commands, string $cwd): void
             'RMD' => is_dir($target) && @rmdir($target),
             'DELE' => is_file($target) && @unlink($target),
             'RNFR' => file_exists($target) && ($from = $target) !== null,
-            'RNTO' => null !== $from && @rename($from, $target),
+            // FAKE_FTP_RNTO_KEEPS, when set, is a server that refuses RNTO onto anything there.
+            'RNTO' => null !== $from && !(file_exists($target) && '' !== (string) getenv('FAKE_FTP_RNTO_KEEPS')) && @rename($from, $target),
             default => false,
         };
         if (!$ok && !$optional) {

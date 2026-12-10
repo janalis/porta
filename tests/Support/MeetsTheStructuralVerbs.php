@@ -32,6 +32,11 @@ trait MeetsTheStructuralVerbs
         $this->assertADirectoryIsMoved($this->transportUnderTest(), $this->serverUnderTest());
     }
 
+    public function testADirectoryMovedOntoAFullOneReplacesIt(): void
+    {
+        $this->assertADirectoryMovedOntoAFullOneReplacesIt($this->transportUnderTest(), $this->serverUnderTest());
+    }
+
     public function testDirectoriesAreRemovedWithWhatTheyHold(): void
     {
         $this->assertDirectoriesAreRemovedWithWhatTheyHold($this->transportUnderTest(), $this->serverUnderTest());

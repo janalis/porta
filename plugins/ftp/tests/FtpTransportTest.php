@@ -228,6 +228,52 @@ final class FtpTransportTest extends TestCase
         }
     }
 
+    public function testAFileMovedOntoOneAServerKeepsReplacesIt(): void
+    {
+        \putenv('FAKE_FTP_RNTO_KEEPS=1');
+        try {
+            $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->rename('a name.txt', to: 'README.md', done: $done)));
+        } finally {
+            \putenv('FAKE_FTP_RNTO_KEEPS');
+        }
+
+        $this->assertSame('spaced', \file_get_contents($this->server->path('README.md')));
+        $this->assertSame([], \preg_grep('/^\.porta/', (array) \scandir($this->server->dir)), 'what it replaced removed as a file');
+    }
+
+    public function testAMoveRefusedOntoAFileSaysWhyAndLeavesIt(): void
+    {
+        $this->assertSame('curl: (21) QUOT command failed with 550', $this->answer(fn (\Closure $done) => $this->transport->rename('missing', to: 'README.md', done: $done)));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')));
+    }
+
+    public function testAMoveRefusedAfterSettingAsideWhatIsThereLeavesItAsItWas(): void
+    {
+        $this->server->write('lib/old.txt', content: 'old');
+
+        $this->assertStringContainsString('550', (string) $this->answer(fn (\Closure $done) => $this->transport->rename('missing', to: 'lib', done: $done)));
+        $this->assertSame('old', \file_get_contents($this->server->path('lib/old.txt')), 'put back');
+        $this->assertSame([], \preg_grep('/^\.porta/', (array) \scandir($this->server->dir)));
+    }
+
+    public function testAFullFolderThatCannotBeSetAsideIsLeftAsItWas(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $this->server->write('locked/lib/old.txt', content: 'old');
+        $this->server->write('locked/src/new.txt', content: 'new');
+        \chmod($this->server->path('locked'), permissions: 0o500);
+        try {
+            $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('locked/src', to: 'locked/lib', done: $done)));
+        } finally {
+            \chmod($this->server->path('locked'), permissions: 0o755);
+        }
+
+        $this->assertSame('old', \file_get_contents($this->server->path('locked/lib/old.txt')));
+        $this->assertSame(['lib', 'src'], \array_values(\array_diff((array) \scandir($this->server->path('locked')), ['.', '..'])));
+    }
+
     public function testANameWithALineBreakIsNeverSent(): void
     {
         $this->assertSame('a name with a line break in it cannot be sent over FTP', $this->answer(fn (\Closure $done) => $this->transport->remove("x\r\nDELE README.md", isDir: false, done: $done)));

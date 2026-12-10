@@ -225,7 +225,41 @@ final class FtpTransport extends CommandTransport
     public function rename(string $from, string $to, \Closure $done): void
     {
         $target = $this->spec->remotePath($to);
-        $this->quote([...self::ancestry(\dirname($target)), 'RNFR '.$this->spec->remotePath($from), 'RNTO '.$target], $done);
+        $this->quote([...self::ancestry(\dirname($target)), 'RNFR '.$this->spec->remotePath($from), 'RNTO '.$target], function (?string $error) use ($from, $to, $done): void {
+            null === $error ? $done(null) : $this->replace($from, $to, $error, $done);
+        });
+    }
+
+    /**
+     * RNTO refused onto what is there — a folder that holds something, as
+     * most servers refuse it; a file, as some do: that set aside, hidden as
+     * a partial is, the move made, and what was set aside removed; put back
+     * if the move is not. With nothing to set aside, the refusal stands.
+     *
+     * @param \Closure(?string): void $done
+     */
+    private function replace(string $from, string $to, string $error, \Closure $done): void
+    {
+        $aside = (\str_contains($to, '/') ? \dirname($to).'/' : '').self::PARTIAL.'replaced-'.\bin2hex(\random_bytes(4));
+        $named = fn (string $one, string $other): array => ['RNFR '.$this->spec->remotePath($one), 'RNTO '.$this->spec->remotePath($other)];
+        $this->list($to, function (array|string $entries) use ($from, $to, $error, $done, $aside, $named): void {
+            $isDir = \is_array($entries); // not listed: a file, or nothing to set aside
+            $this->quote($named($to, $aside), function (?string $why) use ($from, $to, $error, $done, $aside, $named, $isDir): void {
+                if (null !== $why) {
+                    $done($error);
+
+                    return;
+                }
+                $this->quote($named($from, $to), function (?string $why) use ($to, $done, $aside, $named, $isDir): void {
+                    if (null === $why) {
+                        $this->remove($aside, $isDir, done: static fn () => $done(null)); // moved all the same: a leftover is hidden
+
+                        return;
+                    }
+                    $this->quote($named($aside, $to), static fn (?string $back) => $done(null === $back ? $why : $why.'; what was there is at '.$aside));
+                });
+            });
+        });
     }
 
     /**
