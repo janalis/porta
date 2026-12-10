@@ -70,7 +70,7 @@ final class Moves
             throw new IOException(\sprintf('"%s" is already there, by another path.', $from), path: $to); // nothing moved: the caller records nothing
         }
         \array_map(static fn (string $at) => self::removeIfCan($fs, $at), $aside);
-        \array_map(static fn () => $fs->remove($from), \array_filter([$copied])); // copied whole: what of $from cannot go is said, the copy kept
+        \array_map(static fn () => self::removeIfCan($fs, $from), \array_filter([$copied])); // copied whole, the move stands: what of $from cannot go is left, seen where it was
     }
 
     /**

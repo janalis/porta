@@ -277,8 +277,9 @@ final class FtpTransport extends CommandTransport
     }
 
     /**
-     * Whether $path is a folder, as the folder it is in lists it; null for
-     * anything else or nothing there — or for a null $path, asking nothing.
+     * Whether $path is a folder, as the folder it is in lists it: true for a
+     * folder, false for anything else listed — a file, a link typed so —
+     * and null for nothing there, a listing refused, or a null $path.
      *
      * @param \Closure(?bool): void $done
      */

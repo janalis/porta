@@ -57,8 +57,9 @@ abstract class RemoteTransport
     abstract public function mkdir(string $path, \Closure $done): void;
 
     /**
-     * Move $from to $to, replacing whatever is at $to — but a folder onto a
-     * folder that holds something, which a transport may refuse (FTP).
+     * Move $from to $to, replacing whatever is at $to. A transport may
+     * refuse what it cannot replace safely: FTP replaces only a file or a
+     * link onto a file or a link, and refuses a folder onto anything there.
      *
      * @param \Closure(?string): void $done null on success
      */
