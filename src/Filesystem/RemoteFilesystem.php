@@ -1468,15 +1468,25 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * Whether a change of ours — on its way and still here, or refused — is
-     * at or under $relative: removing it would lose it. A removal or a
-     * rename away on its way leaves nothing here to lose.
+     * at or under $relative, or a name the index never knew under it:
+     * removing it would lose it. A removal or a rename away on its way
+     * leaves nothing here to lose; the name itself, unknown, is a stale one
+     * the server's replaces.
      */
     private function holdsOurs(string $relative): bool
     {
-        $here = fn (string $path): bool => \file_exists($this->absolute($path));
+        $here = fn (string $path): bool => RemotePaths::present($this->absolute($path));
         $under = static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative);
+        $unknown = fn (string $path): bool => null === $this->index->get($path); // made here outside Porta: an agent's, a shell's
 
-        return \array_any($this->queue->touchedUnder($relative), $here) || \array_any(RemotePaths::paths($this->unsent), $under);
+        /** @var list<\Closure(): bool> $holds */
+        $holds = [
+            fn (): bool => \array_any($this->queue->touchedUnder($relative), $here),
+            fn (): bool => \array_any(RemotePaths::paths($this->unsent), $under),
+            fn (): bool => \array_any(\array_diff(RemotePaths::under($this->realRoot, $relative), [$relative]), $unknown),
+        ];
+
+        return \array_any($holds, static fn (\Closure $one): bool => true === $one());
     }
 
     /** The last thing the server refused, or null once it answered yes: the cell says it, so a change is said. */

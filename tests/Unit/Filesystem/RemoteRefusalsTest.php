@@ -1213,6 +1213,30 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->cache->path('docs'), 'the server\'s word: nothing of ours was in it');
     }
 
+    public function testAFolderHoldingWhatWasMadeOutsidePortaIsKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'an agent\'s'); // deep in folders it knows: never indexed
+        \unlink($this->cache->path('docs/a.md'));
+        \symlink('nowhere', $this->cache->path('docs/link')); // a shell's, dangling
+        \unlink($this->server->path('docs/a.md'));
+        \rmdir($this->server->path('docs'));
+        $this->server->write('docs', content: 'a file now');
+        new Filesystem()->remove($this->server->path('dst'));
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root among the rest, in turn
+        }
+
+        $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')), 'a folder gone there');
+        $this->assertTrue(\is_link($this->cache->path('docs/link')), 'a folder made a file there');
+    }
+
     public function testAFileTheServerMadeAFolderThatCannotBeMadeIsForgotten(): void
     {
         $disk = self::failingDisk();

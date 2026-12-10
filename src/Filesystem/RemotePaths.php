@@ -201,6 +201,30 @@ final class RemotePaths
         return \implode(', ', \array_slice($paths, offset: 0, length: 3)).(\count($paths) > 3 ? ', …' : '');
     }
 
+    /** Whether anything is at $path: a dangling link is. */
+    public static function present(string $path): bool
+    {
+        return \file_exists($path) || \is_link($path);
+    }
+
+    /**
+     * $relative and every name under it here, as paths relative to $root —
+     * a link is a name, never followed; a dangling one is there too.
+     *
+     * @return list<string>
+     */
+    public static function under(string $root, string $relative): array
+    {
+        $path = $root.'/'.$relative;
+        $found = self::present($path) ? [$relative] : [];
+        $names = \is_dir($path) && !\is_link($path) ? self::list($path) : [];
+        foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
+            $found = [...$found, ...self::under($root, $relative.'/'.$name)];
+        }
+
+        return $found;
+    }
+
     /** Null if $write wrote, $relative if it could not ({@see wrote()}). */
     public static function notWrittenAt(string $relative, \Closure $write): ?string
     {
