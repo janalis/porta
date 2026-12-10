@@ -778,20 +778,22 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * $relative taken away as far as it is the server's: each name the index
      * knows — and $relative itself, a stale one where the server has the
      * other kind or nothing — removed, then forgotten, so a removal that
-     * fails halfway leaves the index true. What the index never knew — an
-     * agent's, a shell's, a Finder's — stays, with the folders that hold
-     * it, known still: the next listing takes them away once it is gone.
+     * fails halfway leaves the index true, and a known name gone from here
+     * unseen is forgotten too. What the index never knew — an agent's, a
+     * shell's, a Finder's — stays, with the folders that hold it, known
+     * still: the next listing takes them away once it is gone.
      */
     private function takeAwayKnown(string $relative): void
     {
-        RemotePaths::takeAwayKnown(
-            $this->realRoot,
-            $relative,
-            fn (string $path): bool => null !== $this->index->get($path),
-            fn (string $path) => $this->fs->remove($this->absolute($path)),
-            $this->index->forget(...),
-        );
-        $this->forgetListings($relative); // not the server's to list any more
+        $known = $this->index->under($relative); // read once: the walk asks it per name
+        try {
+            RemotePaths::takeAwayKnown($this->realRoot, $relative, $known, fn (string $path) => $this->fs->remove($this->absolute($path)));
+        } finally {
+            $this->index->forgetEach(RemotePaths::goneHere($this->realRoot, $known)); // what went, even halfway, and what had gone unseen
+            $this->forgetListings($relative); // not the server's to list any more
+            // Gone: an answer about it asked before, still on its way, lands nothing (kept, it is asked again).
+            \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), RemotePaths::goneHere($this->realRoot, [$relative]));
+        }
     }
 
     private function landFile(string $relative, RemoteStamp $stamp): void

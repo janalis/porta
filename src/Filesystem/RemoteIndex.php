@@ -76,14 +76,25 @@ final class RemoteIndex
         }
     }
 
+    /** @return list<string> what is known at or under $relative */
+    public function under(string $relative): array
+    {
+        return \array_values(\array_filter(\array_map(\strval(...), \array_keys($this->entries())), static fn (string $known): bool => null !== self::moved($known, $relative, $relative)));
+    }
+
+    /**
+     * Each of $paths alone is gone: what is under it is known still.
+     *
+     * @param list<string> $paths
+     */
+    public function forgetEach(array $paths): void
+    {
+        $this->entries = \array_diff_key($this->entries(), \array_flip($paths));
+    }
+
     /** $relative, and everything under it, is gone. */
     public function forget(string $relative): void
     {
-        if (false === ($this->entries()[$relative]['dir'] ?? true)) {
-            unset($this->entries[$relative]); // a file: nothing under it, and the index is not walked
-
-            return;
-        }
         $this->entries = \array_filter($this->entries(), static fn (int|string $known): bool => null === self::moved((string) $known, $relative, $relative), \ARRAY_FILTER_USE_KEY);
     }
 

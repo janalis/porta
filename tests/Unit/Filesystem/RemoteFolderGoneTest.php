@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\Tests\Unit\Filesystem;
 
 use PHPUnit\Framework\TestCase;
+use Porta\Filesystem\RemoteIndex;
 use Porta\Tests\Support\FailingDisk;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\StatusReads;
@@ -67,7 +68,7 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertFileDoesNotExist($this->cache->path('dst/keep.md'), 'removed by a later listing');
         $this->assertFileDoesNotExist($this->cache->path('dst/sub/s.md'), 'the server\'s: gone with its folder');
         $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')), 'and the user\'s kept');
-        $this->assertSame(['docs', 'docs/a.md', 'dst', 'dst/sub'], $this->known(['docs', 'dst']), 'kept: known still; the server\'s files: forgotten');
+        $this->assertSame(['docs', 'dst', 'dst/sub'], $this->known(['docs', 'dst']), 'kept: known still; the server\'s files, and docs/a.md gone unseen: forgotten');
         \unlink($this->cache->path('dst/sub/notes.txt')); // the user clears it
         \unlink($this->cache->path('dst/up'));
         \unlink($this->cache->path('docs/link'));
@@ -76,7 +77,12 @@ final class RemoteFolderGoneTest extends TestCase
         }
         $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'known still: taken away once the user\'s is gone');
         $this->assertTrue(\is_file($this->cache->path('docs')), 'the server\'s file, landed');
-        $this->assertSame(['docs'], $this->known(['docs', 'dst']), 'a name gone from here unseen, docs/a.md, forgotten with its folder');
+        $this->assertSame(['docs'], $this->known(['docs', 'dst']), 'the folder made the server\'s file');
+    }
+
+    private function index(): RemoteIndex
+    {
+        return new RemoteIndex($this->cache->path('.porta/remote-index.json'));
     }
 
     /**
@@ -95,6 +101,47 @@ final class RemoteFolderGoneTest extends TestCase
         \sort($known);
 
         return $known;
+    }
+
+    public function testAFolderGoneTakesAwayWhatIsKnownInAFolderItDoesNotKnow(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        \mkdir($this->cache->path('dst/new')); // a shell's: never listed, never known
+        \mkdir($this->server->path('dst/new'));
+        $files->dumpFile($this->cache->path('dst/new/f.md'), content: 'saved through Porta'); // known: the server's
+        $this->assertNull($this->index()->get('dst/new'), 'the folder is not known');
+        new Filesystem()->remove($this->server->path('dst'));
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root among the rest, in turn
+        }
+
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'read on the way to what is known: all of it the server\'s');
+        $this->assertSame([], $this->known(['dst']));
+    }
+
+    public function testAListingOfAFolderTakenAwayThatAnswersLateLandsNothing(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        new Filesystem()->remove($this->server->path('dst'));
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+
+        $files->poll(); // the root and dst/sub, at once
+        $this->assertSame(['list ', 'list dst/sub'], $this->transport->calls);
+        \array_shift($this->transport->held)(); // the root first: dst is gone
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'));
+        $this->server->write('dst/sub/y/late.md', content: 'read before dst went'); // what the late answer says
+        \array_shift($this->transport->held)();
+
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'about a folder taken away since it was asked: dropped');
+        $this->assertSame([], $this->known(['dst']));
     }
 
     public function testAFolderGoneThroughALinkHereLeavesWhatTheLinkReaches(): void
