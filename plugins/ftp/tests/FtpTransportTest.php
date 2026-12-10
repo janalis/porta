@@ -243,17 +243,55 @@ final class FtpTransportTest extends TestCase
 
     public function testAMoveRefusedOntoAFileSaysWhyAndLeavesIt(): void
     {
-        $this->assertSame('curl: (21) QUOT command failed with 550', $this->answer(fn (\Closure $done) => $this->transport->rename('missing', to: 'README.md', done: $done)));
+        $log = $this->server->path('curl.log');
+        \putenv('FAKE_CURL_LOG='.$log);
+        try {
+            $this->assertSame('curl: (21) QUOT command failed with 550', $this->answer(fn (\Closure $done) => $this->transport->rename('missing', to: 'README.md', done: $done)));
+        } finally {
+            \putenv('FAKE_CURL_LOG');
+        }
+
         $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')));
+        $this->assertStringNotContainsString('replaced-', (string) \file_get_contents($log), 'without a source, nothing is set aside');
     }
 
     public function testAMoveRefusedAfterSettingAsideWhatIsThereLeavesItAsItWas(): void
     {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('run as root: nothing is read-only');
+        }
+        $this->server->write('locked/src/new.txt', content: 'new');
         $this->server->write('lib/old.txt', content: 'old');
+        \chmod($this->server->path('locked'), permissions: 0o500); // src cannot leave it
+        try {
+            $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('locked/src', to: 'lib', done: $done)));
+        } finally {
+            \chmod($this->server->path('locked'), permissions: 0o755);
+        }
 
-        $this->assertStringContainsString('550', (string) $this->answer(fn (\Closure $done) => $this->transport->rename('missing', to: 'lib', done: $done)));
         $this->assertSame('old', \file_get_contents($this->server->path('lib/old.txt')), 'put back');
-        $this->assertSame([], \preg_grep('/^\.porta/', (array) \scandir($this->server->dir)));
+        $this->assertSame([], \glob($this->server->dir.'/.porta*'));
+    }
+
+    public function testAFolderIsNotMovedOntoALinkNorRemovedThroughIt(): void
+    {
+        $shared = new TempProject(['keep.txt' => 'shared']);
+        \symlink($shared->dir, $this->server->path('lib'));
+
+        $this->assertIsString($this->answer(fn (\Closure $done) => $this->transport->rename('src', to: 'lib', done: $done)));
+        $this->assertSame('shared', \file_get_contents($shared->path('keep.txt')));
+        $this->assertTrue(\is_link($this->server->path('lib')));
+    }
+
+    public function testAFolderIsRemovedWithItsLinksAndPartialsNotWhatTheyPointAt(): void
+    {
+        $shared = new TempProject(['keep.txt' => 'shared']);
+        $this->server->write('gone/.porta-upload-x-a.txt', content: 'cut');
+        \symlink($shared->dir, $this->server->path('gone/link'));
+
+        $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->remove('gone', isDir: true, done: $done)));
+        $this->assertDirectoryDoesNotExist($this->server->path('gone'));
+        $this->assertSame('shared', \file_get_contents($shared->path('keep.txt')));
     }
 
     public function testAFullFolderThatCannotBeSetAsideIsLeftAsItWas(): void

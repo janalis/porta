@@ -91,7 +91,7 @@ function quoteCommands(array $commands, string $cwd): void
         $ok = match ($verb) {
             'MKD' => !file_exists($target) && @mkdir($target),
             'RMD' => is_dir($target) && @rmdir($target),
-            'DELE' => is_file($target) && @unlink($target),
+            'DELE' => (is_file($target) || is_link($target)) && @unlink($target),
             'RNFR' => file_exists($target) && ($from = $target) !== null,
             // FAKE_FTP_RNTO_KEEPS, when set, is a server that refuses RNTO onto anything there.
             'RNTO' => null !== $from && !(file_exists($target) && '' !== (string) getenv('FAKE_FTP_RNTO_KEEPS')) && @rename($from, $target),
@@ -124,7 +124,7 @@ if ($opt['upload']) {
         $out = "type=cdir;modify=20240101000000; .\r\ntype=pdir;modify=20240101000000; ..\r\n";
         foreach (array_diff(scandir($path), ['.', '..']) as $name) {
             $file = $path.'/'.$name;
-            $out .= sprintf("type=%s;size=%d;modify=%s;UNIX.mode=0644; %s\r\n", is_dir($file) ? 'dir' : 'file', is_dir($file) ? 0 : filesize($file), gmdate('YmdHis', (int) filemtime($file)), $name);
+            $out .= sprintf("type=%s;size=%d;modify=%s;UNIX.mode=0644; %s\r\n", is_link($file) ? 'OS.unix=slink' : (is_dir($file) ? 'dir' : 'file'), is_dir($file) ? 0 : filesize($file), gmdate('YmdHis', (int) filemtime($file)), $name);
         }
     } else {
         $out = implode("\r\n", array_diff(scandir($path), ['.', '..']))."\r\n";

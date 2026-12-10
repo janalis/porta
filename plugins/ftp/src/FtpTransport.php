@@ -231,10 +231,13 @@ final class FtpTransport extends CommandTransport
     }
 
     /**
-     * RNTO refused onto what is there — a folder that holds something, as
-     * most servers refuse it; a file, as some do: that set aside, hidden as
-     * a partial is, the move made, and what was set aside removed; put back
-     * if the move is not. With nothing to set aside, the refusal stands.
+     * RNTO refused by the server (curl's 21: a quote command refused) onto
+     * what is there — a folder that holds something, as most servers refuse
+     * it; a file, as some do: that set aside, hidden as a partial is, the
+     * move made, and what was set aside removed; put back if the move is
+     * not. Each is told by its folder's listing, so a link — neither a file
+     * nor a folder there — is never set aside nor removed through, and
+     * without a source nothing is. Any other failure stands.
      *
      * @param \Closure(?string): void $done
      */
@@ -242,8 +245,13 @@ final class FtpTransport extends CommandTransport
     {
         $aside = (\str_contains($to, '/') ? \dirname($to).'/' : '').self::PARTIAL.'replaced-'.\bin2hex(\random_bytes(4));
         $named = fn (string $one, string $other): array => ['RNFR '.$this->spec->remotePath($one), 'RNTO '.$this->spec->remotePath($other)];
-        $this->list($to, function (array|string $entries) use ($from, $to, $error, $done, $aside, $named): void {
-            $isDir = \is_array($entries); // not listed: a file, or nothing to set aside
+        $refused = 1 === \preg_match('/^curl: \(21\)/', $error);
+        $this->kindOf($refused ? $from : null, fn (?bool $source) => $this->kindOf(null === $source ? null : $to, function (?bool $isDir) use ($from, $to, $error, $done, $aside, $named): void {
+            if (null === $isDir) {
+                $done($error);
+
+                return;
+            }
             $this->quote($named($to, $aside), function (?string $why) use ($from, $to, $error, $done, $aside, $named, $isDir): void {
                 if (null !== $why) {
                     $done($error);
@@ -259,6 +267,26 @@ final class FtpTransport extends CommandTransport
                     $this->quote($named($aside, $to), static fn (?string $back) => $done(null === $back ? $why : $why.'; what was there is at '.$aside));
                 });
             });
+        }));
+    }
+
+    /**
+     * Whether $path is a folder, as the folder it is in lists it; null for
+     * anything else or nothing there — or for a null $path, asking nothing.
+     *
+     * @param \Closure(?bool): void $done
+     */
+    private function kindOf(?string $path, \Closure $done): void
+    {
+        if (null === $path) {
+            $done(null);
+
+            return;
+        }
+        $name = \basename($path);
+        $this->list(\str_contains($path, '/') ? \dirname($path) : '', static function (array|string $entries) use ($name, $done): void {
+            $named = \array_values(\array_filter(self::listed(\is_array($entries) ? $entries : []), static fn (RemoteEntry $entry): bool => $entry->name === $name));
+            $done([] === $named ? null : $named[0]->isDir);
         });
     }
 
@@ -275,14 +303,9 @@ final class FtpTransport extends CommandTransport
 
             return;
         }
-        $this->list($path, function (array|string $entries) use ($path, $done): void {
-            if (\is_string($entries)) {
-                $done($entries);
-
-                return;
-            }
-            /** @var list<RemoteEntry> $entries */
-            $this->removeEach($path, $entries, $done);
+        // Everything it holds, a link — DELEd, never followed — and a partial left by a cut too: not only what is listed.
+        $this->curl(['-X', 'MLSD'], $this->directoryUrl($path), function (int $code, string $out, string $err) use ($path, $done): void {
+            0 === $code ? $this->removeEach($path, \array_map(static fn (array $typed): RemoteEntry => $typed[1], self::typed($out)), $done) : $done(self::failure($code, $err));
         });
     }
 
@@ -471,12 +494,26 @@ final class FtpTransport extends CommandTransport
     }
 
     /**
-     * An MLSD listing's entries: `fact=value;…; name` per line, the type and
-     * size and modify facts read, `.` and `..` (`cdir`, `pdir`) left out.
+     * An MLSD listing's files and folders, a partial left out.
      *
      * @return list<RemoteEntry>
      */
     private static function entries(string $listing): array
+    {
+        return \array_values(\array_map(
+            static fn (array $typed): RemoteEntry => $typed[1],
+            \array_filter(self::typed($listing), static fn (array $typed): bool => \in_array($typed[0], ['file', 'dir'], strict: true) && !\str_starts_with($typed[1]->name, self::PARTIAL)),
+        ));
+    }
+
+    /**
+     * What an MLSD listing holds, `.` and `..` (`cdir`, `pdir`) left out:
+     * `fact=value;…; name` per line, the type and size and modify facts
+     * read — a link or anything else neither a file nor a folder.
+     *
+     * @return list<array{string, RemoteEntry}>
+     */
+    private static function typed(string $listing): array
     {
         $entries = [];
         foreach (\explode("\n", \str_replace("\r", replace: '', subject: $listing)) as $line) {
@@ -491,10 +528,10 @@ final class FtpTransport extends CommandTransport
                 $facts[\strtolower($pair[0])] = $pair[1] ?? '';
             }
             $type = \strtolower($facts['type'] ?? '');
-            if (('file' !== $type && 'dir' !== $type) || \str_starts_with($parts[1], self::PARTIAL)) {
+            if (\in_array($type, ['cdir', 'pdir', ''], strict: true)) {
                 continue;
             }
-            $entries[] = new RemoteEntry($parts[1], 'dir' === $type, new RemoteStamp((int) ($facts['size'] ?? 0), self::time($facts['modify'] ?? '')));
+            $entries[] = [$type, new RemoteEntry($parts[1], 'dir' === $type, new RemoteStamp((int) ($facts['size'] ?? 0), self::time($facts['modify'] ?? '')))];
         }
 
         return $entries;
