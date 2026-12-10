@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Porta\Tests\Unit\Filesystem;
+
+use PHPUnit\Framework\TestCase;
+use Porta\Tests\Support\FailingDisk;
+use Porta\Tests\Support\FakeRemoteTransport;
+use Porta\Tests\Support\StatusReads;
+use Porta\Tests\Support\TempProject;
+use Porta\Widget\StatusBarWidget;
+use Symfony\Component\Filesystem\Filesystem;
+
+/**
+ * A folder the server removed, or made a file, goes here as far as it was
+ * the server's: what was made here outside Porta stays, with the folders
+ * that hold it, until it is gone too.
+ */
+final class RemoteFolderGoneTest extends TestCase
+{
+    use StatusReads;
+
+    /** Held for the test's length: dropped, a TempProject deletes its tree. */
+    private TempProject $server;
+    private TempProject $cache;
+    private FakeRemoteTransport $transport;
+
+    protected function setUp(): void
+    {
+        $this->server = new TempProject(['README.md' => "# hi\n", 'docs/a.md' => 'a', 'dst/keep.md' => 'keep', 'dst/sub/s.md' => 'sub']);
+        $this->cache = new TempProject();
+        $this->transport = new FakeRemoteTransport($this->server->dir);
+    }
+
+    public function testAFolderGoneTakesAwayWhatWasTheServersAndKeepsWhatWasMadeOutsidePorta(): void
+    {
+        $disk = new FailingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'an agent\'s'); // deep in folders it knows: never indexed
+        \symlink('..', $this->cache->path('dst/up')); // a shell's: a name, never followed
+        \unlink($this->cache->path('docs/a.md'));
+        \symlink('nowhere', $this->cache->path('docs/link')); // a shell's, dangling
+        \unlink($this->server->path('docs/a.md'));
+        \rmdir($this->server->path('docs'));
+        $this->server->write('docs', content: 'a file now');
+        new Filesystem()->remove($this->server->path('dst'));
+        $disk->failRemove = ['dst/keep.md']; // halfway
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root among the rest, in turn
+        }
+
+        $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')), 'a folder gone there');
+        $this->assertTrue(\is_link($this->cache->path('dst/up')));
+        $this->assertTrue(\is_link($this->cache->path('docs/link')), 'a folder made a file there');
+        $this->assertFileExists($this->cache->path('dst/keep.md'), 'could not be removed: still known');
+        $disk->failRemove = [];
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+        $this->assertFileDoesNotExist($this->cache->path('dst/keep.md'), 'removed by a later listing');
+        $this->assertFileDoesNotExist($this->cache->path('dst/sub/s.md'), 'the server\'s: gone with its folder');
+        $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')), 'and the user\'s kept');
+        \unlink($this->cache->path('dst/sub/notes.txt')); // the user clears it
+        \unlink($this->cache->path('dst/up'));
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'known still: taken away once the user\'s is gone');
+    }
+
+    public function testAFolderGoneThroughALinkHereLeavesWhatTheLinkReaches(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        $outside = $this->cache->path('.porta/elsewhere'); // a folder of the user's, the link's
+        new Filesystem()->rename($this->cache->path('dst/sub'), $outside);
+        \symlink($outside, $this->cache->path('dst/sub')); // the known folder, a link now
+        new Filesystem()->remove($this->server->path('dst'));
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root among the rest, in turn
+        }
+
+        $this->assertFileExists($outside.'/s.md', 'a link is a name: taken away, never followed');
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst'));
+    }
+
+    public function testAFolderGoneHoldingOneThatCannotBeReadKeepsIt(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        if (!$this->cache->lock('dst/sub')) {
+            $this->markTestSkipped('root reads every folder');
+        }
+        new Filesystem()->remove($this->server->path('dst'));
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root among the rest, in turn
+        }
+
+        $this->assertDirectoryExists($this->cache->path('dst/sub'), 'what is in it cannot be seen: kept');
+        $this->assertStringNotContainsString('Could not', $this->flashText($status), 'kept, not tried and failed');
+    }
+}

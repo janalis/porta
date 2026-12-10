@@ -218,36 +218,42 @@ final class RemotePaths
     /**
      * Take away, from $relative down, what is the server's — $relative
      * itself, a stale one where the server has the other kind or nothing,
-     * and what $known says under it — each file, then each folder left
-     * empty, through $takeAway; a folder still holding anything else, or one
-     * that cannot be read, is kept, through $keep. A link is a name, never
-     * followed.
+     * and what $known says under it — each file through $remove, then each
+     * folder once empty, and forget each through $forget once gone. What
+     * else is there stays, with the folders that hold it, known still: a
+     * later listing takes them away once it is gone. A folder is never
+     * removed whole — what came in since it was read is not lost — and a
+     * link is a name, never followed.
      *
      * @param \Closure(string): bool $known
-     * @param \Closure(string): void $takeAway
-     * @param \Closure(string): void $keep
+     * @param \Closure(string): void $remove throws if it cannot
+     * @param \Closure(string): void $forget
      */
-    public static function takeAwayKnown(string $root, string $relative, \Closure $known, \Closure $takeAway, \Closure $keep): void
+    public static function takeAwayKnown(string $root, string $relative, \Closure $known, \Closure $remove, \Closure $forget): void
     {
-        self::takeAwayFrom($root, $relative, [$known, $takeAway, $keep], static fn (): bool => true);
+        self::takeAwayFrom($root, $relative, [$known, $remove, $forget], static fn (): bool => true);
     }
 
     /** @param array{\Closure(string): bool, \Closure(string): void, \Closure(string): void} $how */
     private static function takeAwayFrom(string $root, string $relative, array $how, \Closure $itsOwn): void
     {
-        [$known, $takeAway, $keep] = $how;
+        [$known, $remove, $forget] = $how;
         $path = $root.'/'.$relative;
-        $names = \is_dir($path) && !\is_link($path) ? self::list($path) : [];
+        $folder = \is_dir($path) && !\is_link($path);
+        $names = $folder ? self::list($path) : [];
         foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
             self::takeAwayFrom($root, $relative.'/'.$name, $how, $known);
         }
-        $after = [] === $names ? [] : self::list($path); // what the walk left: unreadable, all of it
-        $left = false === $after || [] !== \array_filter($after, self::isName(...));
-        match (true) {
-            $left => $keep($relative),
-            $itsOwn($relative) => $takeAway($relative),
-            default => null,
-        };
+        if (!$itsOwn($relative)) {
+            return;
+        }
+        if (!$folder) {
+            $remove($relative);
+        }
+        // @mago-expect lint:no-error-control-operator -- a folder not empty, or not to be read, is kept: what is in it is the user's
+        if (!$folder || @\rmdir($path)) {
+            $forget($relative);
+        }
     }
 
     /** Null if $write wrote, $relative if it could not ({@see wrote()}). */

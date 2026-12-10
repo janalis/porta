@@ -685,8 +685,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * fetched again — the reconciler then reloads its buffer, or warns when
      * it has edits — and a name the server no longer has goes. Anything with
      * a change of ours still on its way is left alone: the server's word on
-     * it is about to be out of date. A folder goes, or turns into a file,
-     * only if nothing of ours is in it ({@see holdsOurs()}).
+     * it is about to be out of date. A folder with a change of ours in it
+     * stays whole ({@see holdsOurs()}); otherwise it goes, or turns into a
+     * file, as far as it is the server's ({@see takeAwayKnown()}).
      *
      * @param list<RemoteEntry> $entries
      */
@@ -755,9 +756,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * The other kind here at $relative — a file where the server has a
-     * folder, or the reverse — taken away ({@see takeAwayKnown()}). A folder
-     * holding a change of ours ({@see holdsOurs()}), or what the index never
-     * knew, is the user's: refused.
+     * folder, or the reverse — taken away. A folder holding a change of ours
+     * ({@see holdsOurs()}) is refused untouched; otherwise what is the
+     * server's in it goes first ({@see takeAwayKnown()}), and the server's
+     * file is refused if what the index never knew is left.
      *
      * @param \Closure(string): bool $other
      */
@@ -777,8 +779,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * knows — and $relative itself, a stale one where the server has the
      * other kind or nothing — removed, then forgotten, so a removal that
      * fails halfway leaves the index true. What the index never knew — an
-     * agent's, a shell's — stays, with the folders that hold it, which are
-     * forgotten: the user's now, a listing leaves them be.
+     * agent's, a shell's, a Finder's — stays, with the folders that hold
+     * it, known still: the next listing takes them away once it is gone.
      */
     private function takeAwayKnown(string $relative): void
     {
@@ -786,11 +788,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->realRoot,
             $relative,
             fn (string $path): bool => null !== $this->index->get($path),
-            function (string $path): void {
-                $this->fs->remove($this->absolute($path));
-                $this->index->forget($path);
-            },
-            $this->index->forget(...),
+            fn (string $path) => $this->fs->remove($this->absolute($path)),
+            $this->index->forgetOne(...), // children first: each name its own, and the index is not walked per name
         );
     }
 

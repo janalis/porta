@@ -82,6 +82,13 @@ final class RemoteIndex
         $this->entries = \array_filter($this->entries(), static fn (int|string $known): bool => null === self::moved((string) $known, $relative, $relative), \ARRAY_FILTER_USE_KEY);
     }
 
+    /** $relative alone is gone: what is under it, if anything, is known still. */
+    public function forgetOne(string $relative): void
+    {
+        $this->entries();
+        unset($this->entries[$relative]);
+    }
+
     /** $relative re-rooted from $from to $to, or null when it is not $from or under it. */
     public static function moved(string $relative, string $from, string $to): ?string
     {

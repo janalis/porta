@@ -8,13 +8,13 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteFilesystem;
 use Porta\Filesystem\RemoteStamp;
+use Porta\Tests\Support\FailingDisk;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
 use Symfony\Component\Filesystem\Exception\IOException;
-use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * What the server refused of a file — the upload kept unsent, the next save
@@ -1047,7 +1047,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testANewerCopyThatCannotBeWrittenLeavesWhatWasFetchedUnderItsStamp(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
         $files->available($this->cache->path('README.md'), static fn (): null => null); // fetched
@@ -1085,7 +1085,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testAListingLandsAllButWhatCannotBeWrittenAndTriesItAgain(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $status = new StatusBarWidget();
         $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
         $disk->fail = ['empty.txt']; // full, or a name this disk refuses: its placeholder is not made
@@ -1103,7 +1103,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testANameGoneThatCannotBeRemovedHereIsRemovedByTheNextListing(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $status = new StatusBarWidget();
         $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
         $files->listed($this->cache->dir);
@@ -1125,7 +1125,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testAWalkLandsAllButWhatCannotBeWritten(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $status = new StatusBarWidget();
         $this->transport->walks = true;
         $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
@@ -1213,74 +1213,9 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->cache->path('docs'), 'the server\'s word: nothing of ours was in it');
     }
 
-    public function testAFolderGoneTakesAwayWhatWasTheServersAndKeepsWhatWasMadeOutsidePorta(): void
-    {
-        $disk = self::failingDisk();
-        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
-        $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('docs'));
-        $files->listed($this->cache->path('dst'));
-        $files->listed($this->cache->path('dst/sub'));
-        $files->poll(); // the session's first round
-        \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'an agent\'s'); // deep in folders it knows: never indexed
-        \symlink('..', $this->cache->path('dst/up')); // a shell's: a name, never followed
-        \unlink($this->cache->path('docs/a.md'));
-        \symlink('nowhere', $this->cache->path('docs/link')); // a shell's, dangling
-        \unlink($this->server->path('docs/a.md'));
-        \rmdir($this->server->path('docs'));
-        $this->server->write('docs', content: 'a file now');
-        new Filesystem()->remove($this->server->path('dst'));
-        $disk->failRemove = ['dst/keep.md']; // halfway
-
-        foreach (\range(1, 4) as $round) {
-            $files->poll(); // the root among the rest, in turn
-        }
-
-        $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')), 'a folder gone there');
-        $this->assertTrue(\is_link($this->cache->path('dst/up')));
-        $this->assertTrue(\is_link($this->cache->path('docs/link')), 'a folder made a file there');
-        $this->assertFileExists($this->cache->path('dst/keep.md'), 'could not be removed: still known');
-        $disk->failRemove = [];
-        foreach (\range(1, 4) as $round) {
-            $files->poll();
-        }
-        $this->assertFileDoesNotExist($this->cache->path('dst/keep.md'), 'removed by a later listing');
-        $this->assertFileDoesNotExist($this->cache->path('dst/sub/s.md'), 'the server\'s: gone with its folder');
-        $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')), 'and the user\'s kept');
-        /** @var array<string, mixed> $index */
-        $index = \json_decode((string) \file_get_contents($this->cache->path('.porta/remote-index.json')), associative: true);
-        $known = \array_keys(\is_array($index['entries'] ?? null) ? $index['entries'] : $index);
-        $this->assertSame(
-            [],
-            \array_values(\array_filter($known, static fn (int|string $path): bool => \str_starts_with((string) $path, 'd'))),
-            'kept: the user\'s now, neither the server\'s folder nor its file',
-        );
-    }
-
-    public function testAFolderGoneHoldingOneThatCannotBeReadKeepsIt(): void
-    {
-        $status = new StatusBarWidget();
-        $files = $this->transport->filesystem($this->cache->dir, $status);
-        $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('dst'));
-        $files->listed($this->cache->path('dst/sub'));
-        $files->poll(); // the session's first round
-        if (!$this->cache->lock('dst/sub')) {
-            $this->markTestSkipped('root reads every folder');
-        }
-        new Filesystem()->remove($this->server->path('dst'));
-
-        foreach (\range(1, 4) as $round) {
-            $files->poll(); // the root among the rest, in turn
-        }
-
-        $this->assertDirectoryExists($this->cache->path('dst/sub'), 'what is in it cannot be seen: kept');
-        $this->assertStringNotContainsString('Could not', $this->flashText($status), 'kept, not tried and failed');
-    }
-
     public function testAFileTheServerMadeAFolderThatCannotBeMadeIsForgotten(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
         \unlink($this->server->path('other.txt'));
@@ -1299,7 +1234,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testAFullDiskNamesTheFirstFewItCouldNotWrite(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $status = new StatusBarWidget();
         $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
         $disk->fail = ['']; // every name: four files at the root
@@ -1314,7 +1249,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testAFetchWhoseIndexCannotBeSavedStillTellsWhoeverWaits(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
         $disk->fail = ['remote-index.json']; // the file is written; the index, on the same full disk, is not
@@ -1336,7 +1271,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testACopyToANewNameThatCannotBeWrittenIsUndone(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $status = new StatusBarWidget();
         $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
         $files->listed($this->cache->dir); // other.txt a placeholder
@@ -1355,7 +1290,7 @@ final class RemoteRefusalsTest extends TestCase
     public function testAFailedCopyTakesAwayOnlyTheStubItMadeWhereverItIs(): void
     {
         $this->server->write('docs/a.md', content: 'docs a, longer'); // a stamp of its own
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs')); // docs/a.md and other.txt placeholders
@@ -1403,7 +1338,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testACopyNotReadTakesItsStubAwayAndLeavesNoneMarked(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
         $this->transport->fail['other.txt'] = 'permission denied';
@@ -1477,7 +1412,7 @@ final class RemoteRefusalsTest extends TestCase
     public function testACopyNotReadKeepsWhatWasSavedInItsStubAndMarksItNoMore(): void
     {
         $this->server->write('docs/a.md', content: 'docs a, longer');
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
@@ -1497,7 +1432,7 @@ final class RemoteRefusalsTest extends TestCase
     public function testAStubMovedWhoseCopyLandsIsAStubNoMore(): void
     {
         $this->server->write('docs/a.md', content: 'docs a, longer');
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
@@ -1518,7 +1453,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testACopyWhoseStubWasDeletedOutsidePortaIsUndoneQuietly(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
         $this->transport->hold = true;
@@ -1533,7 +1468,7 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testACopyOverAFileThatCannotBeWrittenLeavesWhatWasThere(): void
     {
-        $disk = self::failingDisk();
+        $disk = new FailingDisk();
         $this->server->write('other.txt', content: 'other, longer'); // a stamp of its own: the fake's is size and second
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
         $files->listed($this->cache->dir);
@@ -1551,65 +1486,6 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertFileExists($this->cache->path('empty.txt'), 'empty, but the server\'s: no stub of the copy\'s');
         $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')), 'undone there too');
         $this->assertSame('⇅ example.org', $files->statusCells()[0]->text);
-    }
-
-    /** A disk whose dumpFile() fails for any path ending in one of $fail, as a full one does. */
-    private static function failingDisk(): Filesystem
-    {
-        return new class extends Filesystem {
-            /** @var list<string> */
-            public array $fail = [];
-
-            #[\Override]
-            public function dumpFile(string $filename, $content): void
-            {
-                $this->full($filename);
-                parent::dumpFile($filename, $content);
-            }
-
-            #[\Override]
-            public function touch(string|iterable $files, ?int $time = null, ?int $atime = null): void
-            {
-                if (\is_string($files)) {
-                    $this->full($files);
-                }
-                parent::touch($files, $time, $atime);
-            }
-
-            /** @var list<string> */
-            public array $failRemove = [];
-
-            /** @var list<string> */
-            public array $failMkdir = [];
-
-            #[\Override]
-            public function mkdir(string|iterable $dirs, int $mode = 0o777): void
-            {
-                if (\is_string($dirs)) {
-                    $this->full($dirs, $this->failMkdir);
-                }
-                parent::mkdir($dirs, $mode);
-            }
-
-            #[\Override]
-            public function remove(string|iterable $files): void
-            {
-                if (\is_string($files)) {
-                    $this->full($files, $this->failRemove);
-                }
-                parent::remove($files);
-            }
-
-            /** @param list<string>|null $fail */
-            private function full(string $filename, ?array $fail = null): void
-            {
-                foreach ($fail ?? $this->fail as $end) {
-                    if (\str_ends_with($filename, $end)) {
-                        throw new IOException('No space left on device', path: $filename);
-                    }
-                }
-            }
-        };
     }
 
     public function testALinkMovedInIsRefusedBeforeAnythingMoves(): void
