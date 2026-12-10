@@ -108,7 +108,7 @@ final class RemoteHitsTest extends TestCase
     {
         $this->cache->write('blocked', content: 'a file where the server has a folder');
         $this->files->found(['blocked'], $this->files->changes());
-        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-index.json'), 'nothing landed: nothing written');
+        $this->assertStringNotContainsString('blocked', (string) \file_get_contents($this->cache->path('.porta/remote-index.json')), 'nothing landed: nothing written');
         $this->transport->hold = true;
         $this->files->mkdir($this->cache->path('old'));
         $this->files->remove($this->cache->path('old'));

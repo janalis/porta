@@ -319,7 +319,8 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   fresh loss. A mark that grows is written before the index (all it said
   and the more, never taken away there); after the index it is made exact —
   `[]` while the index is still empty, none once nothing is stale and the
-  index knows something.
+  index knows something. An index is never written empty past a mark that
+  failed, and a fresh loss — an empty cache too — is marked as it opens.
   The walk lands nothing in a folder not here as it lands; it is asked again
   only for what it held back that a save did not.
 - Saves are numbered too. A conflict keeps the number of the last save when

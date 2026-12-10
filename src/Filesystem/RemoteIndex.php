@@ -257,7 +257,7 @@ final class RemoteIndex
         // Found lost: what stands here said at once, and the index written — a session that never saves leaves
         // the next to go on from it, not to take anew what the user made since.
         \array_map(fn (): bool => $this->markAs(($this->onDisk ?? []) + $this->stale) && $this->write(), \array_filter([
-            [] !== \array_diff_key($this->stale, $this->onDisk ?? []) || (!$this->sure && \file_exists($this->root.'/'.self::LOST)),
+            !$this->sure || [] !== \array_diff_key($this->stale, $this->onDisk ?? []),
         ]));
     }
 
