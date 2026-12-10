@@ -708,21 +708,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $failed[] = $this->land($relative, $entry);
             }
         }
+        $gone = [];
         foreach (RemotePaths::names($local) as $name) {
             $relative = RemotePaths::join($dir, $name);
-            $gone = !\array_key_exists($name, $seen) && RemotePaths::syncable($relative);
-            if ($gone && null !== $this->index->get($relative) && !$this->holdsOurs($relative)) {
-                $failed[] = RemotePaths::notWrittenAt($relative, function () use ($relative): void {
-                    try {
-                        $this->takeAwayKnown($relative, static fn (): null => null);
-                    } finally {
-                        // Gone there and here: an answer about it asked before, still on its way, lands nothing
-                        // (kept, it is asked again). Not where the server has the other kind: that is landing.
-                        \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), \array_filter([$relative], fn (): bool => !RemotePaths::present($this->absolute($relative))));
-                    }
-                });
+            if (!\array_key_exists($name, $seen) && RemotePaths::syncable($relative) && null !== $this->index->get($relative) && !$this->holdsOurs($relative)) {
+                $gone[] = $relative;
             }
         }
+        // Gone there and here: an answer about one, asked before and still on its way, lands nothing.
+        $failed = [...$failed, ...$this->takeAwayKnown($gone, fn (array $went) => $this->markGone($gone, $went))];
         $this->index->save();
         $this->notWritten($failed);
     }
@@ -785,47 +779,70 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if ($this->holdsOurs($relative)) {
                 throw new IOException('holds a change not on the server', path: $path);
             }
-            $this->takeAwayKnown($relative, $gone); // refused below too: what went of it went
-            RemotePaths::refuseLeft($path);
+            $this->takeAwayKnown([$relative], $gone); // refused below too: what went of it went
+            RemotePaths::refuseLeft($path); // what could not be taken away, too
         }
     }
 
     /**
-     * $relative taken away as far as it is the server's: each name the index
-     * knows, whatever kind stands there now — and $relative itself, a stale one where the server has the
-     * other kind or nothing — removed, then forgotten, so a removal that
-     * fails halfway leaves the index true, and a known name gone from here
-     * unseen is forgotten too. What the index never knew — an agent's, a
-     * shell's, a Finder's — stays, with the folders that hold it, known
-     * still: the next listing takes them away once it is gone.
+     * Each of $relatives taken away as far as it is the server's: each name
+     * the index knows, whatever kind stands there now — and the name itself,
+     * a stale one where the server has the other kind or nothing — removed,
+     * then forgotten, so a removal that fails halfway leaves the index true,
+     * and a known name gone from here unseen is forgotten too. What the index
+     * never knew — an agent's, a shell's, a Finder's — stays, with the
+     * folders that hold it, known still: the next listing takes them away
+     * once it is gone. The index is read, and forgotten in, once for all.
+     *
+     * @param list<string>                  $relatives
+     * @param \Closure(list<string>): mixed $went      told the names forgotten, even halfway
+     *
+     * @return list<?string> each one that could not be taken away, null for each that could
      */
-    /** @param \Closure(list<string>): mixed $went told the names forgotten, even halfway */
-    private function takeAwayKnown(string $relative, \Closure $went): void
+    private function takeAwayKnown(array $relatives, \Closure $went): array
     {
-        $known = $this->index->under($relative); // read once: the walk asks it per name
+        $known = $this->index->under($relatives);
+        $failed = [];
         try {
-            RemotePaths::takeAwayKnown($this->realRoot, $relative, $known, fn (string $path) => $this->fs->remove($this->absolute($path)));
+            $failed = \array_map(fn (string $relative): ?string => RemotePaths::notWrittenAt($relative, fn () => RemotePaths::takeAwayKnown(
+                $this->realRoot,
+                $relative,
+                $known,
+                fn (string $path) => $this->fs->remove($this->absolute($path)),
+            )), $relatives);
         } finally {
             $gone = RemotePaths::goneHere($this->realRoot, $known); // what went, even halfway, and what had gone unseen
             $this->index->forgetEach($gone);
-            $this->forgetListings($relative); // not the server's to list any more
+            \array_map($this->forgetListings(...), $relatives); // not the server's to list any more
             $went($gone);
         }
+
+        return $failed;
+    }
+
+    /**
+     * Each of $relatives marked gone where something of it went, or an
+     * answer under it is on its way: an answer asked before lands nothing.
+     * Not by a refusal said again — nothing went, nothing asked since.
+     *
+     * @param list<string> $relatives
+     * @param list<string> $went
+     */
+    private function markGone(array $relatives, array $went): void
+    {
+        $gone = \array_filter($relatives, fn (string $relative): bool => RemotePaths::askedUnder($relative, \array_flip($went), $this->listing, $this->fetching));
+        \array_map(fn (string $relative) => $this->marks->moving($relative, to: null), $gone);
     }
 
     private function landFile(string $relative, RemoteStamp $stamp): void
     {
         $path = $this->absolute($relative);
-        // A folder here, or one the index knows: a name known is the server's, whatever stands there now.
+        // A folder here, a link, or a folder the index knows: a name known is the server's, whatever stands there now.
         // A folder made a file, gone: a listing of it, or a fetch under it, still on its way lands nothing.
         $this->makeRoom(
             $relative,
-            fn (string $path): bool => \in_array(true, [\is_dir($path), $this->index->isFolder($relative)], strict: true),
-            // Marked when something went, or an answer under it is on its way: not by a refusal said again.
-            fn (array $went): array => \array_map(
-                fn (string $folder) => $this->marks->moving($folder, to: null),
-                \array_filter([$relative], fn (): bool => \in_array(true, [[] !== $went, RemotePaths::askedUnder($relative, $this->listing, $this->fetching)], strict: true)),
-            ),
+            fn (string $path): bool => \in_array(true, [\is_dir($path), \is_link($path), $this->index->isFolder($relative)], strict: true), // a link: known, the server's; else the user's, refused
+            fn (array $went) => $this->markGone([$relative], $went),
         );
         // The server's, now: a listing leaves alone what has a change of ours on its way.
         unset($this->written[$relative]);

@@ -121,8 +121,9 @@ final class RemoteFolderGoneTest extends TestCase
             $files->poll(); // the root among the rest, in turn
         }
 
-        $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'read on the way to what is known: all of it the server\'s');
-        $this->assertSame([], $this->known(['dst']));
+        $this->assertFileDoesNotExist($this->cache->path('dst/new/f.md'), 'read on the way to what is known: the server\'s taken away');
+        $this->assertDirectoryExists($this->cache->path('dst/new'), 'the folder the index never knew: the user\'s, never removed');
+        $this->assertSame(['dst'], $this->known(['dst']), 'dst holds it: kept, known still');
     }
 
     public function testAListingOfAFolderTakenAwayThatAnswersLateLandsNothing(): void
@@ -488,6 +489,46 @@ final class RemoteFolderGoneTest extends TestCase
 
         $this->assertDirectoryExists($this->cache->path('dst/keep.md'), 'neither a file nor a link: a name known, room made');
         $this->assertStringNotContainsString('Could not', $this->flashText($status));
+    }
+
+    public function testAListingUnderAFolderGoneThereKeptHereThatAnswersLateLandsNothing(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        \mkdir($this->cache->path('dst/sub')); // as a listing of dst makes it
+        $files->listed($this->cache->path('dst/sub'));
+        $this->assertSame('', \file_get_contents($this->cache->path('dst/sub/s.md')), 'landed');
+        $files->poll(); // the session's first round
+        \file_put_contents($this->cache->path('dst/mine.txt'), 'the user\'s'); // never known: dst is kept
+        new Filesystem()->remove($this->server->path('dst'));
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+
+        $files->poll(); // the root and dst/sub, at once
+        $this->assertSame(['list ', 'list dst/sub'], $this->transport->calls);
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)(); // the root first
+        }
+
+        $this->assertFileDoesNotExist($this->cache->path('dst/sub/s.md'), 'the server\'s, taken away');
+        $this->assertStringNotContainsString('dst/sub', $this->flashText($status), 'about what went of it: dropped');
+        $this->assertSame('the user\'s', \file_get_contents($this->cache->path('dst/mine.txt')));
+    }
+
+    public function testALinkOfTheUsersWhereTheServerHasAFileIsRefusedNotFollowed(): void
+    {
+        $status = new StatusBarWidget();
+        $outside = new TempProject(); // a folder that is: a touch through the link would land there
+        $elsewhere = $outside->path('elsewhere.md');
+        \symlink($elsewhere, $this->cache->path('README.md')); // the user's, dangling: never known
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+
+        $files->listed($this->cache->dir);
+
+        $this->assertFileDoesNotExist($elsewhere, 'not touched through the link');
+        $this->assertTrue(\is_link($this->cache->path('README.md')), 'kept');
+        $this->assertNull($this->index()->get('README.md'), 'not the server\'s');
     }
 
     public function testAFolderNamedInDigitsGoes(): void

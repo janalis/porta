@@ -328,8 +328,10 @@ final class RemotePaths
         foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
             self::takeAwayFrom($root, $relative.'/'.$name, $wanted, $remove);
         }
-        // @mago-expect lint:no-error-control-operator -- a folder not empty, or not to be read, is kept: what is in it is the user's
-        @\rmdir($path);
+        if ($wanted[$relative]) { // only on the way: the user's, read, never removed
+            // @mago-expect lint:no-error-control-operator -- a folder not empty, or not to be read, is kept: what is in it is the user's
+            @\rmdir($path);
+        }
     }
 
     /** Null if $write wrote, $relative if it could not ({@see wrote()}). */

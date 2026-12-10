@@ -82,18 +82,42 @@ final class RemoteIndex
         }
     }
 
-    /** @return array<array-key, bool> what is known at or under $relative: path => whether a folder (a path of digits is an int key) */
-    public function under(string $relative): array
+    /**
+     * @param list<string> $relatives
+     *
+     * @return array<array-key, bool> what is known at or under any of
+     *                                $relatives: path => whether a folder
+     *                                (a path of digits is an int key) — the
+     *                                index read once
+     */
+    public function under(array $relatives): array
     {
+        if ([] === $relatives) {
+            return [];
+        }
+        $tops = \array_fill_keys($relatives, value: true);
         $under = [];
         foreach ($this->entries() as $known => $entry) {
-            if (null === self::moved((string) $known, $relative, $relative)) {
+            if (!self::isUnder((string) $known, $tops)) {
                 continue;
             }
             $under[(string) $known] = $entry['dir'];
         }
 
         return $under;
+    }
+
+    /** @param array<array-key, true> $tops Whether $path is one of $tops or under one: its folders asked, each once. */
+    private static function isUnder(string $path, array $tops): bool
+    {
+        while ('.' !== $path && '' !== $path) {
+            if (\array_key_exists($path, $tops)) {
+                return true;
+            }
+            $path = \dirname($path);
+        }
+
+        return false;
     }
 
     /**
