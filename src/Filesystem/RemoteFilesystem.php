@@ -138,6 +138,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     ) {
         $this->realRoot = Files::canonical($rootDir);
         $this->index = new RemoteIndex($this->realRoot, $fs);
+        \array_map($this->index->open(...), \array_filter([null !== $location->remote])); // never for a local project
         $this->queue = new ChangeQueue();
         $this->marks = new ChangeMarks();
         $this->order = new ListingOrder();

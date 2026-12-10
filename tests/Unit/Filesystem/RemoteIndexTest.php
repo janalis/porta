@@ -388,7 +388,7 @@ final class RemoteIndexTest extends TestCase
 
         $marked = (array) \json_decode((string) \file_get_contents($dir->path('.porta/remote-index-lost.json')), associative: true, flags: \JSON_THROW_ON_ERROR);
         \sort($marked);
-        $this->assertSame(['b', 'c'], $marked);
+        $this->assertSame(['a', 'b', 'c'], $marked, 'all it said and the more: the index not written, its say kept');
     }
 
     public function testAllLearntOfALossWhoseOldMarkCannotGoSavesTheIndexAllTheSame(): void
@@ -408,5 +408,32 @@ final class RemoteIndexTest extends TestCase
         }
 
         $this->assertFileExists($dir->path('.porta/remote-index.json'));
+    }
+
+    public function testANameLearntAsAnotherMovedIsKeptMarkedUntilTheIndexIsWritten(): void
+    {
+        $dir = new TempProject(['a' => 'stale', 'x' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+        $index->directory('src');
+        $index->save();
+        \unlink($dir->path('.porta/remote-index.json'));
+        \mkdir($dir->path('.porta/remote-index.json')); // the index cannot be written now
+
+        $index->file('x', new RemoteStamp(1, 2), fetched: true); // learnt
+        $index->move('a', 'c'); // and grew
+        $index->save();
+
+        $marked = (array) \json_decode((string) \file_get_contents($dir->path('.porta/remote-index-lost.json')), associative: true, flags: \JSON_THROW_ON_ERROR);
+        $this->assertContains('x', $marked, 'not in the index on disk: stale still');
+    }
+
+    public function testOneListingDroppingManyFoldersTakesWhatIsUnderEach(): void
+    {
+        $dir = new TempProject(['d/x' => 'stale', 'e/y/z' => 'stale', 'f/w' => 'stale']);
+        $index = new RemoteIndex($dir->dir);
+
+        $index->listedIn('', ['f']);
+
+        $this->assertSame(['d', 'd/x', 'e', 'e/y', 'e/y/z'], $index->theUsers(['d', 'd/x', 'e', 'e/y', 'e/y/z', 'f', 'f/w']));
     }
 }

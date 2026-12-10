@@ -231,6 +231,27 @@ final class RemoteUnknownNamesTest extends TestCase
         $this->assertFileDoesNotExist($this->cache->path('.porta/remote-index-lost.json'), 'nothing stale left');
     }
 
+    public function testWithTheIndexLostWhatIsMadeAsTheProjectOpensIsTheUsers(): void
+    {
+        $this->cache->write('old', content: 'stale');
+        $files = $this->transport->filesystem($this->cache->dir); // opening: what stands here taken now
+        \file_put_contents($this->cache->path('config'), 'mine'); // an agent's, before the first listing
+        $this->server->write('config/x.md', content: 'theirs');
+
+        $files->listed($this->cache->dir);
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('config')));
+    }
+
+    public function testWithTheIndexLostAStaleNameRenamedFirstThingIsStaleWhereItWent(): void
+    {
+        $this->cache->write('old', content: 'stale');
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->rename($this->cache->path('old'), $this->cache->path('moved')); // before any listing
+
+        $this->assertSame(['moved'], \json_decode((string) \file_get_contents($this->cache->path('.porta/remote-index-lost.json')), associative: true, flags: \JSON_THROW_ON_ERROR));
+    }
+
     public function testWithTheIndexLostTheWalkVouchesForNothing(): void
     {
         $this->cache->write('dst/sub', content: 'stale: a session\'s whose index was lost');
