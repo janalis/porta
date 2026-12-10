@@ -21,7 +21,8 @@ final class Moves
      * $from moved to $to. A folder is not moved into itself, nor onto a
      * folder it is in, nor onto a file or a link to a folder; a link is not
      * moved onto a folder, nor onto the file it points at. A folder moved,
-     * overwriting, onto another replaces it: the one there is set aside —
+     * overwriting, onto another — or a link onto anything on another disk —
+     * replaces it: the one there is set aside —
      * on its own disk — and removed, links in it as names, only once the
      * move is made; put back if it is not. A folder or a link goes by
      * rename(2) onto nothing there, folders above it made as the mirror made
@@ -43,8 +44,9 @@ final class Moves
             throw new IOException(\sprintf('Cannot rename because the target "%s" already exists.', $to), path: $to);
         }
         $folder = !\in_array(false, [\is_dir($from), !\is_link($from)], strict: true);
-        $taken = $folder ? \is_dir($to) && !\is_link($to) : \is_link($from) && self::there($to); // a link too: made again across disks, it does not overwrite
-        $replaced = !\in_array(false, [$overwrite, false === $same, $taken], strict: true);
+        // A link too, across disks: made again there, it does not overwrite; on one disk rename(2) replaces in one step.
+        $taken = $folder ? \is_dir($to) && !\is_link($to) && false === $same : \is_link($from) && true !== $same && self::there($to) && self::otherDisk($from, $to);
+        $replaced = $overwrite && $taken;
         $aside = \array_map(static fn (): string => \dirname($to).'/.porta-replaced-'.\bin2hex(\random_bytes(4)), \array_filter([$replaced]));
         \array_map(static fn (string $at) => self::renamed($to, $at), $aside);
         $byName =
@@ -80,7 +82,7 @@ final class Moves
         $pointing = \is_link($from) ? self::absolute((string) \readlink($from), \dirname($from)) : ''; // read before it moves
         // A link on another disk is not handed to PHP's rename(), which copies what it points at there.
         $why = \is_link($from) && self::otherDisk($from, $to) ? 'on a different disk' : self::tryRename($from, $to);
-        $across = null !== $why && true !== self::sameFile($from, $to) && (1 === \preg_match('/cross-device|different disk/i', $why) || self::otherDisk($from, $to));
+        $across = null !== $why && true !== self::sameFile($from, $to) && !self::mountPoint($from) && (1 === \preg_match('/cross-device|different disk/i', $why) || self::otherDisk($from, $to));
         self::refused($from, $to, $across ? null : $why);
         \array_map(static fn () => \is_link($from) ? $fs->symlink($pointing, $to) : $fs->mirror($from, $to), \array_filter([$across]));
         \array_map(static fn () => self::removeIfCan($fs, $from), \array_filter([$across]));
@@ -89,22 +91,36 @@ final class Moves
     /** A link's $target as it reaches it from $in, wherever it is made again: a relative one made absolute. */
     private static function absolute(string $target, string $in): string
     {
-        return Path::isAbsolute($target) ? $target : $in.'/'.$target;
+        return '' === $target || Path::isAbsolute($target) ? $target : \rtrim($in, characters: '/').'/'.$target; // '': not read, and refused
+    }
+
+    /** Whether $from is where a volume is mounted: never copied to another disk, and emptied. */
+    private static function mountPoint(string $from): bool
+    {
+        return self::apart(\lstat($from), \stat(\dirname($from)));
     }
 
     /**
      * Whether the folder $from is in is on another device than the one $to
      * goes in — the error alone does not say so wherever it is translated
-     * (Windows). Not $from's own: a mount point's is the volume's, and its
-     * rename is refused as busy, never copied. A bind mount on one device is
+     * (Windows). Not $from's own: a mount point's is the volume's ({@see
+     * mountPoint()}). A bind mount on one device is
      * told by the error.
      */
     private static function otherDisk(string $from, string $to): bool
     {
-        $one = \stat(\dirname($from));
-        $other = \stat(\dirname($to));
+        return self::apart(\stat(\dirname($from)), \stat(\dirname($to)));
+    }
 
-        return false !== $one && false !== $other && $one['dev'] !== $other['dev'];
+    /**
+     * Whether two stats are of two devices; false if either is not known.
+     *
+     * @param array<array-key, int>|false $one
+     * @param array<array-key, int>|false $other
+     */
+    private static function apart(array|false $one, array|false $other): bool
+    {
+        return false !== $one && false !== $other && ($one['dev'] ?? 0) !== ($other['dev'] ?? 0);
     }
 
     /** The folders above $to made, outermost first: the outermost of them, or null for none. */
