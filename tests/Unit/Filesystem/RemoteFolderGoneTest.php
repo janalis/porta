@@ -350,6 +350,39 @@ final class RemoteFolderGoneTest extends TestCase
 
         $this->assertTrue(\is_file($this->cache->path('dst')));
         $this->assertStringNotContainsString('dst', $this->flashText($status), 'about a folder no longer one: dropped');
+        $this->transport->hold = false;
+        $this->transport->calls = [];
+        foreach (\range(1, 40) as $round) {
+            $files->poll(); // past a retry's wait
+        }
+        $this->assertNotContains('list dst', $this->transport->calls, 'nor asked again');
+        $this->assertStringNotContainsString('dst', $this->flashText($status));
+    }
+
+    public function testAKnownFolderMadeAFileThereKeptHereForTheUsersNameMarksWhatWentOfIt(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        \file_put_contents($this->cache->path('dst/mine.txt'), 'the user\'s'); // never known
+        new Filesystem()->remove($this->server->path('dst'));
+        $this->server->write('dst', content: 'a file now');
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+
+        $files->poll(); // the root and dst/sub, at once
+        $this->assertSame(['list ', 'list dst/sub'], $this->transport->calls);
+        \array_shift($this->transport->held)(); // the root first: dst/sub went, dst refused for mine.txt
+        $this->assertDirectoryDoesNotExist($this->cache->path('dst/sub'));
+        $this->assertStringContainsString('dst', $this->flashText($status), 'refused, and said');
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)(); // dst/sub's, and a probe its refusal asks, if any
+        }
+
+        $this->assertStringNotContainsString('dst/sub', $this->flashText($status), 'about what went of it: dropped');
+        $this->assertSame('the user\'s', \file_get_contents($this->cache->path('dst/mine.txt')));
     }
 
     public function testAKnownFileMadeAFolderThereLandsOneWhateverStandsHere(): void
@@ -371,6 +404,27 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertDirectoryExists($this->cache->path('dst/keep.md'));
         $this->assertFalse(\is_link($this->cache->path('dst/keep.md')));
         $this->assertStringNotContainsString('Could not', $this->flashText($status));
+    }
+
+    public function testAFolderHereWhereAKnownFileWasAndTheServersFolderNowIsLandedIn(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        \unlink($this->cache->path('dst/keep.md'));
+        \mkdir($this->cache->path('dst/keep.md'));
+        \file_put_contents($this->cache->path('dst/keep.md/notes'), 'an agent\'s');
+        \unlink($this->server->path('dst/keep.md'));
+        $this->server->write('dst/keep.md/x.md', content: 'a folder now');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/keep.md/notes')));
+        $this->assertStringNotContainsString('Could not', $this->flashText($status), 'the kind the server has: landed in');
     }
 
     public function testAFolderNamedInDigitsGoes(): void

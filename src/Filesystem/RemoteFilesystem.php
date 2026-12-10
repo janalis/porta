@@ -759,9 +759,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function landDirectory(string $relative): void
     {
         $path = $this->absolute($relative);
-        // A file here, or a name the index knows as one (a dangling link there): the server's, whatever stands
-        // there. Nothing marked: the walk's entries under the folder, asked before, are the server's.
-        $this->makeRoom($relative, fn (string $path): bool => \in_array(true, [\is_file($path), $this->index->isFile($relative)], strict: true), static fn (): null => null);
+        // A file here, or a link — a name, never followed, a dangling one too: a folder here is the server's
+        // to land in. Nothing marked: the walk's entries under the folder, asked before, are the server's.
+        $this->makeRoom($relative, static fn (string $path): bool => \in_array(true, [\is_file($path), \is_link($path)], strict: true), static fn (): null => null);
         $this->fs->mkdir($path);
         $this->index->directory($relative);
     }
@@ -773,7 +773,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * whatever stands there now. A folder holding a change of ours ({@see
      * holdsOurs()}) is refused untouched; otherwise what is the server's in
      * it goes ({@see takeAwayKnown()}), the server's kind is refused if what
-     * the index never knew is left, and $gone runs once the room is made.
+     * the index never knew is left, and $gone runs once room is made, or as
+     * far as it was.
      *
      * @param \Closure(string): bool $other
      * @param \Closure(): mixed      $gone
@@ -784,9 +785,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if ($this->holdsOurs($relative)) {
                 throw new IOException('holds a change not on the server', path: $path);
             }
-            $this->takeAwayKnown($relative);
-            RemotePaths::refuseLeft($path);
-            $gone();
+            try {
+                $this->takeAwayKnown($relative);
+                RemotePaths::refuseLeft($path);
+            } finally {
+                $gone(); // refused too: what went of it went
+            }
         }
     }
 
