@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteIndex;
 use Porta\Tests\Support\FailingDisk;
 use Porta\Tests\Support\FakeRemoteTransport;
+use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
@@ -20,6 +21,7 @@ use Symfony\Component\Filesystem\Filesystem;
  */
 final class RemoteFolderGoneTest extends TestCase
 {
+    use PumpsLoop;
     use StatusReads;
 
     /** Held for the test's length: dropped, a TempProject deletes its tree. */
@@ -144,6 +146,41 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertSame([], $this->known(['dst']));
     }
 
+    public function testAFileTheWalkFindsAFolderNowLandsWhatIsInIt(): void
+    {
+        $this->transport->walks = true;
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir); // README.md: a file, known
+        \unlink($this->server->path('README.md'));
+        $this->server->write('README.md/x.php', content: '<?php');
+
+        $files->poll(); // the walk
+        $this->turn();
+
+        $this->assertFileExists($this->cache->path('README.md/x.php'), 'made room for, not moved away');
+    }
+
+    public function testAFileOfTheUsersWhereAFolderOnTheWayWasIsKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        \mkdir($this->cache->path('dst/new')); // a shell's: never known
+        \mkdir($this->server->path('dst/new'));
+        $files->dumpFile($this->cache->path('dst/new/f.md'), content: 'saved through Porta');
+        new Filesystem()->remove($this->cache->path('dst/new'));
+        \file_put_contents($this->cache->path('dst/new'), 'the user\'s, where their folder was');
+        new Filesystem()->remove($this->server->path('dst'));
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertSame('the user\'s, where their folder was', \file_get_contents($this->cache->path('dst/new')));
+        $this->assertSame(['dst'], $this->known(['dst']), 'dst/new/f.md gone from here: forgotten');
+    }
+
     public function testAFolderGoneThroughALinkHereLeavesWhatTheLinkReaches(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
@@ -187,6 +224,7 @@ final class RemoteFolderGoneTest extends TestCase
         }
 
         $this->assertDirectoryExists($this->cache->path('dst/sub'), 'what is in it cannot be seen: kept');
+        $this->assertContains('dst/sub/s.md', $this->known(['dst']), 'not seen gone: known still');
         $this->assertStringNotContainsString('Could not', $this->flashText($status), 'kept, not tried and failed');
     }
 }

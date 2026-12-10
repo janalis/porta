@@ -710,7 +710,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $relative = RemotePaths::join($dir, $name);
             $gone = !\array_key_exists($name, $seen) && RemotePaths::syncable($relative);
             if ($gone && null !== $this->index->get($relative) && !$this->holdsOurs($relative)) {
-                $failed[] = RemotePaths::notWrittenAt($relative, fn () => $this->takeAwayKnown($relative));
+                $failed[] = RemotePaths::notWrittenAt($relative, function () use ($relative): void {
+                    $this->takeAwayKnown($relative);
+                    // Gone there and here: an answer about it asked before, still on its way, lands nothing
+                    // (kept, it is asked again). Not where the server has the other kind: that is landing.
+                    \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), RemotePaths::goneHere($this->realRoot, [$relative]));
+                });
             }
         }
         $this->index->save();
@@ -791,8 +796,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         } finally {
             $this->index->forgetEach(RemotePaths::goneHere($this->realRoot, $known)); // what went, even halfway, and what had gone unseen
             $this->forgetListings($relative); // not the server's to list any more
-            // Gone: an answer about it asked before, still on its way, lands nothing (kept, it is asked again).
-            \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), RemotePaths::goneHere($this->realRoot, [$relative]));
         }
     }
 

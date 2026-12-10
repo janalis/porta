@@ -230,10 +230,10 @@ final class RemotePaths
      */
     public static function takeAwayKnown(string $root, string $relative, array $known, \Closure $remove): void
     {
-        $wanted = [$relative => true];
+        $wanted = [$relative => true] + \array_fill_keys($known, value: true); // the server's: taken away
         foreach ($known as $path) {
-            for (; $path !== $relative && \str_contains($path, '/'); $path = \dirname($path)) {
-                $wanted[$path] = true;
+            for ($path = \dirname($path); $path !== $relative && \str_contains($path, '/'); $path = \dirname($path)) {
+                $wanted[$path] ??= false; // only on the way: read if a folder, else the user's
             }
         }
         self::takeAwayFrom($root, $relative, $wanted, $remove);
@@ -242,15 +242,25 @@ final class RemotePaths
     /**
      * @param list<string> $known
      *
-     * @return list<string> those of $known no longer here
+     * @return list<string> those of $known seen gone from here: not in a
+     *                      folder that cannot be read, where nothing is seen
      */
     public static function goneHere(string $root, array $known): array
     {
-        return \array_values(\array_filter($known, static fn (string $path): bool => !self::present($root.'/'.$path)));
+        return \array_values(\array_filter($known, static function (string $path) use ($root): bool {
+            $at = $path;
+            while (!self::present($root.'/'.$at) && '.' !== $at) {
+                $at = \dirname($at);
+            }
+
+            $nearest = '.' === $at ? $root : $root.'/'.$at; // a file there, or a folder to be read: nothing under it unseen
+
+            return $at !== $path && (!\is_dir($nearest) || false !== self::list($nearest));
+        }));
     }
 
     /**
-     * @param array<string, true> $wanted
+     * @param array<string, bool> $wanted
      * @param \Closure(string): void $remove
      */
     private static function takeAwayFrom(string $root, string $relative, array $wanted, \Closure $remove): void
@@ -260,7 +270,7 @@ final class RemotePaths
         }
         $path = $root.'/'.$relative;
         if (!\is_dir($path) || \is_link($path)) {
-            $remove($relative);
+            \array_map($remove, \array_keys(\array_filter([$relative => $wanted[$relative]])));
 
             return;
         }

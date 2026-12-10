@@ -76,7 +76,7 @@ final readonly class HitLanding
     /** Whether something stands at $relative here — a link to nothing too, which touch() would follow out. */
     private function present(string $relative): bool
     {
-        return \file_exists($this->root.'/'.$relative) || \is_link($this->root.'/'.$relative);
+        return RemotePaths::present($this->root.'/'.$relative);
     }
 
     /** @param list<string> $folders the folders $relative is in, outermost first */
