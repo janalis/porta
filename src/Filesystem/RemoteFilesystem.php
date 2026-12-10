@@ -789,8 +789,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $relative,
             fn (string $path): bool => null !== $this->index->get($path),
             fn (string $path) => $this->fs->remove($this->absolute($path)),
-            $this->index->forgetOne(...), // children first: each name its own, and the index is not walked per name
+            $this->index->forget(...),
         );
+        $this->forgetListings($relative); // not the server's to list any more
     }
 
     private function landFile(string $relative, RemoteStamp $stamp): void

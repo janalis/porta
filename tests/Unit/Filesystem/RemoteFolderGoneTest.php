@@ -67,12 +67,34 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertFileDoesNotExist($this->cache->path('dst/keep.md'), 'removed by a later listing');
         $this->assertFileDoesNotExist($this->cache->path('dst/sub/s.md'), 'the server\'s: gone with its folder');
         $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')), 'and the user\'s kept');
+        $this->assertSame(['docs', 'docs/a.md', 'dst', 'dst/sub'], $this->known(['docs', 'dst']), 'kept: known still; the server\'s files: forgotten');
         \unlink($this->cache->path('dst/sub/notes.txt')); // the user clears it
         \unlink($this->cache->path('dst/up'));
+        \unlink($this->cache->path('docs/link'));
         foreach (\range(1, 4) as $round) {
             $files->poll();
         }
         $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'known still: taken away once the user\'s is gone');
+        $this->assertTrue(\is_file($this->cache->path('docs')), 'the server\'s file, landed');
+        $this->assertSame(['docs'], $this->known(['docs', 'dst']), 'a name gone from here unseen, docs/a.md, forgotten with its folder');
+    }
+
+    /**
+     * @param list<string> $tops
+     *
+     * @return list<string> what the index knows at or under $tops, sorted
+     */
+    private function known(array $tops): array
+    {
+        /** @var array<array-key, mixed> $index */
+        $index = \json_decode((string) \file_get_contents($this->cache->path('.porta/remote-index.json')), associative: true);
+        $known = \array_filter(\array_map(\strval(...), \array_keys($index)), static fn (string $path): bool => \array_any(
+            $tops,
+            static fn (string $top): bool => $path === $top || \str_starts_with($path, $top.'/'),
+        ));
+        \sort($known);
+
+        return $known;
     }
 
     public function testAFolderGoneThroughALinkHereLeavesWhatTheLinkReaches(): void
@@ -93,6 +115,11 @@ final class RemoteFolderGoneTest extends TestCase
 
         $this->assertFileExists($outside.'/s.md', 'a link is a name: taken away, never followed');
         $this->assertDirectoryDoesNotExist($this->cache->path('dst'));
+        $this->transport->calls = [];
+        foreach (\range(1, 40) as $round) {
+            $files->poll(); // past a retry's wait
+        }
+        $this->assertSame([], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_contains($call, 'dst'))), 'gone: no longer listed, nor retried');
     }
 
     public function testAFolderGoneHoldingOneThatCannotBeReadKeepsIt(): void

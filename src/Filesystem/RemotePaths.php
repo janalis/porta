@@ -219,7 +219,8 @@ final class RemotePaths
      * Take away, from $relative down, what is the server's — $relative
      * itself, a stale one where the server has the other kind or nothing,
      * and what $known says under it — each file through $remove, then each
-     * folder once empty, and forget each through $forget once gone. What
+     * folder once empty, and forget each, with what the index had under it,
+     * through $forget once gone. A folder $known does not know is not read. What
      * else is there stays, with the folders that hold it, known still: a
      * later listing takes them away once it is gone. A folder is never
      * removed whole — what came in since it was read is not lost — and a
@@ -238,14 +239,14 @@ final class RemotePaths
     private static function takeAwayFrom(string $root, string $relative, array $how, \Closure $itsOwn): void
     {
         [$known, $remove, $forget] = $how;
+        if (!$itsOwn($relative)) {
+            return; // nothing under it is the server's either: not read
+        }
         $path = $root.'/'.$relative;
         $folder = \is_dir($path) && !\is_link($path);
         $names = $folder ? self::list($path) : [];
         foreach (\array_filter(false === $names ? [] : $names, self::isName(...)) as $name) {
             self::takeAwayFrom($root, $relative.'/'.$name, $how, $known);
-        }
-        if (!$itsOwn($relative)) {
-            return;
         }
         if (!$folder) {
             $remove($relative);
