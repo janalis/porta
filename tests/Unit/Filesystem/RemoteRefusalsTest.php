@@ -1139,7 +1139,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('Could not write docs/a.md', $this->flashText($status));
         $this->assertFileDoesNotExist($this->cache->path('docs/a.md'));
         $disk->fail = [];
-        $files->poll(); // its folder listed again: a walk is never taken again
+        $files->listed($this->cache->path('docs')); // its folder shown: listed, and landed
         $this->assertFileExists($this->cache->path('docs/a.md'));
     }
 
@@ -1153,7 +1153,8 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertMatchesRegularExpression('/^Could not write [^,]+, [^,]+, [^,]+, …$/', $this->flashText($status), 'more: the first few');
 
         $disk->fail = ['README.md', 'empty.txt', 'other.txt'];
-        $files->poll(); // the root listed again
+        $files->poll(); // the session's first round
+        $files->poll(); // the root listed again, in turn
         $this->assertSame('Could not write README.md, empty.txt, other.txt', $this->flashText($status), 'three: all named');
     }
 

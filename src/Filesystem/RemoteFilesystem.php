@@ -721,7 +721,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * $entry landed here at $relative; its name if it could not be — a full
      * disk, a name this one refuses. Run in a server's answer, a throw would
      * land in the loop; one entry that cannot be written does not stop the
-     * rest, and the next listing tries it again.
+     * rest, and the next listing of its folder tries it again.
      */
     private function land(string $relative, RemoteEntry $entry): ?string
     {
@@ -730,15 +730,17 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * What a listing or a walk could not write here, said once — the first
-     * few named: a full disk fails them all — and each one's folder listed
-     * again by the next poll: a walk is never taken again.
+     * few named: a full disk fails them all. Not queued again: a listing's
+     * are tried by that folder's next listing (open buffers', then the
+     * rotation's); a walk's land when their folder is listed — a walk is
+     * not taken again, and re-listing every folder it failed in would send
+     * a server thousands of listings a poll while the disk stays full.
      *
      * @param list<?string> $failed
      */
     private function notWritten(array $failed): void
     {
         $named = \array_values(\array_filter($failed, static fn (?string $relative): bool => null !== $relative));
-        $this->wanted += \array_fill_keys(\array_map(RemotePaths::parent(...), $named), value: true);
         if ([] !== $named) {
             $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew($named)]), slot: self::SLOT);
         }
