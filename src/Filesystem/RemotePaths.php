@@ -229,15 +229,16 @@ final class RemotePaths
      * removed whole — what came in since it was read is not lost — and a
      * link is a name, never followed.
      *
-     * @param array<string, bool> $known path => whether a folder
+     * @param array<array-key, bool> $known path => whether a folder
      * @param \Closure(string): void $remove throws if it cannot
      */
     public static function takeAwayKnown(string $root, string $relative, array $known, \Closure $remove): void
     {
         // A file known is the server's, taken away; a folder known, or on the way to a name known, is read
         // if it is one still — what stands there instead is the user's.
-        $wanted = [$relative => true] + \array_map(self::isAFile(...), $known);
-        foreach (\array_keys($known) as $path) {
+        // $relative itself, unknown, is a stale one where the server has the other kind or nothing: taken away.
+        $wanted = \array_map(self::isAFile(...), $known) + [$relative => true];
+        foreach (self::paths($known) as $path) {
             for ($path = \dirname($path); $path !== $relative && \str_contains($path, '/'); $path = \dirname($path)) {
                 $wanted[$path] ??= false;
             }
@@ -251,27 +252,29 @@ final class RemotePaths
     }
 
     /**
-     * @param list<string> $known
+     * @param array<array-key, bool> $known path => whether a folder
      *
-     * @return list<string> those of $known seen gone from here — not under a
-     *                      folder that cannot be read or searched, where
-     *                      nothing is seen
+     * @return list<string> those of $known seen gone from here — or made
+     *                      the other kind, a link too: the user's then —
+     *                      not under a folder that cannot be read or
+     *                      searched, where nothing is seen
      */
     public static function goneHere(string $root, array $known): array
     {
         /** @var array<string, string> $folders */
-        $folders = ['.' => self::OPEN];
+        $folders = [];
 
-        return \array_values(\array_filter($known, static function (string $path) use ($root, &$folders): bool {
+        return \array_values(\array_filter(self::paths($known), static function (string $path) use ($root, $known, &$folders): bool {
             $above = self::folderState($root, \dirname($path), $folders);
+            $here = $root.'/'.$path;
 
-            return self::GONE === $above || (self::OPEN === $above && !self::present($root.'/'.$path));
+            return self::GONE === $above || (self::OPEN === $above && (!self::present($here) || (\is_dir($here) && !\is_link($here)) !== $known[$path]));
         }));
     }
 
     /**
      * Whether what is under $dir here is seen ({@see OPEN}), gone with it
-     * ({@see GONE}: not there, or a file there), or hidden ({@see HIDDEN}:
+     * ({@see GONE}: not there, or a file or a link there), or hidden ({@see HIDDEN}:
      * a folder that cannot be read, or searched) — each folder asked once.
      *
      * @param array<string, string> $folders
@@ -281,13 +284,13 @@ final class RemotePaths
         if (\array_key_exists($dir, $folders)) {
             return $folders[$dir];
         }
-        $above = self::folderState($root, \dirname($dir), $folders);
+        $above = '.' === $dir ? self::OPEN : self::folderState($root, \dirname($dir), $folders);
         $path = $root.'/'.$dir;
         $names = self::OPEN === $above && \is_dir($path) ? self::list($path) : false;
         $first = false === $names ? null : \array_find($names, self::isName(...));
         $folders[$dir] = match (true) {
             self::OPEN !== $above => $above,
-            !self::present($path) || !\is_dir($path) => self::GONE,
+            !self::present($path) || !\is_dir($path) || \is_link($path) => self::GONE, // a link there: the user's, nothing under it the server's
             false === $names, null !== $first && !self::present($path.'/'.$first) => self::HIDDEN, // listed, not searched
             default => self::OPEN,
         };
@@ -296,7 +299,7 @@ final class RemotePaths
     }
 
     /**
-     * @param array<string, bool> $wanted
+     * @param array<array-key, bool> $wanted
      * @param \Closure(string): void $remove
      */
     private static function takeAwayFrom(string $root, string $relative, array $wanted, \Closure $remove): void

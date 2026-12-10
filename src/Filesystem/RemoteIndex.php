@@ -76,7 +76,7 @@ final class RemoteIndex
         }
     }
 
-    /** @return array<string, bool> what is known at or under $relative: path => whether a folder */
+    /** @return array<array-key, bool> what is known at or under $relative: path => whether a folder (a path of digits is an int key) */
     public function under(string $relative): array
     {
         $under = [];
