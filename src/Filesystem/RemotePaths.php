@@ -205,6 +205,23 @@ final class RemotePaths
         return \implode(', ', \array_slice($paths, offset: 0, length: 3)).(\count($paths) > 3 ? ', …' : '');
     }
 
+    /**
+     * Whether any of $asked — paths keyed, an answer on its way for each — is
+     * $relative or under it.
+     *
+     * @param array<array-key, mixed> ...$asked
+     */
+    public static function askedUnder(string $relative, array ...$asked): bool
+    {
+        return \array_any(\array_merge(...\array_map(self::paths(...), $asked)), static fn (string $path): bool => null !== RemoteIndex::moved($path, $relative, $relative));
+    }
+
+    /** Whether something other than a folder is at $path: a file, a socket, a link (to a folder too). */
+    public static function notAFolder(string $path): bool
+    {
+        return self::present($path) && (!\is_dir($path) || \is_link($path));
+    }
+
     /** Whether anything is at $path: a dangling link is. */
     public static function present(string $path): bool
     {
@@ -236,7 +253,9 @@ final class RemotePaths
     {
         // A name known is the server's, whatever stands there now: taken away (a folder, read). One only
         // on the way to a name known is read if it is a folder — what stands there instead is the user's.
-        $wanted = [$relative => true] + \array_fill_keys(self::paths($known), value: true);
+        // $relative unknown is a stale one where the server has the other kind or nothing — a link there,
+        // though, is the user's: a name the server's walk never makes.
+        $wanted = \array_fill_keys(self::paths($known), value: true) + [$relative => !\is_link($root.'/'.$relative)];
         foreach (self::paths($known) as $path) {
             for ($path = \dirname($path); $path !== $relative && \str_contains($path, '/'); $path = \dirname($path)) {
                 $wanted[$path] ??= false;

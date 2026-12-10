@@ -425,6 +425,69 @@ final class RemoteFolderGoneTest extends TestCase
 
         $this->assertSame('an agent\'s', \file_get_contents($this->cache->path('dst/keep.md/notes')));
         $this->assertStringNotContainsString('Could not', $this->flashText($status), 'the kind the server has: landed in');
+        $this->assertTrue($this->index()->isFolder('dst/keep.md'), 'and known as the server\'s folder');
+    }
+
+    public function testAFolderRefusedForTheUsersNameIsMarkedOnceNotEveryListing(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        \file_put_contents($this->cache->path('dst/mine.txt'), 'the user\'s'); // never known
+        new Filesystem()->remove($this->server->path('dst'));
+        $this->server->write('dst', content: 'a file now');
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // refused: dst holds the user's
+        }
+        $changes = $files->changes();
+
+        foreach (\range(1, 8) as $round) {
+            $files->poll(); // refused again, and again
+        }
+
+        $this->assertSame($changes, $files->changes(), 'nothing went: nothing marked');
+        $this->assertSame('the user\'s', \file_get_contents($this->cache->path('dst/mine.txt')));
+    }
+
+    public function testALinkOfTheUsersAtANameTheIndexNeverKnewIsRefusedNotRemoved(): void
+    {
+        $status = new StatusBarWidget();
+        $outside = $this->cache->path('.porta/elsewhere');
+        \mkdir($outside, recursive: true);
+        \symlink($outside, $this->cache->path('vendor')); // the user's: never known
+        $this->server->write('vendor/x.php', content: '<?php');
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+
+        $files->listed($this->cache->dir);
+
+        $this->assertTrue(\is_link($this->cache->path('vendor')), 'kept');
+        $this->assertStringContainsString('vendor', $this->flashText($status), 'refused, and said');
+    }
+
+    public function testASocketAtANameTheServerMadeAFolderIsRoomToMake(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        \unlink($this->cache->path('dst/keep.md'));
+        // @mago-expect lint:no-error-control-operator -- a path too long for sun_path is a skip, not a warning
+        $socket = @\stream_socket_server('unix://'.$this->cache->path('dst/keep.md'));
+        if (false === $socket) {
+            $this->markTestSkipped('no socket at this path (too long for sun_path?)');
+        }
+        \unlink($this->server->path('dst/keep.md'));
+        $this->server->write('dst/keep.md/x.md', content: 'a folder now');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+        \fclose($socket);
+
+        $this->assertDirectoryExists($this->cache->path('dst/keep.md'), 'neither a file nor a link: a name known, room made');
+        $this->assertStringNotContainsString('Could not', $this->flashText($status));
     }
 
     public function testAFolderNamedInDigitsGoes(): void
