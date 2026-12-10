@@ -711,10 +711,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $gone = !\array_key_exists($name, $seen) && RemotePaths::syncable($relative);
             if ($gone && null !== $this->index->get($relative) && !$this->holdsOurs($relative)) {
                 $failed[] = RemotePaths::notWrittenAt($relative, function () use ($relative): void {
-                    $this->takeAwayKnown($relative);
-                    // Gone there and here: an answer about it asked before, still on its way, lands nothing
-                    // (kept, it is asked again). Not where the server has the other kind: that is landing.
-                    \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), RemotePaths::goneHere($this->realRoot, [$relative]));
+                    try {
+                        $this->takeAwayKnown($relative);
+                    } finally {
+                        // Gone there and here: an answer about it asked before, still on its way, lands nothing
+                        // (kept, it is asked again). Not where the server has the other kind: that is landing.
+                        \array_map(fn (string $gone) => $this->marks->moving($gone, to: null), RemotePaths::goneHere($this->realRoot, [$relative]));
+                    }
                 });
             }
         }
@@ -774,6 +777,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if ($this->holdsOurs($relative)) {
                 throw new IOException('holds a change not on the server', path: $path);
             }
+            // A folder made a file: a listing of it still on its way lands nothing. (A file made a
+            // folder is not marked: the walk's entries under it, asked before, are the server's.)
+            \array_map(fn (string $folder) => $this->marks->moving($folder, to: null), \array_filter([$relative], static fn (): bool => \is_dir($path)));
             $this->takeAwayKnown($relative);
             RemotePaths::refuseLeft($path);
         }
@@ -794,7 +800,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         try {
             RemotePaths::takeAwayKnown($this->realRoot, $relative, $known, fn (string $path) => $this->fs->remove($this->absolute($path)));
         } finally {
-            $this->index->forgetEach(RemotePaths::goneHere($this->realRoot, $known)); // what went, even halfway, and what had gone unseen
+            $this->index->forgetEach(RemotePaths::goneHere($this->realRoot, \array_keys($known))); // what went, even halfway, and what had gone unseen
             $this->forgetListings($relative); // not the server's to list any more
         }
     }

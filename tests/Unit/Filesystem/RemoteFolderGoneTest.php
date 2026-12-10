@@ -181,6 +181,79 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertSame(['dst'], $this->known(['dst']), 'dst/new/f.md gone from here: forgotten');
     }
 
+    public function testAKnownNameInAFolderListedButNotSearchedIsNotSeenGone(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        \chmod($this->cache->path('dst/sub'), permissions: 0o400); // read, not searched
+        try {
+            if (\file_exists($this->cache->path('dst/sub/s.md'))) {
+                $this->markTestSkipped('root searches every folder');
+            }
+            new Filesystem()->remove($this->server->path('dst'));
+
+            foreach (\range(1, 4) as $round) {
+                $files->poll();
+            }
+
+            $this->assertContains('dst/sub/s.md', $this->known(['dst']), 'there, unseen: known still');
+        } finally {
+            \chmod($this->cache->path('dst/sub'), permissions: 0o755);
+        }
+    }
+
+    public function testAFileOfTheUsersWhereAKnownFolderWasIsKept(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        new Filesystem()->remove($this->cache->path('dst/sub'));
+        \file_put_contents($this->cache->path('dst/sub'), 'the user\'s, where the server\'s folder was');
+        new Filesystem()->remove($this->server->path('dst'));
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertSame('the user\'s, where the server\'s folder was', \file_get_contents($this->cache->path('dst/sub')));
+    }
+
+    public function testAListingOfAFolderMadeAFileThatAnswersLateLandsNothing(): void
+    {
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->poll(); // the session's first round
+        new Filesystem()->remove($this->server->path('dst'));
+        $this->server->write('dst', content: 'a file now');
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+
+        $files->poll(); // the root and dst, at once
+        $this->assertSame(['list ', 'list dst'], $this->transport->calls);
+        \array_shift($this->transport->held)(); // the root first: dst a file
+        $this->assertTrue(\is_file($this->cache->path('dst')));
+        \array_shift($this->transport->held)();
+        while ([] !== $this->transport->held) {
+            \array_shift($this->transport->held)(); // the probe a refusal asks, if any
+        }
+        $this->assertStringNotContainsString('dst', $this->flashText($status), 'about a folder no longer one here: dropped');
+        $this->transport->hold = false;
+        $this->transport->calls = [];
+        foreach (\range(1, 40) as $round) {
+            $files->poll(); // past a retry's wait
+        }
+
+        $this->assertStringNotContainsString('dst', $this->flashText($status), 'about a folder no longer one here: dropped');
+        $this->assertNotContains('list dst', $this->transport->calls, 'nor asked again');
+    }
+
     public function testAFolderGoneThroughALinkHereLeavesWhatTheLinkReaches(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
@@ -198,7 +271,7 @@ final class RemoteFolderGoneTest extends TestCase
         }
 
         $this->assertFileExists($outside.'/s.md', 'a link is a name: taken away, never followed');
-        $this->assertDirectoryDoesNotExist($this->cache->path('dst'));
+        $this->assertTrue(\is_link($this->cache->path('dst/sub')), 'the user\'s, where a known folder was: kept');
         $this->transport->calls = [];
         foreach (\range(1, 40) as $round) {
             $files->poll(); // past a retry's wait

@@ -76,10 +76,18 @@ final class RemoteIndex
         }
     }
 
-    /** @return list<string> what is known at or under $relative */
+    /** @return array<string, bool> what is known at or under $relative: path => whether a folder */
     public function under(string $relative): array
     {
-        return \array_values(\array_filter(\array_map(\strval(...), \array_keys($this->entries())), static fn (string $known): bool => null !== self::moved($known, $relative, $relative)));
+        $under = [];
+        foreach ($this->entries() as $known => $entry) {
+            if (null === self::moved((string) $known, $relative, $relative)) {
+                continue;
+            }
+            $under[(string) $known] = $entry['dir'];
+        }
+
+        return $under;
     }
 
     /**
