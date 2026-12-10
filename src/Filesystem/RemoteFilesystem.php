@@ -155,8 +155,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 // down is still queued, which ours() leaves alone.
                 $this->reconcile('', $root);
                 $this->order->landed('', $this->order->listing());
-                $this->index->listedAt('');
-                $this->index->save();
+                \array_map($this->index->save(...), \array_filter([$this->index->listedAt('')]));
             },
             $this->cellChanged(...),
         );
@@ -300,8 +299,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $relative = $this->relative($path);
         $made = RemotePaths::toMake($this->realRoot, $relative); // before: what is not here yet is made by this
+        $stood = \array_filter($made, fn (string $folder): bool => RemotePaths::present($this->absolute($folder)));
         $this->fs->mkdir($path);
-        \array_map($this->mkdirs(...), $made);
+        \array_map(fn (string $folder) => $this->mkdirs($folder, nothingWasHere: !\in_array($folder, $stood, strict: true)), $made);
     }
 
     #[\Override]
@@ -614,7 +614,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** The walk itself, once the server's composer.json said what to prune by path; whether the transport took it. */
     private function walkSkipping(RemoteTransport $transport, int $asked): bool
     {
-        $ask = $this->order->walk($this->queue->touchedPaths());
+        $ask = $this->order->walk($this->queue->touchedPaths(), RemotePaths::paths($this->written)); // a save: queued or on its way
 
         return $transport->walkSkipping('', self::WALK_SKIP, null === $this->vendorPath ? [] : [$this->vendorPath], function (array|string $answer) use ($transport, $asked, $ask): void {
             if (\is_string($answer)) {
@@ -657,7 +657,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 !\is_dir($this->absolute(RemotePaths::parent($entry->name))),
                 !RemotePaths::syncable($entry->name),
                 $this->ours($entry->name),
-                $this->order->heldBack($entry->name, $ask, RemotePaths::present($this->absolute($entry->name))),
+                $this->order->heldBack($entry->name, $ask),
                 $this->marks->changedSince($entry->name, $asked),
             ];
             if (\in_array(true, $skipped, strict: true)) {
@@ -665,6 +665,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             }
             $failed[] = $this->land($entry->name, $entry);
         }
+        \array_map($this->index->walked(...), \array_filter([[] === $entries])); // landed whole: all known again
         $this->index->save();
         $this->notWritten($failed);
         if ([] === $entries) {
@@ -721,8 +722,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->listed[$relative] = true; // landed: all of it here now — moved out, nothing only the server's is lost
             $this->order->landed($relative, $ask);
             $this->reconcile($relative, $answer);
-            $this->index->listedAt($relative);
-            $this->index->save(); // listed, kept: a session after knows it too
+            \array_map($this->index->save(...), \array_filter([$this->index->listedAt($relative)])); // news of a lost index: kept for a session after
         });
     }
 
@@ -1329,14 +1329,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index->save();
     }
 
-    private function mkdirs(string $relative): void
+    private function mkdirs(string $relative, bool $nothingWasHere = false): void
     {
         // A directory we made holds what we put in it — one the server had already holds what it has: listed
         // again. Made, only where the index would know a folder the server had: in one whose listing landed.
         // New to the index in one not landed yet: asked, not seen — not listed before its make lands.
         $new = \array_filter([$relative], fn (string $folder): bool => !$this->index->isFolder($folder));
         $made = \array_filter($new, fn (string $folder): bool => true === ($this->listed[RemotePaths::parent($folder)] ?? null));
-        $this->index->directory($relative, listed: [] !== $new); // made here new: nothing in it is stale, even refused there
+        $this->index->directory($relative, listed: $nothingWasHere); // made where nothing was: nothing in it is stale, even refused there
         $this->index->save();
         $this->listed = \array_fill_keys($made, value: true) + $this->listed + \array_fill_keys($new, value: false);
         $queuedAt = $this->marks->count(); // moved before its make answers, it is listed where it is then

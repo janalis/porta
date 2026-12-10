@@ -135,11 +135,14 @@ final class RemoteIndex
         return \array_values(\array_filter($relatives, fn (string $relative): bool => null === $this->get($relative) && $this->vouchesFor($relative)));
     }
 
-    /** A listing of $dir landed: a name it did not know there, made since, is the user's. */
-    public function listedAt(string $dir): void
+    /** A listing of $dir landed: a name it did not know there, made since, is the user's. Whether that is news, to save. */
+    public function listedAt(string $dir): bool
     {
+        $news = !$this->intact && !('' === $dir ? $this->rootListed : $this->isListed($dir));
         $this->rootListed = $this->rootListed || '' === $dir;
         \array_map(fn (string $folder) => $this->directory($folder, listed: true), \array_filter([$dir], $this->isFolder(...)));
+
+        return $news;
     }
 
     /** Whether the index — read, as theUsers() has — knows what is in the folder $relative is in: intact, or listed since it was lost. */
@@ -246,13 +249,19 @@ final class RemoteIndex
     public function save(): void
     {
         if (null !== $this->entries) {
+            // Lost: said beside it first — an index kept knowing something, its mark not, would read back intact.
+            $marked = $this->intact || JsonFile::writeInProject($this->fs, $this->root, $this->root.'/'.self::LOST, ['root' => $this->rootListed]);
             // Porta's own, in the project's `.porta/`: never written through a link there.
-            JsonFile::writeInProject($this->fs, $this->root, $this->file, $this->entries);
-            \array_map(
-                fn (): bool => JsonFile::writeInProject($this->fs, $this->root, $this->root.'/'.self::LOST, ['root' => $this->rootListed]),
-                \array_filter([!$this->intact]),
-            );
+            \array_map(fn (): bool => JsonFile::writeInProject($this->fs, $this->root, $this->file, $this->entries ?? []), \array_filter([$marked]));
+            \array_map(fn () => JsonFile::removeInProject($this->fs, $this->root, $this->root.'/'.self::LOST), \array_filter([$this->intact]));
         }
+    }
+
+    /** The walk landed whole: all the server has is known here again, and what the index never knew is the user's. */
+    public function walked(): void
+    {
+        $this->entries();
+        $this->intact = true;
     }
 
     /** @return array<array-key, array{dir: bool, size: int, mtime: int, fetched: bool}> */
@@ -264,8 +273,9 @@ final class RemoteIndex
         $this->entries = [];
         $read = JsonFile::read($this->file) ?? [];
         $lost = JsonFile::read($this->root.'/'.self::LOST);
-        $this->intact = null === $lost && ($this->intact || [] !== $read); // kept knowing something, and never lost
-        $this->rootListed = \is_array($lost) && true === ($lost['root'] ?? null);
+        // Read back empty, the cache holding something: lost now, whatever a loss before said. Else lost as marked.
+        $this->intact = [] === $read ? $this->intact : null === $lost;
+        $this->rootListed = $this->rootListed || ([] !== $read && \is_array($lost) && true === ($lost['root'] ?? null));
         // @mago-expect analysis:mixed-assignment -- a decoded file: each entry is narrowed below
         foreach ($read as $relative => $entry) {
             // A path of digits (`2024/`) decodes as an int key, and is a path all the same.

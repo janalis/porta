@@ -312,7 +312,8 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   cache holding something of its own when the index read back empty) is it
   a stale one of the server's, until its folder is listed again (a folder
   entry's `fetched`; the root's flag in `.porta/remote-index-lost.json`,
-  which keeps the index lost in the sessions after), or made here new. The
+  which keeps the index lost in the sessions after, written before the
+  index), or made where nothing stood. A walk landed whole ends the loss. The
   walk lands nothing in a folder not here as it lands; it is asked again
   only for what it held back that is not here (a move or a remove refused).
 - Saves are numbered too. A conflict keeps the number of the last save when

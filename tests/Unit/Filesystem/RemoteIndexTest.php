@@ -155,4 +155,27 @@ final class RemoteIndexTest extends TestCase
         $this->assertNull(RemoteIndex::moved('srcx', from: 'src', to: 'lib'));
         $this->assertNull(RemoteIndex::moved('other', from: 'src', to: 'lib'));
     }
+
+    public function testARootListedFirstThingOfALostIndexIsKeptBesideIt(): void
+    {
+        $dir = new TempProject(['old' => 'stale: what a lost index left']);
+        $index = new RemoteIndex($dir->dir);
+
+        $index->listedAt(''); // before anything else asked it
+        $index->save();
+
+        $this->assertSame(['root' => true], \json_decode((string) \file_get_contents($dir->path('.porta/remote-index-lost.json')), associative: true));
+    }
+
+    public function testALostIndexNotMarkedSoIsNotSavedEither(): void
+    {
+        $dir = new TempProject(['old' => 'stale: what a lost index left']);
+        \mkdir($dir->path('.porta/remote-index-lost.json'), recursive: true); // its mark cannot be written
+        $index = new RemoteIndex($dir->dir);
+        $index->directory('src');
+
+        $index->save();
+
+        $this->assertFileDoesNotExist($dir->path('.porta/remote-index.json'), 'read back unmarked, it would vouch as intact');
+    }
 }
