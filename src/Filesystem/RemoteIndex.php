@@ -112,8 +112,7 @@ final class RemoteIndex
     public function move(string $from, string $to): void
     {
         $this->entries();
-        $this->stale = RemotePaths::movedKeys(RemotePaths::without($this->stale, $to), $from, $to); // as stale where it went
-        $this->dropped = true;
+        $this->drop(RemotePaths::movedKeys(RemotePaths::without($this->stale, $to), $from, $to)); // as stale where it went
         foreach ($this->entries() as $relative => $entry) {
             $moved = self::moved((string) $relative, $from, $to); // a folder named `2024` is an int key
             if (null !== $moved) {
@@ -205,16 +204,14 @@ final class RemoteIndex
             return; // nothing went: the index is not copied
         }
         $this->entries = \array_diff_key($this->entries(), \array_flip($paths));
-        $this->stale = \array_diff_key($this->stale, \array_flip($paths));
-        $this->dropped = true;
+        $this->drop(\array_diff_key($this->stale, \array_flip($paths)));
     }
 
     /** $relative, and everything under it, is gone. */
     public function forget(string $relative): void
     {
         $this->entries = \array_filter($this->entries(), static fn (int|string $known): bool => null === self::moved((string) $known, $relative, $relative), \ARRAY_FILTER_USE_KEY);
-        $this->stale = RemotePaths::without($this->stale, $relative); // gone: one made there later is the user's
-        $this->dropped = true;
+        $this->drop(RemotePaths::without($this->stale, $relative)); // gone: one made there later is the user's
     }
 
     /**
@@ -230,8 +227,14 @@ final class RemoteIndex
         $listed = \array_fill_keys(\array_map(static fn (string $name): string => RemotePaths::join($dir, $name), $names), value: true);
         $gone = \array_filter($this->stale, static fn (int|string $path): bool => RemotePaths::parent((string) $path) === $dir && !\array_key_exists($path, $listed), \ARRAY_FILTER_USE_KEY);
         // One pass, each path's folders asked: a listing that drops thousands is not thousands of passes.
-        $this->stale = [] === $gone ? $this->stale : \array_filter($this->stale, static fn (int|string $path): bool => !self::isUnder((string) $path, $gone), \ARRAY_FILTER_USE_KEY);
-        $this->dropped = $this->dropped || [] !== $gone;
+        $this->drop([] === $gone ? $this->stale : \array_filter($this->stale, static fn (int|string $path): bool => !self::isUnder((string) $path, $gone), \ARRAY_FILTER_USE_KEY));
+    }
+
+    /** @param array<array-key, true> $stale what may be stale now: a name gone from it unlearnt, the mark to say so */
+    private function drop(array $stale): void
+    {
+        $this->dropped = $this->dropped || [] !== \array_diff_key($this->stale, $stale);
+        $this->stale = $stale;
     }
 
     /**
@@ -246,8 +249,10 @@ final class RemoteIndex
         $this->entries();
         $tops = \array_fill_keys($relatives, value: true);
         $under = [];
-        foreach (\array_keys($this->stale) as $path) {
-            $under += self::isUnder((string) $path, $tops) ? [(string) $path => \is_dir($this->root.'/'.$path)] : [];
+        foreach ([] === $relatives ? [] : \array_keys($this->stale) as $path) {
+            $absolute = $this->root.'/'.$path;
+            // A link is the user's whatever stands there — one a mark of before named too.
+            $under += self::isUnder((string) $path, $tops) && !\is_link($absolute) ? [(string) $path => \is_dir($absolute)] : [];
         }
 
         return $under;
@@ -352,15 +357,17 @@ final class RemoteIndex
         // Gone or unreadable, the cache holding something: lost now, whatever a loss before said — else as marked
         // (an index written empty goes on from its mark), but for what the index knows. A mark there may be
         // stale itself: said again, or removed, at the next save.
-        $fresh = [] !== $read && [] === $this->entries; // gone (null), or nothing in it read
         $lost = JsonFile::read($this->root.'/'.self::LOST);
         // A path of digits a mark of before wrote as a number, a path all the same.
         $marked = \array_map(\strval(...), \array_filter(\is_array($lost) ? $lost : [], static fn (mixed $path): bool => \is_string($path) || \is_int($path)));
-        $taken = $fresh && $this->held ? \array_fill_keys(RemotePaths::tree($this->root), value: true) : [];
-        $this->stale = $fresh ? $taken : \array_diff_key(\array_fill_keys($marked, value: true), $this->entries);
         // What the mark says, as read — unknown when it was not a list of names, a mark of before.
         $says = \is_array($lost) && \array_is_list($lost) && \count($marked) === \count($lost) ? \array_fill_keys($marked, value: true) : null;
-        $this->onDisk = \file_exists($this->root.'/'.self::LOST) ? $says : [];
+        // Gone (null) or nothing in it read — or written empty, its mark gone or unreadable: lost anew.
+        $fresh = [] !== $read ? [] === $this->entries : null === $says;
+        $taken = $fresh && $this->held ? \array_fill_keys(RemotePaths::tree($this->root), value: true) : [];
+        $this->stale = $fresh ? $taken : \array_diff_key(\array_fill_keys($marked, value: true), $this->entries);
+        $known = \file_exists($this->root.'/'.self::LOST) ? $says : [];
+        $this->onDisk = $fresh ? null : $known; // lost anew: marked as it is now, what a mark of before said not
 
         return $this->entries;
     }

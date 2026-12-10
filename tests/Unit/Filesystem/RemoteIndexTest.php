@@ -523,4 +523,29 @@ final class RemoteIndexTest extends TestCase
 
         $this->assertSame(['a'], new RemoteIndex($dir->dir)->theUsers(['a', 'b']));
     }
+
+    public function testALinkAMarkOfBeforeNamesIsNeverTheServersToTakeAway(): void
+    {
+        $outside = new TempProject(['mine.md' => 'mine']);
+        $dir = new TempProject(['.porta/remote-index.json' => '[]', '.porta/remote-index-lost.json' => '["a", "a/f"]', 'a/keep' => '']);
+        \symlink($outside->path('mine.md'), $dir->path('a/f')); // the user's since
+
+        $this->assertSame(['a' => true], new RemoteIndex($dir->dir)->staleUnder(['a']));
+    }
+
+    public function testALossAnewMarksWhatStandsNotWhatAMarkOfBeforeSaid(): void
+    {
+        $dir = new TempProject(['a' => 'stale', '.porta/remote-index-lost.json' => '["x"]']); // the index gone again
+
+        new RemoteIndex($dir->dir)->open();
+
+        $this->assertSame(['x'], new RemoteIndex($dir->dir)->theUsers(['a', 'x']), 'x, made later, is the user\'s');
+    }
+
+    public function testAnIndexWrittenEmptyWhoseMarkIsUnreadableIsLostAnew(): void
+    {
+        $dir = new TempProject(['a' => 'stale', '.porta/remote-index.json' => '[]', '.porta/remote-index-lost.json' => '["a"']);
+
+        $this->assertSame([], new RemoteIndex($dir->dir)->theUsers(['a']));
+    }
 }
