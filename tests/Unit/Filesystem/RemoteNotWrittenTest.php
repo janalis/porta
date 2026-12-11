@@ -294,7 +294,28 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertDirectoryExists($this->cache->path('docs/a.md'), 'the folder stands');
     }
 
-    public function testAFetchAnsweredOnceItsNameIsALinkToAFolderHereSaysItCouldNotWrite(): void
+    /** @return iterable<string, array{\Closure(\Closure(string): string): void}> */
+    public static function aFolderHereNoListingLanded(): iterable
+    {
+        yield 'a link to a folder at its name' => [static function (\Closure $path): void {
+            new Disk()->mkdir($path('elsewhere'));
+            new Disk()->remove($path('docs/a.md'));
+            \symlink($path('elsewhere'), $path('docs/a.md'));
+        }];
+        yield 'a folder through a link above it' => [static function (\Closure $path): void {
+            new Disk()->mkdir($path('elsewhere/a.md'));
+            new Disk()->remove($path('docs'));
+            \symlink($path('elsewhere'), $path('docs'));
+        }];
+        yield 'a folder named in another case' => [static function (\Closure $path): void {
+            new Disk()->remove($path('docs/a.md'));
+            new Disk()->mkdir($path('docs/A.md'));
+        }];
+    }
+
+    /** @param \Closure(\Closure(string): string): void $meanwhile the user's, while the fetch is on its way */
+    #[DataProvider('aFolderHereNoListingLanded')]
+    public function testAFetchAnsweredOverAFolderNoListingLandedSaysItCouldNotWrite(\Closure $meanwhile): void
     {
         $log = new NotificationLog(new MockClock(), new EventDispatcher());
         $files = $this->transport->filesystem($this->cache->dir, log: $log);
@@ -304,13 +325,14 @@ final class RemoteNotWrittenTest extends TestCase
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
         $fetch = \array_pop($this->transport->held);
         $this->transport->hold = false;
-        new Disk()->mkdir($this->cache->path('elsewhere'));
-        new Disk()->remove($this->cache->path('docs/a.md'));
-        \symlink($this->cache->path('elsewhere'), $this->cache->path('docs/a.md')); // the user's, meanwhile
+        $meanwhile($this->cache->path(...));
+        if (!\is_dir($this->cache->path('docs/a.md'))) {
+            $this->markTestSkipped('a disk that tells cases apart: no folder at that name');
+        }
 
         $fetch();
 
-        $this->assertContains('✗ Could not write docs/a.md', \array_column($log->entries(), column_key: 'text'), 'not written through the link: said');
+        $this->assertContains('✗ Could not write docs/a.md', \array_column($log->entries(), column_key: 'text'), 'a folder no listing landed: not written, and said');
     }
 
     public function testAFileBehindSavedOverMovesOutAsSoonAsTheSaveLands(): void
