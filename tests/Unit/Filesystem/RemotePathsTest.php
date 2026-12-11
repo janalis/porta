@@ -16,5 +16,7 @@ final class RemotePathsTest extends TestCase
 
         $this->assertSame(['ab' => 4, '' => 6, 7 => 7], RemotePaths::withoutEach($keyed, ['a', 'c']));
         $this->assertSame($keyed, RemotePaths::withoutEach($keyed, []));
+        $this->assertSame(['a' => 1, 'a/b' => 2, 'a/b/c' => 3, 'ab' => 4, 'c/d' => 5, 7 => 7], RemotePaths::withoutEach($keyed, ['']), 'the root: only itself, as without() has it');
+        $this->assertSame(RemotePaths::without($keyed, ''), RemotePaths::withoutEach($keyed, ['']));
     }
 }

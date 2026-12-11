@@ -835,13 +835,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->order->forget($relative);
     }
 
-    /** $relative alone, no longer said not written: an entry left empty goes at the next {@see notWritten()}. */
+    /** $relative alone, no longer said not written: an entry it leaves empty goes with it. */
     private function unsay(string $relative): void
     {
         $parent = RemotePaths::parent($relative);
-        $said = \array_diff_key($this->unwrittenSaid[$parent] ?? [], [$relative => true]);
-        unset($this->unwrittenSaid[$parent]);
-        $this->unwrittenSaid += \array_filter([$parent => $said]); // no entry kept empty: no pass over all of them to prune
+        unset($this->unwrittenSaid[$parent][$relative]);
+        if (\array_key_exists($parent, $this->unwrittenSaid) && [] === $this->unwrittenSaid[$parent]) {
+            unset($this->unwrittenSaid[$parent]); // no entry kept empty: no pass over all of them to prune
+        }
         $this->order->wrote($relative);
     }
 

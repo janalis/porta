@@ -122,17 +122,19 @@ final class RemotePaths
      */
     public static function withoutEach(array $keyed, array $relatives): array
     {
+        if ([] === $relatives) {
+            return $keyed; // most listings: nothing went
+        }
         $gone = \array_flip($relatives);
 
+        // The root is a parent of all, gone only as itself — as without('') has it.
         return \array_filter(
             $keyed,
             static function (int|string $key) use ($gone): bool {
-                $path = (string) $key;
-                while (!\array_key_exists($path, $gone)) {
-                    if ('' === $path) {
+                for ($path = (string) $key; !\array_key_exists($path, $gone); $path = self::parent($path)) {
+                    if ('' === self::parent($path)) {
                         return true;
                     }
-                    $path = self::parent($path);
                 }
 
                 return false;
