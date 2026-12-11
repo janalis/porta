@@ -349,7 +349,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->saves = RemotePaths::movedKeys($this->saves, $source, $target);
             $this->stubs = RemotePaths::movedKeys($this->stubs, $source, $target);
             $this->order->moved($source, $target); // what the walk could not write in it: said where it is now
-            $this->forgetSaid($source); // a listing's to say, where it is now
+            $this->unwritten->moved($source, $target); // the server's moves with it: still not the user's to send there
             // Not $newer: a fetch of it this move overtakes is asked for again under the new name, and a
             // name moved onto later forgets what was asked there, as any target does.
             $this->change(
@@ -1487,6 +1487,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $path = $this->absolute($target);
         // Only the target held it, and it was said not written: the user's, where the server has another — not sent over it.
+        // Said before the server dropped its own, it is not sent till listed again: copied again then.
         $theServers = null !== $from && !\file_exists($from) && $this->unwritten->said($target);
         if (!$theServers && \is_dir($path)) {
             // A folder there already — copied over — is made again: its make may have been refused, the

@@ -53,7 +53,20 @@ final class UnwrittenNames
         }
     }
 
-    /** $relative, and all under it, gone, moved or removed here: said again once it is back and fails. */
+    /** $from moved here to $to — on the server too: what was said of it and under it is said there. */
+    public function moved(string $from, string $to): void
+    {
+        $moved = [];
+        foreach ($this->said as $names) {
+            foreach (RemotePaths::paths($names) as $name) {
+                $now = RemoteIndex::moved($name, $from, $to) ?? $name;
+                $moved[RemotePaths::parent($now)][$now] = true;
+            }
+        }
+        $this->said = $moved;
+    }
+
+    /** $relative, and all under it, gone, moved over or removed here: said again once it is back and fails. */
     public function forget(string $relative): void
     {
         $this->said = RemotePaths::without($this->said, $relative);

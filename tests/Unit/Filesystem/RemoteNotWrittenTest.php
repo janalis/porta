@@ -633,20 +633,34 @@ final class RemoteNotWrittenTest extends TestCase
         $this->await(fn (): bool => \is_file($this->cache->path('zz/last.md')), what: 'the walk\'s last chunk');
     }
 
-    public function testACopyIntoAFolderDoesNotSendTheUsersWhereTheServerHasItsOwn(): void
+    /** @return iterable<string, array{string}> where the folder holding the user's clash is copied into */
+    public static function copiedInto(): iterable
+    {
+        yield 'where it was' => ['docs'];
+        yield 'moved since' => ['moved'];
+    }
+
+    #[DataProvider('copiedInto')]
+    public function testACopyIntoAFolderDoesNotSendTheUsersWhereTheServerHasItsOwn(string $into): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $this->cache->write('docs/a.md/mine.txt', content: 'mine'); // the user's folder where the server has a file
         $files->listed($this->cache->path('docs')); // refused: said
-        $this->cache->write('docs/made.md', content: 'made'); // made here outside Porta, never on the server
+        if ('moved' === $into) {
+            $files->rename($this->cache->path('docs'), $this->cache->path('moved')); // the server's with it
+        }
+        $this->cache->write("{$into}/made.md", content: 'made'); // made here outside Porta, never on the server
         $this->cache->write('src2/b.md', content: 'b');
+        $from = \count($this->transport->calls);
 
-        $files->copy($this->cache->path('src2'), $this->cache->path('docs'));
+        $files->copy($this->cache->path('src2'), $this->cache->path($into));
 
-        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), 'the server\'s: not sent over');
-        $this->assertFileExists($this->server->path('docs/made.md'), 'what else only it held: sent');
-        $this->assertFileExists($this->server->path('docs/b.md'));
+        $sent = \array_slice($this->transport->calls, $from);
+        $this->assertSame([], \array_values(\array_filter($sent, static fn (string $call): bool => \str_contains($call, "{$into}/a.md"))), 'the server\'s: nothing sent over it');
+        $this->assertSame('a', \file_get_contents($this->server->path("{$into}/a.md")));
+        $this->assertFileExists($this->server->path("{$into}/made.md"), 'what else only it held: sent');
+        $this->assertFileExists($this->server->path("{$into}/b.md"));
     }
 
     public function testACopyBringingANameSaidNotWrittenSendsIt(): void
