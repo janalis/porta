@@ -19,8 +19,8 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
- * What a listing or the walk could not write here: said once, all still
- * failing named on a card of its own — not by every poll that fails it again.
+ * What a listing or the walk could not write here: said once, what is new
+ * named first, on a card of its own — not by every poll that fails it again.
  */
 final class RemoteNotWrittenTest extends TestCase
 {
@@ -107,21 +107,38 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame(['Could not write docs/a.md'], \array_slice(self::notWritten($log), offset: 1), 'a name not said yet: said');
     }
 
-    public function testWhatStillCannotBeWrittenIsSaidAgainAfterAWhile(): void
+    public function testANameNotWrittenThenWrittenIsSaidAgainWhenItFailsOnceMore(): void
     {
         $disk = new FailingDisk();
         $log = new NotificationLog(new MockClock(), new EventDispatcher());
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
         $disk->fail = ['README.md'];
         $files->listed($this->cache->dir);
+        $disk->fail = [];
+        $files->poll(); // the session's first round
+        $files->poll(); // the root listed again: written now, over
+        $this->assertFileExists($this->cache->path('README.md'));
+        \unlink($this->cache->path('README.md')); // to be written again
+        $disk->fail = ['README.md'];
 
-        foreach (\range(1, 19) as $round) {
-            $files->poll(); // the root listed by each, failing it again
-        }
-        $this->assertCount(1, self::notWritten($log), 'said once a minute, not by every poll');
-        $files->poll();
+        $files->poll(); // the root listed again, in turn
 
-        $this->assertSame(['Could not write README.md', 'Could not write README.md'], self::notWritten($log), 'a card pushed out of sight is not lost');
+        $this->assertSame(['Could not write README.md', 'Could not write README.md'], self::notWritten($log), 'the disk full again: said again');
+    }
+
+    public function testWhatWasNotSaidBeforeIsNamedFirst(): void
+    {
+        $disk = new FailingDisk();
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $disk->fail = ['README.md', 'empty.txt', 'other.txt', 'zz.txt'];
+        $files->listed($this->cache->dir);
+        $this->server->write('zz.txt', content: 'new there');
+
+        $files->poll(); // the session's first round
+        $files->poll(); // the root listed again, in turn
+
+        $this->assertSame('Could not write zz.txt, README.md, empty.txt, …', \array_last(self::notWritten($log)), 'the news first');
     }
 
     /** @return list<string> what the log says could not be written, oldest first */
