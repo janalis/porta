@@ -119,8 +119,8 @@ final class ListingOrderTest extends TestCase
         $this->assertSame(['x'], new ListingOrder()->poll(['x'], [], batch: 2));
         $this->assertSame(['', 'src'], new ListingOrder()->poll(['', 'src'], ['', 'src'], batch: 2), 'all listed open: nothing else to rotate, no slot kept');
         $counted = new ListingOrder();
-        $counted->poll(['x', 'y'], ['x', 'y'], batch: 2); // nothing else listed: a poll all the same
-        $this->assertSame(['x', 'y'], $counted->poll(['x', 'y'], ['x', 'y', 'a'], batch: 2), 'the second poll: no slot kept');
+        $counted->poll(['x', 'y'], ['x', 'y'], batch: 2); // nothing else listed: not a turn of the rotation's
+        $this->assertSame(['x', 'a'], $counted->poll(['x', 'y'], ['x', 'y', 'a'], batch: 2), 'the first with another: its slot kept — one due only every other poll is not starved');
         $more = new ListingOrder();
         $this->assertSame(['w', 'x', 'a'], $more->poll(['x', 'w', 'z', 'y'], ['a'], batch: 3));
         $this->assertSame(['y', 'z', 'w'], $more->poll(['x', 'w', 'z', 'y'], ['a'], batch: 3), 'on after the last of them, all slots theirs this time');

@@ -276,6 +276,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function requestListing(string $relative): void
     {
         $transport = $this->transport();
+        if (\array_key_exists($relative, $this->retry)) {
+            return; // refused: asked again when its retry is due — the tree rebuilds every few seconds
+        }
         if (null === $transport || $this->queue->touchesAtOrAbove($relative)) {
             // Plugins activate after the tree is first built: asked again by
             // the first poll, once there may be one. A folder a change of ours
@@ -704,7 +707,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 // Not seen any more either: refused, it is not the folder seen — gone or changed there, asked
                 // again later, not by every poll; lost with the link, it is listed again once the link is back.
                 unset($this->listed[$relative]);
-                $this->retry[$relative] ??= $this->polls + self::RETRY_POLLS; // not asked again while the link says which
+                // Not asked again while the link says which — one gone from here meanwhile is not held back: back, it is asked.
+                $this->retry += \array_fill_keys($this->here([$relative]), $this->polls + self::RETRY_POLLS);
                 $this->link->failed(
                     $transport,
                     $answer,
@@ -715,10 +719,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         $this->wanted += \array_fill_keys($now, value: true); // the first poll once the link is back
                     },
                     function () use ($relative, $answer, $asked): void {
-                        // Refused: asked again the next time the tree shows it,
-                        // or half a minute from now.
+                        // Refused: asked again half a minute from now, shown or not.
                         $now = $this->where($relative, $asked);
-                        $this->retry = \array_replace($this->retry, \array_fill_keys($now, $this->polls + self::RETRY_POLLS));
+                        $this->retry = \array_replace($this->retry, \array_fill_keys($this->here($now), $this->polls + self::RETRY_POLLS));
                         \array_map(fn (string $at) => $this->cannotRead($at, $answer), $now);
                     },
                 );
@@ -1238,6 +1241,16 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /** $relative, and all under it, is gone: no listing of it is asked for again. */
+    /**
+     * @param list<string> $relatives
+     *
+     * @return list<string> those of $relatives a folder here
+     */
+    private function here(array $relatives): array
+    {
+        return \array_values(\array_filter($relatives, fn (string $relative): bool => \is_dir($this->absolute($relative))));
+    }
+
     private function forgetListings(string $relative): void
     {
         $this->listed = RemotePaths::without($this->listed, $relative);

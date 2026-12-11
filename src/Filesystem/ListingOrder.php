@@ -42,7 +42,7 @@ final class ListingOrder
     /** The same, for its turn through the folders of what is open. */
     private ?string $opened = null;
 
-    /** How many polls were asked: every other one keeps a slot for the rotation. */
+    /** How many polls had others than what is open to list: every other one of them keeps a slot for the rotation. */
     private int $polls = 0;
 
     /**
@@ -61,7 +61,7 @@ final class ListingOrder
     public function poll(array $open, array $listed, int $batch): array
     {
         $rest = \array_values(\array_diff($listed, $open));
-        $kept = 1 === (++$this->polls % 2) && [] !== $rest ? 1 : 0;
+        $kept = [] !== $rest && 1 === (++$this->polls % 2) ? 1 : 0;
         $next = self::turn($open, $batch - $kept, $this->opened);
         $this->opened = \array_last($next) ?? $this->opened;
         $rotated = self::turn($rest, $batch - \count($next), $this->rotated);

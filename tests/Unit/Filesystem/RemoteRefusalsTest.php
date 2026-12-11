@@ -528,20 +528,20 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertContains('list guide', $this->transport->calls);
     }
 
-    public function testAFolderRefusedAgainWaitsHalfAMinuteFromThen(): void
+    public function testAFolderRefusedIsAskedAgainHalfAMinuteFromThenShownOrNot(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $this->transport->fail['docs'] = 'permission denied';
         $files->listed($this->cache->path('docs'));
         \array_map($files->poll(...), \range(1, 8));
-        $this->transport->fail['docs'] = 'permission denied';
-        $files->listed($this->cache->path('docs')); // shown again, refused again
         $this->transport->calls = [];
+        $files->listed($this->cache->path('docs')); // shown again: the tree rebuilds every few seconds
+        $this->assertNotContains('list docs', $this->transport->calls, 'not asked each time the tree shows it');
 
-        \array_map($files->poll(...), \range(1, 4));
+        \array_map($files->poll(...), \range(1, 2));
 
-        $this->assertNotContains('list docs', $this->transport->calls);
+        $this->assertContains('list docs', $this->transport->calls, 'its retry due: asked');
     }
 
     public function testARemovedFolderIsNoLongerListed(): void

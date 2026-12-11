@@ -592,7 +592,9 @@ final class RemoteFilesystemTest extends TestCase
         $this->transport->fail = \array_fill_keys($refused, 'permission denied');
         foreach ($listed as $dir) {
             $this->server->write(\ltrim("{$dir}/x", characters: '/'), content: '');
-            $files->listed($this->cache->path($dir));
+        }
+        foreach ($listed as $dir) {
+            $files->listed($this->cache->path($dir)); // each in its parent's listing first, as the tree has it
         }
         foreach ($open as $path) {
             $this->buffers->open($this->cache->path($path), content: '');
