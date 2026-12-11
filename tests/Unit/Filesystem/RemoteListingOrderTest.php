@@ -94,6 +94,25 @@ final class RemoteListingOrderTest extends TestCase
         $this->transport->release();
     }
 
+    public function testAFolderGoneBeforeItsRefusalIsSaidIsNotHeldBackOnceBack(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $this->transport->fail['docs'] = 'permission denied';
+        $files->listed($this->cache->path('docs'));
+        \array_shift($this->transport->held)(); // refused: the root is listed to say whether the link is lost
+        new Filesystem()->remove($this->cache->path('docs')); // gone from here meanwhile
+        $this->transport->release(); // refused, said
+        $this->transport->hold = false;
+        new Filesystem()->mkdir($this->cache->path('docs')); // back
+        $this->transport->calls = [];
+
+        $files->listed($this->cache->path('docs'));
+
+        $this->assertContains('list docs', $this->transport->calls, 'not held back: what was refused went');
+    }
+
     public function testWhatIsInAFolderMovedHereIsNotListedBeforeTheServerMovedIt(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);

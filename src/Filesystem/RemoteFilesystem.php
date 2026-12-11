@@ -490,8 +490,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * Re-list a few directories, so a change made on the server shows up:
-     * the ones holding an open file, every other poll leaving a slot to the
-     * others in turn ({@see ListingOrder::poll()}). Run on
+     * the ones holding an open file, the others in turn in what slots they
+     * leave — when they would take them all, every other poll still leaves
+     * one ({@see ListingOrder::poll()}). Run on
      * {@see \Porta\Ide}'s timer every {@see POLL_SECONDS}, and once as the
      * loop starts. A local project has no transport, and a slow server gets
      * no second round while the first is still out.
@@ -518,11 +519,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // Not one a change of ours is on its way to, or to a folder it is in: a folder made or moved here is not
         // there yet, and what the server says of one removed is out of date before it lands. Asked by a later poll.
         // A make the server refused is kept here, not there: not listed either.
+        $unsent = RemotePaths::paths($this->unsent); // once a poll, not once a folder
         $onItsWay = fn (string $dir): bool => \in_array(
             true,
             [
                 $this->queue->touchesAtOrAbove($dir),
-                \array_any(RemotePaths::paths($this->unsent), static fn (string $path): bool => null !== RemoteIndex::moved($dir, $path, $path)),
+                \array_any($unsent, static fn (string $path): bool => null !== RemoteIndex::moved($dir, $path, $path)),
             ],
             strict: true,
         );
@@ -721,8 +723,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     },
                     function () use ($relative, $answer, $asked): void {
                         // Refused: asked again half a minute from now, shown or not.
-                        $now = $this->here($this->where($relative, $asked)); // one gone from here meanwhile: nothing to say of it
-                        $this->retry = \array_replace($this->retry, \array_fill_keys($now, $this->polls + self::RETRY_POLLS));
+                        $where = $this->where($relative, $asked);
+                        $now = $this->here($where); // one gone from here meanwhile: nothing to say of it, nor held back once back
+                        $this->retry = \array_replace(\array_diff_key($this->retry, \array_flip($where)), \array_fill_keys($now, $this->polls + self::RETRY_POLLS));
                         \array_map(fn (string $at) => $this->cannotRead($at, $answer), $now);
                     },
                 );
