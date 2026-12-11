@@ -992,10 +992,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // asker would never be told: the next listing asks again if what
             // it lands was older than this.
             // A fetch refused, or overtaken, is not asked for again by every listing of the same stamp.
-            $asked = \array_key_exists($relative, $this->fetching) || true === ($this->newer[$relative] ?? null)?->equals($stamp);
-            if (!$asked) {
+            $again = true === ($this->newer[$relative] ?? null)?->equals($stamp);
+            // Behind till written — once more for each listing that finds it newer still while a fetch is on its way:
+            // what that one writes is older than what this one found.
+            \array_map($this->order->behind(...), $again ? [] : [$relative]);
+            if (!\in_array(true, [\array_key_exists($relative, $this->fetching), $again], strict: true)) {
                 $this->newer[$relative] = $stamp; // what this listing asked for: not asked for again by the next
-                $this->order->behind($relative); // till it is written here
                 $this->fetch($relative, static function (): void {});
             }
 
@@ -1061,7 +1063,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
                     // Written: the stamp listed for it stays asked for — its own, nothing else's.
                     $this->newer = \array_intersect_key($listedFor, [$relative => true]) + $this->newer;
-                    $this->order->caughtUp($relative);
+                    $this->order->written($relative);
                 },
             );
             // Not written: what was here stays, under the stamp it had — asked for again, or a copy here

@@ -107,16 +107,7 @@ final class RemoteNotWrittenTest extends TestCase
     #[TestWith(['made a folder there'])]
     public function testAFolderWhoseNewerCopyWasRefusedMovesOutOnceThatFileIsNotBehind(string $then): void
     {
-        $files = $this->transport->filesystem($this->cache->dir);
-        $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('docs'));
-        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
-        \touch($this->server->path('docs/a.md'), \time() + 60);
-        $this->transport->fail = ['docs/a.md' => 'Permission denied'];
-        $this->transport->calls = [];
-        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
-            $files->poll(); // docs listed again: its newer a.md refused
-        }
+        $files = $this->newerCopyRefused();
         $fetch = match ($then) {
             'removed here, made again there' => $this->removedAndMadeAgain($files),
             'saved over, ours there' => $this->savedOver($files),
@@ -133,6 +124,23 @@ final class RemoteNotWrittenTest extends TestCase
 
         $this->assertDirectoryExists($outside->path('docs'), 'moved out');
         $this->assertFileExists($outside->path($fetch));
+    }
+
+    /** docs listed, its a.md fetched: then found newer there, and that copy refused — a.md behind. */
+    private function newerCopyRefused(): RemoteFilesystem
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        \touch($this->server->path('docs/a.md'), \time() + 60);
+        $this->transport->fail = ['docs/a.md' => 'Permission denied'];
+        $this->transport->calls = [];
+        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
+            $files->poll(); // docs listed again: its newer a.md refused
+        }
+
+        return $files;
     }
 
     private function removedAndMadeAgain(RemoteFilesystem $files): string
@@ -157,6 +165,54 @@ final class RemoteNotWrittenTest extends TestCase
         $this->server->write('docs/a.md/x.md', content: 'x');
 
         return 'docs/a.md/x.md';
+    }
+
+    public function testAFileFoundNewerAgainWhileItsFetchIsOnItsWayIsBehindTillTheNextOneIsWritten(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        \touch($this->server->path('docs/a.md'), \time() + 60);
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+        $files->poll();
+        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
+            \array_shift($this->transport->held)(); // the listings land; the fetch of the newer one is held
+        }
+        $fetch = \array_pop($this->transport->held);
+        \touch($this->server->path('docs/a.md'), \time() + 120); // newer still
+        $this->transport->calls = [];
+        $files->poll();
+        while (!\in_array('list docs', $this->transport->calls, strict: true)) {
+            \array_shift($this->transport->held)();
+            $files->poll();
+        }
+        \array_map(static fn (\Closure $answer) => $answer(), $this->transport->held); // docs listed: newer still found
+        $this->transport->held = [];
+        $this->transport->hold = false;
+        $fetch(); // what the first listing found, written
+        $outside = new TempProject();
+
+        try {
+            $files->rename($this->cache->path('docs'), $outside->path('docs'));
+            $this->fail('moved out');
+        } catch (IOException $e) {
+            $this->assertSame($this->cache->path('docs/a.md'), $e->getPath(), 'the next one still to come');
+        }
+    }
+
+    public function testAFileBehindRemovedAndWrittenAgainHereIsTheUsersNotBehind(): void
+    {
+        $files = $this->newerCopyRefused();
+        $files->remove($this->cache->path('docs/a.md'));
+        $this->transport->fail = ['docs/a.md' => 'Permission denied'];
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'); // refused: kept here, unsent
+        $outside = new TempProject();
+
+        $files->rename($this->cache->path('docs'), $outside->path('docs'));
+
+        $this->assertSame('mine', \file_get_contents($outside->path('docs/a.md')), 'the user\'s: moved out with its folder');
     }
 
     public function testAFileWhoseNewerCopyIsNotHereMovedIntoAFolderAllHereKeepsItFromMovingOut(): void

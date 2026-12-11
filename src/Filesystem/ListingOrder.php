@@ -46,7 +46,7 @@ final class ListingOrder
     /** How many polls what is open could have filled, with others to list: every other one of them keeps a slot for the rotation. */
     private int $polls = 0;
 
-    /** @var array<array-key, true> files a listing found newer there, till that copy is written here: their folder is not all here */
+    /** @var array<array-key, int> files a listing found newer there => how many fetches still to write till what is here is the latest found: their folder is not all here */
     private array $behind = [];
 
     /** @var array<array-key, true> folders the server no longer has, kept here for what the user put in them: not asked for, till a listing of their folder names them again */
@@ -93,10 +93,16 @@ final class ListingOrder
     /** A listing found the server's $relative newer than what is here: fetched, it is behind till written. */
     public function behind(string $relative): void
     {
-        $this->behind[$relative] = true;
+        $this->behind[$relative] = ($this->behind[$relative] ?? 0) + 1;
     }
 
-    /** The newer copy of $relative written here, or a listing found what is here of the stamp it lists: not behind. */
+    /** A fetch of $relative written here: one listing's newer copy come — the latest, once none is left. */
+    public function written(string $relative): void
+    {
+        $this->behind = \array_filter([$relative => ($this->behind[$relative] ?? 1) - 1] + $this->behind);
+    }
+
+    /** A listing found what is here at $relative of the stamp it lists, or a folder there: not behind. */
     public function caughtUp(string $relative): void
     {
         unset($this->behind[$relative]);
@@ -258,6 +264,7 @@ final class ListingOrder
     public function forget(string $relative): void
     {
         $this->failing = RemotePaths::without($this->failing, $relative);
+        $this->behind = RemotePaths::without($this->behind, $relative); // what stands there now is ours
     }
 
     /**
