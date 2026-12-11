@@ -287,9 +287,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     #[\Override]
     public function dumpFile(string $path, string $content): void
     {
-        $this->anew($this->relative($path));
-        $this->fs->dumpFile($path, $content);
         $relative = $this->relative($path);
+        $this->anew($relative, fn () => $this->fs->dumpFile($path, $content));
         if (null !== $relative) {
             $this->upload($relative, $content);
         }
@@ -300,8 +299,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $relative = $this->relative($path);
         $made = RemotePaths::toMake($this->realRoot, $relative); // before: what is not here yet is made by this
-        $this->anew($relative);
-        $this->fs->mkdir($path);
+        $this->anew($relative, fn () => $this->fs->mkdir($path));
         \array_map($this->mkdirs(...), $made);
     }
 
@@ -316,7 +314,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // the name it lands at, link or not: the folder it lands in is what is asked.
         $walked = !\in_array(false, [\is_string($source), $this->nowhere($target, \dirname($this->absolute((string) $target)))], strict: true);
         \array_map(fn () => RemotePaths::refuseUnfetched($from, $this->unfetched(...)), \array_filter([$walked]));
-        Moves::whole($this->fs, $from, $to, $overwrite);
+        $this->anew($target, fn () => Moves::whole($this->fs, $from, $to, $overwrite));
         if ($source === $target) {
             return; // renamed to itself, or outside the project both: nothing moved here
         }
@@ -386,8 +384,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         RemotePaths::refuseIntoItself($source, $target);
         RemotePaths::refuseUncopyable($source, $this->whyNotCopied($source, $target));
         $relative = $this->relative($target);
-        $this->anew($relative);
-        $this->copyHere($source, $target);
+        $this->anew($relative, fn () => $this->copyHere($source, $target));
         if (null !== $relative) {
             $this->uploadTree($relative, $source);
         }
@@ -1331,16 +1328,22 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * What a write, a make or a copy to $relative is about to make
-     * where nothing stands — it and the folders above it not here — holds
-     * nothing stale: what is made in it since is the user's. Told before, so
-     * one that fails halfway is told too; nothing there, nothing is lost.
+     * What $make — a write, a make, a copy or a move to $relative — makes
+     * where nothing stood, it and the folders above it, holds nothing stale:
+     * what is made in it since is the user's. Only what stands once it is
+     * done, failed halfway too: a name a folder that cannot be searched hides
+     * is not made by it.
      */
-    private function anew(?string $relative): void
+    private function anew(?string $relative, \Closure $make): void
     {
-        $anew = \array_filter(RemotePaths::toMake($this->realRoot, $relative), fn (string $made): bool => !RemotePaths::present($this->absolute($made)));
-        \array_map($this->index->madeAnew(...), $anew);
-        \array_map($this->index->save(...), \array_filter([[] !== $anew]));
+        $absent = \array_filter(RemotePaths::toMake($this->realRoot, $relative), fn (string $folder): bool => !RemotePaths::present($this->absolute($folder)));
+        try {
+            $make();
+        } finally {
+            $made = \array_filter($absent, fn (string $folder): bool => RemotePaths::present($this->absolute($folder)));
+            $cleared = \array_filter(\array_map($this->index->madeAnew(...), $made));
+            \array_map($this->index->save(...), \array_filter([[] !== $cleared]));
+        }
     }
 
     private function mkdirs(string $relative): void

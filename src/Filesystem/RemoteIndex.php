@@ -221,10 +221,13 @@ final class RemoteIndex
      * index was lost stands there now — what is made in it since is the
      * user's.
      */
-    public function madeAnew(string $relative): void
+    public function madeAnew(string $relative): bool
     {
         $this->entries();
+        $was = \count($this->stale);
         $this->stale = RemotePaths::without($this->stale, $relative);
+
+        return \count($this->stale) !== $was; // whether there was any: else nothing to save
     }
 
     /**

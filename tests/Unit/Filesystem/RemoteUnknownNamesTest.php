@@ -348,6 +348,7 @@ final class RemoteUnknownNamesTest extends TestCase
         yield 'a folder made' => ['mkdir'];
         yield 'a folder copied' => ['copy'];
         yield 'a file written' => ['write'];
+        yield 'a folder moved' => ['move'];
     }
 
     #[DataProvider('makes')]
@@ -362,9 +363,31 @@ final class RemoteUnknownNamesTest extends TestCase
         match ($make) {
             'mkdir' => $files->mkdir($this->cache->path('a/b')),
             'copy' => $files->copy($this->cache->path('src'), $this->cache->path('a/b')),
-            default => $files->dumpFile($this->cache->path('a/b'), 'new'),
+            'write' => $files->dumpFile($this->cache->path('a/b'), 'new'),
+            default => $files->rename($this->cache->path('src'), $this->cache->path('a/b')),
         };
 
         $this->assertSame(['a/z'], new RemoteIndex($this->cache->dir)->theUsers(['a/z']), 'a made anew, nothing in it stale — read back too');
+    }
+
+    public function testWithTheIndexLostANameAFolderThatCannotBeSearchedHidesStaysStale(): void
+    {
+        if (0 === \posix_geteuid()) {
+            $this->markTestSkipped('root searches any folder');
+        }
+        $this->cache->write('a/b', content: 'stale: a session\'s whose index was lost');
+        $files = $this->transport->filesystem($this->cache->dir);
+        \chmod($this->cache->path('a'), permissions: 0o600); // a/b there, unseen
+        $refused = null;
+        try {
+            $files->dumpFile($this->cache->path('a/b'), 'new');
+        } catch (\Throwable $error) {
+            $refused = $error; // nothing made
+        } finally {
+            \chmod($this->cache->path('a'), permissions: 0o755);
+        }
+
+        $this->assertInstanceOf(\Throwable::class, $refused, 'written into a folder that cannot be searched');
+        $this->assertSame([], new RemoteIndex($this->cache->dir)->theUsers(['a/b']), 'still the server\'s leftover');
     }
 }
