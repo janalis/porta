@@ -9,8 +9,10 @@ use Porta\Filesystem\RemoteFilesystem;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\TempProject;
 use Porta\Workbench\NotificationLog;
+use Porta\Workbench\StatusTone;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * A folder the server refuses to list is asked again half a minute later —
@@ -89,6 +91,51 @@ final class RemoteFolderRefusedTest extends TestCase
 
         $this->assertSame([1, 10], $this->gaps($files, asks: 2), 'refused: asked again half a minute later');
         $this->assertCount(2, $this->log->entries(), 'said again');
+    }
+
+    public function testEachRefusalIsOnTheCellThoughItsCardIsSaidOnce(): void
+    {
+        $files = $this->refusing('Access denied');
+        $files->poll(); // the root listed: a yes since
+        $this->assertSame(StatusTone::Subtle, $files->statusCells()[0]->tone, 'the root listed: a yes');
+
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+        $tones = [];
+        while (!\in_array('list docs', $this->transport->calls, strict: true)) {
+            $this->transport->calls = [];
+            $this->transport->fail = ['docs' => 'Access denied'];
+            $files->poll();
+            $tones = [];
+            while ([] !== $this->transport->held) {
+                \array_shift($this->transport->held)(); // the link asked about too, as a refusal is
+                $tones[] = $files->statusCells()[0]->tone;
+            }
+        }
+
+        $this->assertContains(StatusTone::Accent, $tones, 'refused again: on the cell, till the next yes');
+        $this->assertCount(1, $this->log->entries(), 'its card said once');
+    }
+
+    public function testAFolderTheServerTookAwayAndMadeAgainIsAFirstRefusalAgain(): void
+    {
+        $files = $this->refusing('Access denied');
+        $this->gaps($files, asks: 3);
+        $this->refusal = null;
+        new Filesystem()->remove($this->server->path('docs'));
+        while (\is_dir($this->cache->path('docs'))) {
+            $files->poll(); // the root's listing: docs taken away here
+        }
+        $this->server->write('docs/a.md', content: 'a');
+        $this->refusal = 'Access denied';
+        while (!\is_dir($this->cache->path('docs'))) {
+            $files->poll(); // the root's listing: docs here again
+        }
+        $this->transport->fail['docs'] = 'Access denied';
+        $files->listed($this->cache->path('docs'));
+
+        $this->assertCount(2, $this->log->entries(), 'said again');
+        $this->assertSame([10], $this->gaps($files, asks: 1), 'asked again half a minute later');
     }
 
     /** docs listed and refused with $error, every time it is asked from now. */

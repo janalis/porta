@@ -381,8 +381,12 @@ lists it. After that, `poll()` runs on a `POLL_SECONDS` timer. It re-lists the
 directories of open buffers, and the rest in turn in the slots they leave; when
 they would take them all, every other poll still leaves one (`ListingOrder::poll()`).
 A folder the server refused is asked again `RETRY_POLLS` polls later (about half
-a minute, longer while a poll waits for the last round's answers), shown in the tree or
-not — expanding it again does not ask sooner; gone from here, it is let go. One its
+a minute, longer while a poll waits for the last round's answers), twice as long after
+each refusal in a row with the same reason, up to sixteen times (`RETRY_DOUBLINGS`,
+some eight minutes); its card is said the first time, the status cell each time. A
+listing of it, another reason, or the folder made, moved or taken away here starts the
+count again. Shown in the tree or not — expanding it again does not ask sooner; gone
+from here, it is let go. One its
 folder's listing no longer names, kept here for what the user put in it, is not asked
 at all, nor anything under it, till a listing of its folder names it again. A fetched file
 whose stamp moved is fetched again, and the ordinary reconciler reloads it or

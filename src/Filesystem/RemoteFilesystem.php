@@ -948,6 +948,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $gone = RemotePaths::goneHere($this->realRoot, $known); // what went, even halfway, and what had gone unseen
             $this->index->forgetEach($gone);
             \array_map($this->forgetListings(...), $relatives); // not the server's to list any more
+            \array_map($this->order->forget(...), $relatives); // nor a newer copy of it to come
             $this->unwrittenNames->forgetUnder($relatives); // what was said under them is not the server's any more
             $went($gone);
         }
@@ -998,9 +999,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // it lands was older than this.
             // A fetch refused, or overtaken, is not asked for again by every listing of the same stamp.
             $again = true === ($this->newer[$relative] ?? null)?->equals($stamp);
-            // Behind till written — once more for each listing that finds it newer still while a fetch is on its way:
-            // what that one writes is older than what this one found.
-            \array_map($this->order->behind(...), $again ? [] : [$relative]);
+            // Behind till a fetch asked for this one is written — one on its way is older. Not again by a listing of a
+            // stamp asked for already: refused, it still is; written, under another stamp (an FTP MLSD and its HEAD), it came.
+            \array_map(fn (string $at) => $this->order->behind($at, $stamp), $again ? [] : [$relative]);
             if (!\in_array(true, [\array_key_exists($relative, $this->fetching), $again], strict: true)) {
                 $this->newer[$relative] = $stamp; // what this listing asked for: not asked for again by the next
                 $this->fetch($relative, static function (): void {});
@@ -1010,6 +1011,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         // An empty file is all there is to fetch of one.
         $this->index->file($relative, $stamp, null !== $known || (0 === $stamp->size && 0 === \filesize($path)));
+        if (null === $known && \array_key_exists($relative, $this->fetching)) {
+            // A placeholder whose fetch was asked before this listing: what it writes may be older than this.
+            $this->order->behind($relative, $stamp);
+
+            return;
+        }
         $this->order->caughtUp($relative); // what is here is of the stamp listed: ours landed over it, or a name new again
     }
 
@@ -1068,7 +1075,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
                     // Written: the stamp listed for it stays asked for — its own, nothing else's.
                     $this->newer = \array_intersect_key($listedFor, [$relative => true]) + $this->newer;
-                    $this->order->written($relative);
+                    $this->order->written($relative, $listedFor[$relative] ?? null);
                 },
             );
             // Not written: what was here stays, under the stamp it had — asked for again, or a copy here
@@ -1439,6 +1446,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $this->troubled(null);
         unset($this->force[$relative], $this->written[$relative], $this->unsent[$relative], $this->newer[$relative]);
+        $this->order->caughtUp($relative); // ours, the server's latest now
         $this->index->file($relative, $stamp, fetched: true);
         $this->index->save();
     }
@@ -1829,11 +1837,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->events->dispatch(new StatusCellsChanged());
     }
 
-    /** $dir's listing refused with $error: asked again later — the more so the more it was so in a row — said once. */
+    /** $dir's listing refused with $error: asked again later — the more so the more it was so in a row — its card said once, the cell each time. */
     private function refusedAgain(string $dir, string $error): void
     {
         $times = $this->order->refused($dir, $error);
         $this->retry[$dir] = $this->polls + (self::RETRY_POLLS << \min($times - 1, self::RETRY_DOUBLINGS));
+        $this->troubled($error); // the cell says it each time: another listing's yes cleared it since
         \array_map(fn () => $this->cannotRead($dir, $error), \array_filter([1 === $times]));
     }
 

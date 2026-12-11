@@ -46,7 +46,7 @@ final class ListingOrder
     /** How many polls what is open could have filled, with others to list: every other one of them keeps a slot for the rotation. */
     private int $polls = 0;
 
-    /** @var array<array-key, int> files a listing found newer there => how many fetches still to write till what is here is the latest found: their folder is not all here */
+    /** @var array<array-key, RemoteStamp> files a listing found newer there => the latest stamp found, till a fetch asked for it is written: their folder is not all here */
     private array $behind = [];
 
     /** @var array<array-key, array{int, string}> folders the server refused to list => how many times in a row, and why the last */
@@ -93,19 +93,24 @@ final class ListingOrder
             \array_filter($this->goneThere, static fn (int|string $at): bool => RemotePaths::parent((string) $at) !== $dir, \ARRAY_FILTER_USE_KEY) + \array_fill_keys($kept, value: true);
     }
 
-    /** A listing found the server's $relative newer than what is here: fetched, it is behind till written. */
-    public function behind(string $relative): void
+    /** A listing found the server's $relative at $stamp, newer than what is here: behind till a fetch asked for it is written. */
+    public function behind(string $relative, RemoteStamp $stamp): void
     {
-        $this->behind[$relative] = ($this->behind[$relative] ?? 0) + 1;
+        $this->behind[$relative] = $stamp;
     }
 
-    /** A fetch of $relative written here: one listing's newer copy come — the latest, once none is left. */
-    public function written(string $relative): void
+    /**
+     * A fetch of $relative written here, asked for what a listing found at
+     * $asked (null: asked by a tab, not a listing): the latest found come
+     * only if it is that one — one asked before is older than what was
+     * found since, whatever stamp it lands under.
+     */
+    public function written(string $relative, ?RemoteStamp $asked): void
     {
-        $this->behind = \array_filter([$relative => ($this->behind[$relative] ?? 1) - 1] + $this->behind);
+        $this->behind = \array_filter($this->behind, static fn (RemoteStamp $found, int|string $at): bool => (string) $at !== $relative || true !== $asked?->equals($found), \ARRAY_FILTER_USE_BOTH);
     }
 
-    /** A listing found what is here at $relative of the stamp it lists, or a folder there: not behind. */
+    /** A listing found what is here at $relative of the stamp it lists, a folder there, or ours landed over it: not behind. */
     public function caughtUp(string $relative): void
     {
         unset($this->behind[$relative]);
