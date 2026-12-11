@@ -895,7 +895,8 @@ $engine->search('TODO', function (array $rows) use ($api, $engine): void {
   costly on some lines), `largeFilesPassed()` (files over 1 MiB skipped),
   `searchedLocalCopyOnly()` (the server could not be searched),
   `serverSearchFailed()` (its search may not have read everything: an early
-  stop, or — on a `-P` search — a file or folder it could not open).
+  stop, or — for a regex only a PCRE grep reads, which the search picks
+  itself — a file or folder it could not open).
 - **On a remote project** (`onRemote()`), a file the server's grep found may
   be an empty placeholder here until something opens it: `openBuffers()->here()`
   fetches it, and says whether it came.

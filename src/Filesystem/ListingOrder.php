@@ -288,6 +288,12 @@ final class ListingOrder
         return $this->refused[$dir][0];
     }
 
+    /** @return list<string> the folders the server refused to list, in a row till now */
+    public function refusedFolders(): array
+    {
+        return RemotePaths::paths($this->refused);
+    }
+
     /** $dir listed: a refusal of it after this is the first again. */
     public function readable(string $dir): void
     {
