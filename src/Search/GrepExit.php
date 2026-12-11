@@ -27,19 +27,22 @@ final class GrepExit
     ];
 
     /**
+     * How grep says it died, whatever the reason ends with — one a passed
+     * file ends with too: BSD grep's walk failing (`err(2, "fts_read")`,
+     * `grep: fts_read: Operation not permitted`), GNU grep's output failing
+     * (`grep: write error: …`). A scope entry so named, passed, reads as
+     * grep dying too: the built-in engine reads the search again, nothing
+     * lost. GNU grep's own walk failing names the file it was at, as a
+     * passed one: that is not told apart.
+     */
+    private const string DIED = '/^[^:]*: (?:fts_read|fts_open|write error): /';
+
+    /**
      * How GNU grep warns of the pattern it was handed, or of a GREP_
      * variable in its environment, then reads on: after
      * its own name (`grep: warning: stray \ before -`) — a path may be
      * `warning`, its message no such warning.
      */
-    /**
-     * How grep says it died, whatever the reason ends with — one a passed
-     * file ends with too: BSD grep's walk failing (`err(2, "fts_read")`,
-     * `grep: fts_read: Operation not permitted`), GNU grep's output failing
-     * (`grep: write error: …`). Not a path: grep names those from `.`.
-     */
-    private const string DIED = '/^[^:]*: (?:fts_read|fts_open|write error): /';
-
     private const string WARNED = '/^[^:]*: warning: (?:stray \\\\ before|. at start of expression|\{\.\.\.\} at start of expression|GREP_)/';
 
     /**
@@ -91,7 +94,7 @@ final class GrepExit
 
     /**
      * Whether grep's $errors say more than that it passed a file ({@see
-     * PASSED}), or warned of its pattern ({@see WARNED}): anything else may be grep dying mid-walk — GNU
+     * PASSED}, unless the line says it died: {@see DIED}), or warned of its pattern ({@see WARNED}): anything else may be grep dying mid-walk — GNU
      * grep 3.11 at a PCRE limit printed the files before the line, said
      * `exceeded PCRE's backtracking limit` and read no file after it, exit
      * 2 (measured); `internal PCRE error: -27`, `memory exhausted`, `stack

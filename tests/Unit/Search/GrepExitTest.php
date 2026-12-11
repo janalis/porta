@@ -30,6 +30,9 @@ final class GrepExitTest extends TestCase
         yield 'no match, a folder macOS keeps from it, passed' => [2, '', "grep: ./b: Operation not permitted\n", false];
         yield 'its walk died, as a passed file ends' => [2, $line, "grep: fts_read: Operation not permitted\n", true];
         yield 'its output died' => [2, $line, "grep: write error: Permission denied\n", true];
+        yield 'its walk could not start' => [2, $line, "grep: fts_open: Operation not permitted\n", true];
+        yield 'its walk died, named in full' => [2, $line, "/usr/bin/grep: fts_read: Operation not permitted\n", true];
+        yield 'a passed path holding what dying says' => [2, $line, "grep: ./x: fts_read: Permission denied\n", false];
         yield 'passed, and warned' => [
             2,
             $line,
