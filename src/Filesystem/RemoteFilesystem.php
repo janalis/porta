@@ -352,7 +352,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->written = RemotePaths::movedKeys($this->written, $source, $target);
             $this->saves = RemotePaths::movedKeys($this->saves, $source, $target);
             $this->stubs = RemotePaths::movedKeys($this->stubs, $source, $target);
-            $this->unwrittenSaid = RemotePaths::without($this->unwrittenSaid, $source); // a listing's to say, where it is now
+            $this->forgetSaid($source); // a listing's to say, where it is now
             // Not $newer: a fetch of it this move overtakes is asked for again under the new name, and a
             // name moved onto later forgets what was asked there, as any target does.
             $this->change(
@@ -672,10 +672,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         $this->index->save();
         if ([] === $entries) {
-            // Once, the walk landed — not a card each chunk: what still fails, not what moved or landed since.
+            // Once, the walk landed — not a card each chunk. Not what is in a folder gone since, nor in one a
+            // listing asked after the walk has landed: that listing said what it could not write there.
             $this->notWritten(\array_values(\array_filter(
                 $failed,
-                fn (?string $relative): bool => null !== $relative && !RemotePaths::present($this->absolute($relative)) && \is_dir($this->absolute(RemotePaths::parent($relative))),
+                fn (?string $relative): bool => null !== $relative && \is_dir($this->absolute(RemotePaths::parent($relative))) && !$this->order->newerThan(RemotePaths::parent($relative), $ask),
             )));
             $this->order->walkLanded($ask);
             $this->files->refresh();
@@ -807,17 +808,27 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $named = \array_values(\array_filter($failed, \is_string(...)));
         $new = \array_values(\array_filter($named, fn (string $relative): bool => null === ($this->unwrittenSaid[RemotePaths::parent($relative)][$relative] ?? null)));
-        // A listing's folder is what failed in it this time; any other, the more.
-        $this->unwrittenSaid = \array_replace($this->unwrittenSaid, \array_fill_keys(\array_filter([$dir], \is_string(...)), []));
+        // A listing's folder is what failed in it this time — one of ours in between wrote it here; any other, the more.
+        if (null !== $dir) {
+            unset($this->unwrittenSaid[$dir]);
+        }
         foreach ($named as $relative) {
             $this->unwrittenSaid[RemotePaths::parent($relative)][$relative] = true;
         }
+        $this->unwrittenSaid = \array_filter($this->unwrittenSaid, static fn (array $said): bool => [] !== $said);
         if ([] !== $new) {
             $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew([
                 ...$new,
                 ...\array_values(\array_diff($named, $new)),
             ])]), slot: self::UNWRITTEN_SLOT);
         }
+    }
+
+    /** What was said not written at or under $relative: forgotten, said again once it is back and fails. */
+    private function forgetSaid(string $relative): void
+    {
+        $this->unwrittenSaid = RemotePaths::without($this->unwrittenSaid, $relative);
+        unset($this->unwrittenSaid[RemotePaths::parent($relative)][$relative]);
     }
 
     private function landDirectory(string $relative): void
@@ -1227,7 +1238,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->listed = RemotePaths::without($this->listed, $relative);
         $this->wanted = RemotePaths::without($this->wanted, $relative);
         $this->retry = RemotePaths::without($this->retry, $relative);
-        $this->unwrittenSaid = RemotePaths::without($this->unwrittenSaid, $relative); // gone, moved or removed: new again once back
+        $this->forgetSaid($relative); // gone, moved or removed: new again once back
     }
 
     /**

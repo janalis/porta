@@ -170,9 +170,8 @@ final class RemoteNotWrittenTest extends TestCase
 
     public function testAWalkOnAFullDiskSaysSoOnceNotEachChunk(): void
     {
-        [$files, $disk, $log] = $this->walkingOntoAFullDisk();
-        $this->await(static fn (): bool => [] !== self::notWritten($log), what: 'the walk said what it could not write');
-        $this->pump(0.2); // the chunks after, had they said more
+        [, , $log] = $this->walkingOntoAFullDisk();
+        $this->walkLanded();
 
         $this->assertCount(1, self::notWritten($log));
     }
@@ -226,12 +225,28 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame(['Could not write docs/new.md', 'Could not write docs/new.md'], self::notWritten($log));
     }
 
+    public function testAWalkDoesNotSayAgainWhatAListingSaid(): void
+    {
+        $this->transport->walks = true;
+        $disk = new FailingDisk();
+        $disk->fail = ['README.md'];
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $files->listed($this->cache->dir);
+
+        $files->poll(); // the walk, failing it too
+        $this->await(fn (): bool => \is_file($this->cache->path('docs/a.md')), what: 'the walk landed');
+        $files->poll(); // the root listed again, failing it again
+
+        $this->assertSame(['Could not write README.md'], self::notWritten($log), 'what the root\'s listing said, the walk forgets not');
+    }
+
     public function testAWalkSaysNothingOfWhatWentBetweenItsChunks(): void
     {
-        [$files, $disk, $log] = $this->walkingOntoAFullDisk();
+        [$files, , $log] = $this->walkingOntoAFullDisk();
 
         $files->remove($this->cache->path('many'));
-        $this->pump(0.3); // the chunks after
+        $this->walkLanded();
 
         $this->assertSame([], self::notWritten($log), 'gone before the walk landed: nothing of it to say');
     }
@@ -242,7 +257,7 @@ final class RemoteNotWrittenTest extends TestCase
 
         $disk->fail = []; // room again
         $files->listed($this->cache->path('many')); // all of it written
-        $this->pump(0.3); // the chunks after
+        $this->walkLanded();
 
         $this->assertSame([], self::notWritten($log), 'written before the walk landed: nothing of it to say');
     }
@@ -264,10 +279,16 @@ final class RemoteNotWrittenTest extends TestCase
         $disk->fail = ['.dat'];
         $log = new NotificationLog(new MockClock(), new EventDispatcher());
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
-        $files->listed($this->cache->dir);
+        $this->server->write('zz/last.md', content: 'the walk\'s last'); // after many/ as it walks: its landing
+        $files->listed($this->cache->dir); // zz here: what is in it the walk's
         $files->poll();
 
         return [$files, $disk, $log];
+    }
+
+    private function walkLanded(): void
+    {
+        $this->await(fn (): bool => \is_file($this->cache->path('zz/last.md')), what: 'the walk\'s last chunk');
     }
 
     /** @return list<string> what the log says could not be written, oldest first */
