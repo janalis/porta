@@ -375,8 +375,8 @@ transport yet remembers the directory, and `Ide::run()` defers one `poll()` that
 lists it. After that, `poll()` runs on a `POLL_SECONDS` timer. It re-lists the
 directories of open buffers, and the rest in turn in the slots they leave; when
 they would take them all, every other poll still leaves one (`ListingOrder::poll()`).
-A folder the server refused is asked again `RETRY_POLLS` polls later (half a
-minute at least: a poll waits for the last round's answers), shown in the tree or
+A folder the server refused is asked again `RETRY_POLLS` polls later (about half
+a minute, longer while a poll waits for the last round's answers), shown in the tree or
 not — expanding it again does not ask sooner; gone from here, it is let go. A fetched file
 whose stamp moved is fetched again, and the ordinary reconciler reloads it or
 flags it as changed under the edit.

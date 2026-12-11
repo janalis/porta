@@ -585,7 +585,7 @@ final class RemoteFilesystemTest extends TestCase
         ['', 'docs'],
         ['docs/a.md'],
         11,
-        ['list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list docs', 'list docs', 'list '],
+        ['list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list docs', 'list ', 'list docs', 'list '],
         ['docs'],
     ], 'open in a folder refused')]
     public function testAPollListsTwoDirectoriesEachOnceStarvingNone(array $listed, array $open, int $polls, array $expected, array $refused = []): void

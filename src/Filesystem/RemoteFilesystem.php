@@ -511,12 +511,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         ++$this->polls;
         // One gone from here, by whatever means, is not held back: back, it is asked.
         $this->retry = \array_intersect_key($this->retry, \array_flip($this->here(RemotePaths::paths($this->retry))));
+        $retried = [];
         foreach ($this->retry as $dir => $due) {
             if ($due > $this->polls) {
                 continue;
             }
             unset($this->retry[$dir]);
             $this->wanted[$dir] = true;
+            $retried[] = (string) $dir;
         }
         // Not one a change of ours is on its way to, or to a folder it is in: a folder made or moved here is not
         // there yet, and what the server says of one removed is out of date before it lands. Asked by a later poll.
@@ -538,7 +540,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->listed[$dir] ??= false; // asked: landed once it answers — asked again, all of it is here still
             $this->list($transport, $dir);
         }
-        if ([] !== $wanted || $this->walk($transport)) {
+        // What the tree waits on comes alone; a retry due is one more, not a reason to leave the rest.
+        if ([] !== \array_diff($wanted, $retried) || $this->walk($transport)) {
             return;
         }
         $dirs = [];
@@ -550,7 +553,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         // Nor here: once its change is answered, it is in the rotation again.
         // Nor one the server refused: asked again RETRY_POLLS later, open or not.
-        $due = fn (string $dir): bool => !$onItsWay($dir) && !\array_key_exists($dir, $this->retry);
+        $due = fn (string $dir): bool => !$onItsWay($dir) && !\array_key_exists($dir, $this->retry) && !\in_array($dir, $wanted, strict: true); // nor what this poll asked
         // Nor an open file's folder gone from here: back once its parent's listing says so.
         $open = \array_values(\array_filter($this->here(\array_values(\array_unique($dirs))), $due));
         foreach ($this->order->poll($open, \array_values(\array_filter(RemotePaths::paths($this->listed), $due)), self::POLL_BATCH) as $dir) {
