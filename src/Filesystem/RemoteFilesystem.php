@@ -1071,7 +1071,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return \array_key_first(\array_filter([
                 'lands through a link' => Files::throughLink($this->realRoot, $at),
-                'is not fetched yet' => !\in_array(false, [$this->nowhere($relative, $at), $this->unfetched($path)], strict: true),
+                'is not fetched yet' => \in_array(true, [$this->unseen($path), !\in_array(false, [$this->nowhere($relative, $at), $this->unfetched($path)], strict: true)], strict: true),
             ]));
         };
     }
@@ -1098,10 +1098,19 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function unfetched(string $path): bool
     {
-        $relative = (string) $this->relative($path);
-        $unseen = !\in_array(true, [!$this->index->isFolder($relative), true === ($this->listed[$relative] ?? null)], strict: true);
+        return \in_array(true, [null !== $this->placeholder($path), $this->unseen($path)], strict: true);
+    }
 
-        return \in_array(true, [null !== $this->placeholder($path), $unseen], strict: true);
+    /**
+     * Whether $path is a folder of the project no listing of which has landed
+     * ({@see unfetched()}): nothing of it here — copied, even in the project,
+     * it would come empty, where a placeholder is copied there.
+     */
+    private function unseen(string $path): bool
+    {
+        $relative = (string) $this->relative($path); // out of the project: the root, which the index holds no entry of
+
+        return !\in_array(true, [!$this->index->isFolder($relative), true === ($this->listed[$relative] ?? null)], strict: true);
     }
 
     /**

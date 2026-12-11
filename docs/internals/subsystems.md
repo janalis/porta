@@ -331,6 +331,10 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   against the stamp where the file is now. A copy of a placeholder that lands
   late is not written over a save made there since; that save is checked
   against the copy's stamp.
+- A folder no listing of which has landed — never opened, or one whose
+  listing could not write all of it here — is "not fetched yet": a copy of
+  it, even inside the project, and a move of it out of the project are
+  refused, since what is here is not all of it.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change
