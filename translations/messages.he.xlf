@@ -4074,6 +4074,18 @@
         <source>%count% file over 1 MiB was not searched|%count% files over 1 MiB were not searched</source>
         <target>קובץ %count% מעל 1 MiB לא נבדק|%count% קבצים מעל 1 MiB לא נבדקו</target>
       </trans-unit>
+      <trans-unit id="1359">
+        <source>The list may be incomplete (%why%) — Alt+A again to replace what is listed</source>
+        <target>ייתכן שהרשימה חלקית (%why%) — Alt+A שוב כדי להחליף את מה שברשימה</target>
+      </trans-unit>
+      <trans-unit id="1360">
+        <source>The list may be incomplete (%why%) — Alt+A again to DELETE every match listed: the replacement is empty</source>
+        <target>ייתכן שהרשימה חלקית (%why%) — Alt+A שוב כדי למחוק כל התאמה שברשימה: ההחלפה ריקה</target>
+      </trans-unit>
+      <trans-unit id="1361">
+        <source>Not replaced in %files%: the server did not send them</source>
+        <target>לא הוחלף ב־%files%: השרת לא שלח אותם</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

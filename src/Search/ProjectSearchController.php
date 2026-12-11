@@ -40,8 +40,11 @@ final class ProjectSearchController
 
     private SearchOptions $searchOptions;
 
-    /** Whether an empty-replacement replace-all has been asked for once and awaits its confirming second ask. */
-    private bool $armedEmptyReplace = false;
+    /** Whether a replace-all that confirms — an empty replacement, an incomplete list — has been asked for once and awaits its second ask. */
+    private bool $armedReplace = false;
+
+    /** @var array<string, true> files of this replace the server would not send, by absolute path: left alone, and named */
+    private array $unfetched = [];
     private string $lastSearchQuery = '';
     private ScopeKind $scopeKind = ScopeKind::Project;
     /** @var list<ScopeChoice> the Alt+S choices (built-in kinds + saved scopes), rebuilt on open */
@@ -367,9 +370,21 @@ final class ProjectSearchController
      */
     public function replaceAll(string $replacement, array $excluded = []): void
     {
+        $this->unfetched = [];
         if (!$this->fetchedForReplace($replacement, $excluded)) {
             return;
         }
+        $this->replaceFetched($replacement, $excluded);
+    }
+
+    /**
+     * {@see replaceAll()} once every file it rewrites on disk is here — or
+     * the server would not send it ({@see $unfetched}).
+     *
+     * @param list<int> $excluded
+     */
+    private function replaceFetched(string $replacement, array $excluded): void
+    {
         // A multiline query's matches span lines, so the per-kept-line rewrite
         // can't apply — replace over each matched file's whole text instead
         // (no per-occurrence exclude for multiline queries).
@@ -397,6 +412,7 @@ final class ProjectSearchController
         // Out before anything is weighed: no deletion to confirm in what is never rewritten.
         $history = \count(\array_filter(\array_keys($keptLinesByPath), ProjectSearch::inHistory(...)));
         $keptLinesByPath = \array_filter($keptLinesByPath, static fn (string $path): bool => !ProjectSearch::inHistory($path), \ARRAY_FILTER_USE_KEY);
+        $keptLinesByPath = \array_diff_key($keptLinesByPath, \array_flip($this->unfetchedHere(\array_keys($keptLinesByPath))));
 
         if ([] === $keptLinesByPath || '' === \trim($this->lastSearchQuery)) {
             $this->nothingToReplace($history);
@@ -416,7 +432,7 @@ final class ProjectSearchController
         // footer advertises Alt+A before anything has been typed. So it
         // confirms, the way quitting with unsaved buffers does, and the confirm
         // lives beside the code that deletes rather than in the modal that asks.
-        if (!$this->deletionConfirmed($replacement)) {
+        if (!$this->replaceConfirmed($replacement)) {
             return;
         }
 
@@ -503,15 +519,23 @@ final class ProjectSearchController
                 $paths[] = $abs;
             }
         }
-        // Each landing asks again for all of them — with itself, since the
-        // latest ask for a path is the one its fetch answers — and the last
-        // to land finds them all here.
-        $again = function () use ($replacement, $excluded, $generation, $paths, &$again): void {
-            if ($generation === $this->replaceGeneration && \array_all($paths, fn (string $path): bool => $this->fs->available($path, $again))) {
-                $this->replaceAll($replacement, $excluded);
+        // Each answer asks again for all of them — with itself, since the
+        // latest ask for a path is the one its fetch answers — but one the
+        // server would not send, which is not asked for again: the last to
+        // answer finds the rest here, and the replace runs without those.
+        $refused = static fn (string $path): \Closure => static fn (): null => null; // made below, once $again is
+        $again = function () use ($replacement, $excluded, $generation, $paths, &$again, &$refused): void {
+            $asked = \array_diff($paths, \array_keys($this->unfetched));
+            if ($generation === $this->replaceGeneration && \array_all($asked, fn (string $path): bool => $this->fs->available($path, $again, $refused($path)))) {
+                ++$this->replaceGeneration; // run: a try still asking — the first, inside whose loop this answered — goes no further
+                $this->replaceFetched($replacement, $excluded);
             }
         };
-        $missing = \count(\array_filter($paths, fn (string $path): bool => !$this->fs->available($path, $again)));
+        $refused = fn (string $path): \Closure => function () use ($path, $again): void {
+            $this->unfetched[$path] = true;
+            $again();
+        };
+        $missing = \count(\array_filter($paths, fn (string $path): bool => !$this->fs->available($path, $again, $refused($path))));
         // Superseded: a fetch that answered at once has run the replace, and said so.
         $current = $generation === $this->replaceGeneration;
         if ($current && 0 !== $missing) {
@@ -527,22 +551,42 @@ final class ProjectSearchController
     }
 
     /**
-     * Whether a replace may go ahead: at once with a replacement, and with an
-     * empty one — which DELETES every match — only on the second ask. Armed
-     * for the very next Alt+A only: any search disarms it ({@see run()}, which
+     * Whether a replace may go ahead: at once with a replacement over a list
+     * that is whole; with an empty one — which DELETES every match — or over
+     * a list the search says may not be whole ({@see SearchWarnings}), only
+     * on the second ask, the first saying why — both in one. Armed for the
+     * very next Alt+A only: any search disarms it ({@see run()}, which
      * reopening runs too), or a confirm given once deleted another query's
      * matches later without a word.
      */
-    private function deletionConfirmed(string $replacement): bool
+    private function replaceConfirmed(string $replacement): bool
     {
-        $confirmed = '' !== $replacement || $this->armedEmptyReplace;
-        $this->armedEmptyReplace = !$confirmed;
+        $why = \implode('; ', SearchWarnings::of($this->projectSearch, $this->translator->trans(...)));
+        $confirmed = ('' !== $replacement && '' === $why) || $this->armedReplace;
+        $this->armedReplace = !$confirmed;
         if (!$confirmed) {
-            $this->notifier->warn($this->translator->trans('Alt+A again to DELETE every match — the replacement is empty'));
+            $this->notifier->warn(match (true) {
+                '' === $why => $this->translator->trans('Alt+A again to DELETE every match — the replacement is empty'),
+                '' === $replacement => $this->translator->trans('The list may be incomplete (%why%) — Alt+A again to DELETE every match listed: the replacement is empty', ['%why%' => $why]),
+                default => $this->translator->trans('The list may be incomplete (%why%) — Alt+A again to replace what is listed', ['%why%' => $why]),
+            });
             $this->tui->requestRender();
         }
 
         return $confirmed;
+    }
+
+    /**
+     * Those of $relPaths the server would not send for this replace: left
+     * alone — an empty placeholder rewritten would be sent over theirs.
+     *
+     * @param list<string> $relPaths
+     *
+     * @return list<string>
+     */
+    private function unfetchedHere(array $relPaths): array
+    {
+        return \array_values(\array_filter($relPaths, fn (string $relPath): bool => \array_key_exists($this->paths->absolute($relPath), $this->unfetched)));
     }
 
     /** Replace every match of a multiline query across matched files' whole text. */
@@ -556,7 +600,7 @@ final class ProjectSearchController
 
             return;
         }
-        if (!$this->deletionConfirmed($replacement)) {
+        if (!$this->replaceConfirmed($replacement)) {
             return;
         }
 
@@ -601,6 +645,11 @@ final class ProjectSearchController
      */
     private function nothingToReplace(int $history): void
     {
+        if ([] !== $this->unfetched) {
+            $this->finishReplace(0, [], $history); // none here to rewrite: those the server would not send, named
+
+            return;
+        }
         if (0 === $history) {
             $this->notifier->flash($this->translator->trans('Nothing to replace'));
 
@@ -629,6 +678,10 @@ final class ProjectSearchController
         $this->tui->setFocus($this->editor);
         if ([] !== $skipped) {
             $this->notifier->warn($this->translator->trans('Not replaced in %files%: unsaved edits the search did not see — save, then search again', ['%files%' => \implode(', ', $skipped)]));
+        }
+        $unfetched = $this->unfetchedHere(\array_values(\array_unique(\array_column($this->lastSearchResults, 'path'))));
+        if ([] !== $unfetched) {
+            $this->notifier->warn($this->translator->trans('Not replaced in %files%: the server did not send them', ['%files%' => \implode(', ', $unfetched)]));
         }
         if (0 !== $history) {
             $this->historyKept($history);
@@ -736,7 +789,7 @@ final class ProjectSearchController
 
     private function run(string $query): void
     {
-        $this->armedEmptyReplace = false; // a confirm is for the results it was asked over
+        $this->armedReplace = false; // a confirm is for the results it was asked over
         // Every re-run, not only a typed query's: an option or scope changed
         // under listed results left Alt+A replacing over the old ones.
         if ($this->editor->findModal->isOpen()) {

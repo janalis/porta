@@ -4074,6 +4074,18 @@
         <source>%count% file over 1 MiB was not searched|%count% files over 1 MiB were not searched</source>
         <target>%count% archivo de más de 1 MiB no se buscó|%count% archivos de más de 1 MiB no se buscaron</target>
       </trans-unit>
+      <trans-unit id="1359">
+        <source>The list may be incomplete (%why%) — Alt+A again to replace what is listed</source>
+        <target>Puede que la lista esté incompleta (%why%) — Alt+A de nuevo para reemplazar lo listado</target>
+      </trans-unit>
+      <trans-unit id="1360">
+        <source>The list may be incomplete (%why%) — Alt+A again to DELETE every match listed: the replacement is empty</source>
+        <target>Puede que la lista esté incompleta (%why%) — Alt+A de nuevo para ELIMINAR cada coincidencia listada: el reemplazo está vacío</target>
+      </trans-unit>
+      <trans-unit id="1361">
+        <source>Not replaced in %files%: the server did not send them</source>
+        <target>No se reemplazó en %files%: el servidor no los envió</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

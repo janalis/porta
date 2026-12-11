@@ -488,6 +488,144 @@ final class ProjectSearchControllerTest extends TestCase
         $this->assertFalse($search->serverSearchFailed(), 'nor failed this one');
     }
 
+    /**
+     * A remote project's search for `needle` in a.php, whose grep the server
+     * cut short: the list may not be whole, and says so.
+     *
+     * @return array{TempProject, ProjectSearchController, TempProject} the server, the controller, the copy here (kept: gone, its folder goes)
+     */
+    private function shortSearchOnAServer(): array
+    {
+        $server = new TempProject(['a.php' => "<?php // needle\n"]);
+        $cache = new TempProject();
+        $transport = new FakeRemoteTransport($server->dir);
+        $remote = $transport->filesystem($cache->dir);
+        $remote->listed($cache->dir);
+        $controller = $this->controller($cache->dir, $remote);
+        $controller->open();
+        $transport->dropsGrep = true; // the server's grep cut short: the list may not be whole
+        $controller->search('needle');
+        $this->awaitModalShows('a.php');
+        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'some results may be missing'), timeout: 5.0, what: 'the short search said');
+
+        return [$server, $controller, $cache];
+    }
+
+    /** Over a list that may be short, Replace All says why and asks again first: what is listed is replaced, not the rest. */
+    public function testAReplaceOverAListThatMayBeShortAsksFirst(): void
+    {
+        [$server, $controller, $cache] = $this->shortSearchOnAServer();
+
+        $controller->replaceAll('found');
+
+        $asked = fn (): bool => \array_any(
+            $this->log->entries(),
+            static fn (array $entry): bool => (
+                \str_contains($entry['text'], 'The list may be incomplete (The search on the server may not have read everything')
+                && \str_ends_with($entry['text'], 'Alt+A again to replace what is listed')
+            ),
+        );
+        $this->await($asked, what: 'the ask, once the file is here');
+        $this->assertSame("<?php // needle\n", \file_get_contents($server->path('a.php')), 'not yet');
+
+        $controller->replaceAll('found');
+
+        $this->assertSame("<?php // found\n", \file_get_contents($server->path('a.php')), 'asked again: replaced');
+    }
+
+    /** An empty replacement over a list that may be short: one ask names both. */
+    public function testAnEmptyReplacementOverAListThatMayBeShortAsksOnceForBoth(): void
+    {
+        [$server, $controller, $cache] = $this->shortSearchOnAServer();
+
+        $controller->replaceAll('');
+        $this->await(fn (): bool => \array_any($this->log->entries(), static fn (array $entry): bool => \str_ends_with(
+            $entry['text'],
+            'Alt+A again to DELETE every match listed: the replacement is empty',
+        )), what: 'one ask, both reasons');
+        $controller->replaceAll('');
+
+        $this->assertSame("<?php // \n", \file_get_contents($server->path('a.php')), 'asked once: deleted');
+    }
+
+    /**
+     * Every file one the server would not send: none rewritten — not even a
+     * placeholder, which a pattern matching an empty line would write into
+     * and send over theirs — and each named.
+     */
+    public function testAReplaceWhoseFilesTheServerWouldNotSendWritesNone(): void
+    {
+        $server = new TempProject(['a.php' => "<?php // needle\n"]);
+        $cache = new TempProject();
+        $transport = new FakeRemoteTransport($server->dir);
+        $remote = $transport->filesystem($cache->dir);
+        $remote->listed($cache->dir);
+        $controller = $this->controller($cache->dir, $remote);
+        $controller->open();
+        $controller->toggleOption(SearchOption::Regex);
+        $controller->search('^(?:<\?php)?');
+        $this->awaitModalShows('a.php');
+        $transport->fail['a.php'] = 'permission denied';
+        $controller->replaceAll('#'); // asks first: the server's grep did not run this one, so the list may be short
+        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'Alt+A again'), what: 'the ask');
+        $transport->fail['a.php'] = 'permission denied'; // a new ask asks for it again: refused again
+
+        $controller->replaceAll('#');
+
+        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'Not replaced in a.php: the server did not send them'), what: 'named');
+        $this->assertSame('', \file_get_contents($cache->path('a.php')), 'the placeholder untouched');
+        $this->assertSame("<?php // needle\n", \file_get_contents($server->path('a.php')));
+    }
+
+    /** The only file one the server would not send: named, not "nothing to replace" — and the next Alt+A asks for it again. */
+    public function testAReplaceRefusedItsOnlyFileNamesItAndTheNextAsksAgain(): void
+    {
+        $server = new TempProject(['a.php' => "<?php // needle\n"]);
+        $cache = new TempProject();
+        $transport = new FakeRemoteTransport($server->dir);
+        $remote = $transport->filesystem($cache->dir);
+        $remote->listed($cache->dir);
+        $controller = $this->controller($cache->dir, $remote);
+        $controller->open();
+        $controller->search('needle');
+        $this->awaitModalShows('a.php');
+        $transport->fail['a.php'] = 'permission denied';
+
+        $controller->replaceAll('found');
+
+        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'Not replaced in a.php: the server did not send them'), what: 'named');
+        $this->assertFalse(\array_any($this->log->entries(), static fn (array $entry): bool => \str_ends_with($entry['text'], 'Nothing to replace')), 'not nothing');
+
+        $controller->replaceAll('found'); // the server sends it now
+
+        $this->await(static fn (): bool => "<?php // found\n" === \file_get_contents($server->path('a.php')), what: 'asked for again, and replaced');
+    }
+
+    /** A file the server will not send is left alone, and named: the replace runs over the rest once every fetch has answered. */
+    public function testAReplaceRunsOverWhatCameAndNamesWhatTheServerWouldNotSend(): void
+    {
+        $server = new TempProject(['a.php' => "<?php // needle\n", 'b.php' => "<?php // needle\n"]);
+        $cache = new TempProject();
+        $transport = new FakeRemoteTransport($server->dir);
+        $remote = $transport->filesystem($cache->dir);
+        $remote->listed($cache->dir);
+        $controller = $this->controller($cache->dir, $remote);
+        $controller->open();
+        $controller->search('needle');
+        $this->awaitModalShows('b.php');
+        $transport->hold = true;
+        $transport->fail['a.php'] = 'permission denied';
+
+        $controller->replaceAll('found');
+        $transport->release();
+
+        $this->assertSame("<?php // found\n", \file_get_contents($server->path('b.php')), 'what came: replaced, and sent');
+        $this->assertSame("<?php // needle\n", \file_get_contents($server->path('a.php')), 'what did not: left as it is there');
+        $this->assertSame('', \file_get_contents($cache->path('a.php')), 'and here, a placeholder still');
+        $this->assertStringContainsString('Not replaced in a.php: the server did not send them', $this->statusRow($this->statusBar, columns: 300));
+        $this->assertCount(1, \array_filter($transport->calls, static fn (string $call): bool => 'fetch a.php' === $call), 'not asked for again');
+    }
+
     /** A fetch that answers at once runs the replace from inside the first try — and only there, and says what it did. */
     public function testAReplaceWhoseFetchesAnswerAtOnceRunsOnce(): void
     {

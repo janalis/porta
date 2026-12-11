@@ -4074,6 +4074,18 @@
         <source>%count% file over 1 MiB was not searched|%count% files over 1 MiB were not searched</source>
         <target>1 MiB を超える %count% 件のファイルは検索されませんでした|1 MiB を超える %count% 件のファイルは検索されませんでした</target>
       </trans-unit>
+      <trans-unit id="1359">
+        <source>The list may be incomplete (%why%) — Alt+A again to replace what is listed</source>
+        <target>一覧が不完全な可能性があります（%why%）— 一覧の分を置換するにはもう一度 Alt+A</target>
+      </trans-unit>
+      <trans-unit id="1360">
+        <source>The list may be incomplete (%why%) — Alt+A again to DELETE every match listed: the replacement is empty</source>
+        <target>一覧が不完全な可能性があります（%why%）— 一覧の一致をすべて削除するにはもう一度 Alt+A：置換文字列が空です</target>
+      </trans-unit>
+      <trans-unit id="1361">
+        <source>Not replaced in %files%: the server did not send them</source>
+        <target>%files% では置換されませんでした：サーバーが送信しませんでした</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>
