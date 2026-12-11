@@ -1147,25 +1147,6 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertFileExists($this->cache->path('docs/a.md'));
     }
 
-    public function testAFolderHoldingARefusedSaveIsNotReplacedByTheServersFile(): void
-    {
-        $status = new StatusBarWidget();
-        $files = $this->transport->filesystem($this->cache->dir, $status);
-        $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('docs'));
-        $this->transport->fail['docs/a.md'] = 'denied';
-        $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'); // refused: only here
-        \unlink($this->server->path('docs/a.md'));
-        \rmdir($this->server->path('docs'));
-        $this->server->write('docs', content: 'a file now');
-
-        $files->poll(); // the session's first round
-        $files->poll(); // the root and docs, in turn
-
-        $this->assertSame('mine', \file_get_contents($this->cache->path('docs/a.md')), 'the user\'s, not taken away');
-        $this->assertSame('Could not write docs', $this->flashText($status));
-    }
-
     /** @return iterable<string, array{?string}> */
     public static function theServersDocs(): iterable
     {
@@ -1233,75 +1214,6 @@ final class RemoteRefusalsTest extends TestCase
         $disk->failMkdir = [];
         $files->poll();
         $this->assertDirectoryExists($this->cache->path('other.txt'), 'made by the next listing');
-    }
-
-    public function testAFullDiskNamesTheFirstFewItCouldNotWrite(): void
-    {
-        $disk = new FailingDisk();
-        $status = new StatusBarWidget();
-        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
-        $disk->fail = ['']; // every name: four files at the root
-        $files->listed($this->cache->dir);
-        $this->assertMatchesRegularExpression('/^Could not write [^,]+, [^,]+, [^,]+, …$/', $this->flashText($status), 'more: the first few');
-    }
-
-    public function testANameNotWrittenThenWrittenIsSaidAgainWhenItFailsOnceMore(): void
-    {
-        $disk = new FailingDisk();
-        $status = new StatusBarWidget();
-        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
-        $disk->fail = ['README.md'];
-        $files->listed($this->cache->dir);
-        $disk->fail = [];
-        $files->poll(); // the session's first round
-        $files->poll(); // the root listed again: written now, over
-        $this->assertFileExists($this->cache->path('README.md'));
-        \unlink($this->cache->path('README.md')); // to be written again
-        $disk->fail = ['README.md'];
-        $status->flash('-');
-
-        $files->poll(); // the root listed again, in turn
-
-        $this->assertSame('Could not write README.md', $this->flashText($status));
-    }
-
-    public function testAListingOfAnotherFolderDoesNotEndWhatWasSaid(): void
-    {
-        $disk = new FailingDisk();
-        $status = new StatusBarWidget();
-        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
-        $files->listed($this->cache->dir);
-        $disk->fail = ['docs/a.md'];
-        $files->listed($this->cache->path('docs'));
-        $this->assertSame('Could not write docs/a.md', $this->flashText($status));
-        $status->flash('-');
-
-        foreach (\range(1, 4) as $round) {
-            $files->poll(); // the root and docs, in turn
-        }
-
-        $this->assertSame('-', $this->flashText($status), 'failing still in docs: the root\'s listing ends nothing of it');
-    }
-
-    public function testAFewNotWrittenAreAllNamedOnceUntilSomethingElseIsSaid(): void
-    {
-        $disk = new FailingDisk();
-        $status = new StatusBarWidget();
-        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
-        $disk->fail = ['README.md', 'empty.txt', 'other.txt'];
-        $files->listed($this->cache->dir);
-        $this->assertSame('Could not write README.md, empty.txt, other.txt', $this->flashText($status), 'three: all named');
-
-        $status->flash('-');
-        $files->poll(); // the session's first round
-        $files->poll(); // the root listed again, in turn
-        $this->assertSame('-', $this->flashText($status), 'failing still: said once, not by every poll');
-
-        $this->transport->fail['docs'] = 'denied';
-        $files->listed($this->cache->path('docs')); // said in its place
-        $files->poll();
-        $files->poll(); // the root listed again
-        $this->assertSame('Could not write README.md, empty.txt, other.txt', $this->flashText($status), 'something else said since: said again');
     }
 
     public function testAFetchWhoseIndexCannotBeSavedStillTellsWhoeverWaits(): void

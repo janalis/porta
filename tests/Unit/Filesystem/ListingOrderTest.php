@@ -86,4 +86,14 @@ final class ListingOrderTest extends TestCase
         $this->assertTrue($order->newerThan('b', $walk));
         $this->assertFalse($order->newerThan('c', $walk), 'never listed');
     }
+
+    public function testThePollsRotationGoesOnFromWhereItLeftOffAndWrapsAround(): void
+    {
+        $order = new ListingOrder();
+
+        $this->assertSame(['a', 'b'], $order->rotation(['a', 'b', 'c'], batch: 2));
+        $this->assertSame(['c', 'a'], $order->rotation(['a', 'b', 'c'], batch: 2), 'on from c, round to a');
+        $this->assertSame(['a'], $order->rotation(['a'], batch: 2), 'fewer than a batch: each once');
+        $this->assertSame([], $order->rotation([], batch: 2));
+    }
 }

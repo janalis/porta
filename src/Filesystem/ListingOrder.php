@@ -8,7 +8,8 @@ namespace Porta\Filesystem;
  * A remote project's listings and its walk, numbered as they are asked: what
  * the walk says of a folder whose listing was asked after it, and has landed,
  * is older than what is here now — a file the server made a folder since is
- * not made a file again. And whether the walk, once a session, was asked.
+ * not made a file again. And whether the walk, once a session, was asked;
+ * and which listed folders the poll asks next, in turn.
  */
 final class ListingOrder
 {

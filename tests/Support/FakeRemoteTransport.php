@@ -14,8 +14,10 @@ use Porta\Filesystem\RemoteStamp;
 use Porta\Filesystem\RemoteTransport;
 use Porta\Filesystem\RemoteTransportSource;
 use Porta\I18n\Translator;
+use Porta\Overlay\State\ToastCenter;
 use Porta\Search\FileIndex;
 use Porta\Widget\StatusBarWidget;
+use Porta\Workbench\NotificationLog;
 use Porta\Workbench\Notifier;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -226,9 +228,15 @@ final class FakeRemoteTransport extends RemoteTransport
      * A remote project at $cacheDir served by this fake — what a test needs
      * when the remote filesystem is a collaborator, not the thing tested.
      */
-    public function filesystem(string $cacheDir, ?StatusBarWidget $status = null, ?EventDispatcherInterface $events = null, ?Filesystem $disk = null): RemoteFilesystem
-    {
-        return self::over($this, new RemoteSpec('ssh', 'example.org', '/srv'), $cacheDir, $status, $events, $disk);
+    public function filesystem(
+        string $cacheDir,
+        ?StatusBarWidget $status = null,
+        ?EventDispatcherInterface $events = null,
+        ?Filesystem $disk = null,
+        ?NotificationLog $log = null,
+        ?ToastCenter $toasts = null,
+    ): RemoteFilesystem {
+        return self::over($this, new RemoteSpec('ssh', 'example.org', '/srv'), $cacheDir, $status, $events, $disk, $log, $toasts);
     }
 
     /** A remote project at $cacheDir served by $transport — a fake one, or a real one against a real server. */
@@ -239,6 +247,8 @@ final class FakeRemoteTransport extends RemoteTransport
         ?StatusBarWidget $status = null,
         ?EventDispatcherInterface $events = null,
         ?Filesystem $disk = null,
+        ?NotificationLog $log = null,
+        ?ToastCenter $toasts = null,
     ): RemoteFilesystem {
         return new RemoteFilesystem(
             new ProjectLocation($spec),
@@ -253,7 +263,7 @@ final class FakeRemoteTransport extends RemoteTransport
                     return $this->transport;
                 }
             },
-            new Notifier($status ?? new StatusBarWidget(), TestTui::create()),
+            new Notifier($status ?? new StatusBarWidget(), TestTui::create(), $log, $toasts),
             new Translator('en'),
             new BufferManager(),
             new FileIndex($cacheDir),
