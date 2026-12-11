@@ -94,6 +94,13 @@ final class SearchPatternTest extends TestCase
         $this->assertSame("/(*ANY)(?x)^a#Å(?-x)\nb/u", $files("(*ANY)(?x)^a#Å(?-x)\nb"), "under /u, Å's \\x85 byte ends no (*ANY) comment");
         $this->assertSame("/(*CRLF)(?x)a#b\n(?-x)\r\n\nc/u", $files("(*CRLF)(?x)a#b\n(?-x)\r\n\nc"), 'under (*CRLF) a lone LF ends no comment');
         $this->assertSame('/(*pla:(?:a)(?:\r?\n))b/u', $files("(*pla:(?:a)\n)b"), 'a lookahead is no lookbehind');
+
+        // The known difference (docs/search-navigation.md): what stands before
+        // a break may take a CRLF file's CR — and `\r` typed before one is found.
+        $this->assertMatchesRegularExpression($files("x.\ny"), "x\r\ny", 'the CR taken by `.`');
+        $this->assertDoesNotMatchRegularExpression($files("x.\ny"), "x\ny");
+        $this->assertMatchesRegularExpression($files("x\\r\ny"), "x\r\ny", 'the line\'s own CR, typed');
+        $this->assertDoesNotMatchRegularExpression($files("x[^\\r\\n]\ny"), "x\r\ny", 'kept out, as the docs say');
     }
 
     /** A typed break in a lookbehind: `\n` in one branch, `(?:\r\n)` in another. */

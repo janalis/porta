@@ -40,8 +40,14 @@ final class ProjectSearchController
 
     private SearchOptions $searchOptions;
 
-    /** Whether a replace-all that confirms — an empty replacement, an incomplete list — has been asked for once and awaits its second ask. */
-    private bool $armedReplace = false;
+    /** The replacement a replace-all that confirms — an empty one, over an incomplete list — was asked once for, awaiting its second ask; null when none is. */
+    private ?string $armedFor = null;
+
+    /** Why the list in {@see $lastSearchResults} may not be whole — {@see SearchWarnings}, joined — said as its search answered; empty when it is whole. */
+    private string $lastSearchShort = '';
+
+    /** @var \WeakMap<DockToolTab, string> each Search tab's {@see $lastSearchShort}: taking the tab takes its list's */
+    private \WeakMap $tabShort;
 
     /** @var array<string, true> files of this replace the server would not send, by absolute path: left alone, and named */
     private array $unfetched = [];
@@ -81,6 +87,7 @@ final class ProjectSearchController
         private readonly ProjectFilesystem $fs = new LocalFilesystem(),
     ) {
         $this->searchOptions = new SearchOptions();
+        $this->tabShort = new \WeakMap();
     }
 
     /** Open the Find-in-Files modal with a fresh query, restoring the last scope + mask. */
@@ -146,6 +153,7 @@ final class ProjectSearchController
         $tab = $this->dock->showList(ResultsPanelMode::Search, $title, $this->lastSearchResults, ResultsPanelFields::searchResults());
         $this->promoting = false;
         $tab->searchState = new SearchTabState($this->lastSearchQuery, $this->searchOptions, $this->scope, $this->mask, $this->scopeKind);
+        $this->tabShort[$tab] = $this->lastSearchShort;
     }
 
     /**
@@ -165,6 +173,18 @@ final class ProjectSearchController
         $this->mask = $state->mask;
         $this->scopeKind = $state->scopeKind;
         $this->lastSearchResults = $tab->rows;
+        $this->lastSearchShort = $this->tabShort[$tab] ?? '';
+        $this->forgetReplace();
+    }
+
+    /**
+     * Other results listed: a confirm given, or a replace waiting on fetches,
+     * was for the ones before — carried over, it rewrote these without a word.
+     */
+    private function forgetReplace(): void
+    {
+        $this->armedFor = null;
+        ++$this->replaceGeneration;
     }
 
     /** A Search tab was ✖'d: record its query/mask like a panel close used to, and drop any in-flight run. */
@@ -513,7 +533,10 @@ final class ProjectSearchController
     {
         $generation = ++$this->replaceGeneration;
         $paths = [];
-        foreach (\array_unique(\array_column($this->lastSearchResults, 'path')) as $relPath) {
+        // A file whose every match is left out is not rewritten: neither
+        // fetched, nor named as not replaced. Across lines, none is left out.
+        $rewritten = \str_contains($this->lastSearchQuery, "\n") ? $this->lastSearchResults : \array_diff_key($this->lastSearchResults, \array_flip($excluded));
+        foreach (\array_unique(\array_map(static fn (array $row): string => $row['path'], $rewritten)) as $relPath) {
             $abs = $this->paths->absolute($relPath);
             if (null === $this->buffers->find($abs)) {
                 $paths[] = $abs;
@@ -531,9 +554,12 @@ final class ProjectSearchController
                 $this->replaceFetched($replacement, $excluded);
             }
         };
-        $refused = fn (string $path): \Closure => function () use ($path, $again): void {
-            $this->unfetched[$path] = true;
-            $again();
+        $refused = fn (string $path): \Closure => function () use ($path, $again, $generation): void {
+            // An older try's refusal: not one this try asked about.
+            if ($generation === $this->replaceGeneration) {
+                $this->unfetched[$path] = true;
+                $again();
+            }
         };
         $missing = \count(\array_filter($paths, fn (string $path): bool => !$this->fs->available($path, $again, $refused($path))));
         // Superseded: a fetch that answered at once has run the replace, and said so.
@@ -555,22 +581,22 @@ final class ProjectSearchController
      * that is whole; with an empty one — which DELETES every match — or over
      * a list the search says may not be whole ({@see SearchWarnings}), only
      * on the second ask, the first saying why — both in one. Armed for the
-     * very next Alt+A only: any search disarms it ({@see run()}, which
-     * reopening runs too), or a confirm given once deleted another query's
-     * matches later without a word.
+     * very next Alt+A, with the very replacement asked about: any search
+     * disarms it ({@see forgetReplace()}), or a confirm given once deleted
+     * another query's matches later without a word — and one given to
+     * replace did not delete.
      */
     private function replaceConfirmed(string $replacement): bool
     {
-        $why = \implode('; ', SearchWarnings::of($this->projectSearch, $this->translator->trans(...)));
-        $confirmed = ('' !== $replacement && '' === $why) || $this->armedReplace;
-        $this->armedReplace = !$confirmed;
+        $why = $this->lastSearchShort;
+        $confirmed = ('' !== $replacement && '' === $why) || $replacement === $this->armedFor;
+        $this->armedFor = $confirmed ? null : $replacement;
         if (!$confirmed) {
             $this->notifier->warn(match (true) {
                 '' === $why => $this->translator->trans('Alt+A again to DELETE every match — the replacement is empty'),
                 '' === $replacement => $this->translator->trans('The list may be incomplete (%why%) — Alt+A again to DELETE every match listed: the replacement is empty', ['%why%' => $why]),
                 default => $this->translator->trans('The list may be incomplete (%why%) — Alt+A again to replace what is listed', ['%why%' => $why]),
-            });
-            $this->tui->requestRender();
+            }); // and a render
         }
 
         return $confirmed;
@@ -681,7 +707,7 @@ final class ProjectSearchController
         }
         $unfetched = $this->unfetchedHere(\array_values(\array_unique(\array_column($this->lastSearchResults, 'path'))));
         if ([] !== $unfetched) {
-            $this->notifier->warn($this->translator->trans('Not replaced in %files%: the server did not send them', ['%files%' => \implode(', ', $unfetched)]));
+            $this->notifier->warn($this->translator->trans('Not replaced in %files%: they could not be fetched from the server', ['%files%' => \implode(', ', $unfetched)]));
         }
         if (0 !== $history) {
             $this->historyKept($history);
@@ -789,7 +815,7 @@ final class ProjectSearchController
 
     private function run(string $query): void
     {
-        $this->armedReplace = false; // a confirm is for the results it was asked over
+        $this->forgetReplace();
         // Every re-run, not only a typed query's: an option or scope changed
         // under listed results left Alt+A replacing over the old ones.
         if ($this->editor->findModal->isOpen()) {
@@ -805,8 +831,12 @@ final class ProjectSearchController
                 // from) comments/strings before they reach whichever surface is live.
                 $results = $this->languageFilter->apply($results, $query, $this->searchOptions);
                 $this->lastSearchResults = $results;
+                $short = SearchWarnings::of($this->projectSearch, $this->translator->trans(...));
+                // Kept with the list: what a replace over it asks is about
+                // these results, not whichever search ran since.
+                $this->lastSearchShort = \implode('; ', $short);
                 // A handful of skipped files among thousands is invisible: said, the list is not read as the answer.
-                foreach (SearchWarnings::of($this->projectSearch, $this->translator->trans(...)) as $warning) {
+                foreach ($short as $warning) {
                     $this->notifier->warn($warning);
                 }
                 $modal = $this->editor->findModal;
@@ -818,6 +848,7 @@ final class ProjectSearchController
                 }
                 if (null !== $tab && $this->dock->isToolAlive($tab)) {
                     $tab->rows = $results;
+                    $this->tabShort[$tab] = $this->lastSearchShort;
                     $this->dock->refreshIfBound($tab);
                 }
             },

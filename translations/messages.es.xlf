@@ -4083,8 +4083,8 @@
         <target>Puede que la lista esté incompleta (%why%) — Alt+A de nuevo para ELIMINAR cada coincidencia listada: el reemplazo está vacío</target>
       </trans-unit>
       <trans-unit id="1361">
-        <source>Not replaced in %files%: the server did not send them</source>
-        <target>No se reemplazó en %files%: el servidor no los envió</target>
+        <source>Not replaced in %files%: they could not be fetched from the server</source>
+        <target>No se reemplazó en %files%: no se pudieron obtener del servidor</target>
       </trans-unit>
     </body>
   </file>

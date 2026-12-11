@@ -4083,8 +4083,8 @@
         <target>Die Liste ist womöglich unvollständig (%why%) — erneut Alt+A, um jeden aufgelisteten Treffer zu LÖSCHEN: die Ersetzung ist leer</target>
       </trans-unit>
       <trans-unit id="1361">
-        <source>Not replaced in %files%: the server did not send them</source>
-        <target>Nicht ersetzt in %files%: der Server hat sie nicht gesendet</target>
+        <source>Not replaced in %files%: they could not be fetched from the server</source>
+        <target>Nicht ersetzt in %files%: sie konnten nicht vom Server geholt werden</target>
       </trans-unit>
     </body>
   </file>

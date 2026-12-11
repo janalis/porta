@@ -123,7 +123,9 @@ it is matched against each whole file — a regex too, even one laid out over
 lines under `(?x)` — so there a regex's `^` is the file's start and its `$`
 the file's end (or just before its last `\n`); begin it with `(?m)` to make
 `^` each line's start and `$` each line's end. Either way, in a CRLF file `$`
-falls after the line's CR: write `\r?$`.
+falls after the line's CR: write `\r?$`. Likewise what you type before a line
+break may take that CR: `x.` then a break finds a line holding only `x` in a
+CRLF file, not in an LF one — write `x[^\r\n]` to keep the CR out.
 
 ## Structure panel (`Alt+7`)
 

@@ -4083,8 +4083,8 @@
         <target>ייתכן שהרשימה חלקית (%why%) — Alt+A שוב כדי למחוק כל התאמה שברשימה: ההחלפה ריקה</target>
       </trans-unit>
       <trans-unit id="1361">
-        <source>Not replaced in %files%: the server did not send them</source>
-        <target>לא הוחלף ב־%files%: השרת לא שלח אותם</target>
+        <source>Not replaced in %files%: they could not be fetched from the server</source>
+        <target>לא הוחלף ב־%files%: לא ניתן היה להביא אותם מהשרת</target>
       </trans-unit>
     </body>
   </file>

@@ -6,114 +6,37 @@ namespace Porta\Tests\Unit\Search;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Porta\Editor\BufferManager;
 use Porta\Editor\Document;
-use Porta\Editor\DocumentReplacer;
-use Porta\Filesystem\LocalFilesystem;
-use Porta\Filesystem\RemoteFilesystem;
 use Porta\History\SearchHistoryStore;
 use Porta\History\SearchPrefsStore;
 use Porta\History\SearchScopeStore;
-use Porta\I18n\Translator;
-use Porta\Lsp\LspSessionPool;
 use Porta\Search\LanguageFilter;
-use Porta\Search\ProjectSearch;
 use Porta\Search\ProjectSearchController;
 use Porta\Search\SearchOption;
 use Porta\Search\SearchOptions;
-use Porta\Search\SearchScopeResolver;
 use Porta\Search\SearchTabState;
-use Porta\Search\TokenClassifier;
-use Porta\Support\ProjectPaths;
 use Porta\Tests\Support\FakeRemoteTransport;
-use Porta\Tests\Support\FixedActiveFile;
 use Porta\Tests\Support\Probe;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
-use Porta\Tests\Support\TestBottomDock;
-use Porta\Ui\CaretVisibility;
-use Porta\Ui\Density;
 use Porta\Ui\ScopeKind;
-use Porta\Widget\CodeEditorWidget;
-use Porta\Widget\DebugPanelWidget;
-use Porta\Widget\ResultsPanelWidget;
-use Porta\Widget\StatusBarWidget;
 use Porta\Widget\Support\ResultsPanelFields;
-use Porta\Widget\TerminalPanelWidget;
-use Porta\Workbench\Dock\BottomDock;
 use Porta\Workbench\Dock\DockToolTab;
 use Porta\Workbench\Dock\ResultsPanelMode;
-use Porta\Workbench\NotificationLog;
-use Porta\Workbench\Notifier;
-use Symfony\Component\Clock\MockClock;
-use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Tui\Ansi\AnsiUtils;
 use Symfony\Component\Tui\Render\RenderContext;
-use Symfony\Component\Tui\Terminal\VirtualTerminal;
-use Symfony\Component\Tui\Tui;
 
 final class ProjectSearchControllerTest extends TestCase
 {
     use PumpsLoop;
+    use RunsProjectSearch;
     use StatusReads;
 
-    private ResultsPanelWidget $panel;
-    private CodeEditorWidget $editor;
-    private BottomDock $dock;
-    private BufferManager $buffers;
-    private StatusBarWidget $statusBar;
-
-    /** Every warning, where the status bar shows the last one. */
-    private NotificationLog $log;
-
-    private function controller(string $rootDir, ?RemoteFilesystem $remote = null): ProjectSearchController
-    {
-        $this->panel = new ResultsPanelWidget();
-        $this->editor = new CodeEditorWidget();
-        $projectSearch = new ProjectSearch($rootDir, $remote);
-        $this->buffers = new BufferManager();
-        $buffers = $this->buffers;
-        $tui = new Tui(terminal: new VirtualTerminal(columns: 100, rows: 20));
-        $this->dock = TestBottomDock::create($tui, new TerminalPanelWidget(), $this->panel, new DebugPanelWidget());
-        $this->statusBar = new StatusBarWidget();
-        $this->log = new NotificationLog(new MockClock(), new EventDispatcher());
-
-        return new ProjectSearchController(
-            $projectSearch,
-            $this->dock,
-            $this->editor,
-            new Notifier($this->statusBar, $tui, $this->log),
-            $tui,
-            new Translator('en'),
-            $buffers,
-            new ProjectPaths($rootDir),
-            new DocumentReplacer($buffers, $this->editor, new LspSessionPool($rootDir, new FixedActiveFile(), new Translator('en'))),
-            new SearchHistoryStore($rootDir),
-            new SearchPrefsStore($rootDir),
-            new SearchScopeResolver($buffers, $this->editor, new ProjectPaths($rootDir)),
-            new LanguageFilter(new TokenClassifier(), $projectSearch, new ProjectPaths($rootDir)),
-            new SearchScopeStore($rootDir),
-            $remote ?? new LocalFilesystem(),
-        );
-    }
-
     /** The modal's own panel text — it floats over the workspace now, not inside the editor's lines. */
-    private function modal(): string
-    {
-        $placed = $this->editor->findModal->layout([0, 0, 40, 100], CaretVisibility::Shown, Density::Roomy);
-
-        return null === $placed ? '' : AnsiUtils::stripAnsiCodes(\implode("\n", $placed['rows']));
-    }
-
     private function panelText(): string
     {
         return AnsiUtils::stripAnsiCodes(\implode("\n", $this->panel->render(new RenderContext(100, 14))));
-    }
-
-    private function awaitModalShows(string $needle, float $timeout = 3.0): void
-    {
-        $this->await(fn (): bool => \str_contains($this->modal(), $needle), $timeout, "the modal to show '{$needle}'");
     }
 
     private function awaitPanelShows(string $needle, float $timeout = 3.0): void
@@ -403,55 +326,11 @@ final class ProjectSearchControllerTest extends TestCase
      * last one lands, reaching the server as any save does. A hit in a folder
      * never listed here lands as a placeholder, as a listing would land it.
      */
-    public function testAReplaceOverFilesNeverFetchedFetchesThemFirst(): void
-    {
-        $server = new TempProject(['a.php' => "<?php // needle\n", 'sub/b.php' => "<?php // needle\n"]);
-        $cache = new TempProject();
-        $transport = new FakeRemoteTransport($server->dir);
-        $remote = $transport->filesystem($cache->dir);
-        $remote->listed($cache->dir);
-        $controller = $this->controller($cache->dir, $remote);
-        $controller->open();
-        $controller->search('needle');
-        $this->awaitModalShows('b.php');
-        $this->assertSame('', \file_get_contents($cache->path('sub/b.php')), 'never listed: a placeholder now');
-        $transport->hold = true;
-
-        $controller->replaceAll('found');
-
-        $this->assertSame('', \file_get_contents($cache->path('a.php')), 'not yet: nothing to replace in');
-        $this->assertSame('Fetching 2 files from the server — the replace runs once they are here', $this->flashText($this->statusBar));
-        $transport->release();
-
-        $this->assertSame("<?php // found\n", \file_get_contents($server->path('a.php')), 'replaced, and sent');
-        $this->assertSame("<?php // found\n", \file_get_contents($server->path('sub/b.php')));
-        $this->assertCount(1, \array_filter($transport->calls, static fn (string $call): bool => 'put a.php' === $call), 'once');
-    }
-
     /**
      * A server's own .porta/history, named as the scope, is not fetched for a
      * replace that will not rewrite it: this copy never holds a placeholder
      * under .porta/, so there is nothing there to fetch.
      */
-    public function testAReplaceNeverFetchesASnapshot(): void
-    {
-        $server = new TempProject(['.porta/history/ab/1.snap' => "<?php // needle\n"]);
-        $cache = new TempProject();
-        $transport = new FakeRemoteTransport($server->dir);
-        $remote = $transport->filesystem($cache->dir);
-        $remote->listed($cache->dir);
-        $controller = $this->controller($cache->dir, $remote);
-        $controller->openInFolder($cache->path('.porta/history'));
-        $controller->search('needle');
-        $this->awaitModalShows('1.snap');
-        $transport->calls = [];
-
-        $controller->replaceAll('found');
-
-        $this->assertSame([], \array_values(\array_filter($transport->calls, static fn (string $call): bool => \str_starts_with($call, 'fetch'))));
-        $this->assertStringContainsString('Not replaced in local history', $this->statusRow($this->statusBar, columns: 200));
-    }
-
     /**
      * A remote search that may be short says so, where a short list read as
      * the whole answer: a query across lines cannot run in the server's grep,
@@ -459,192 +338,36 @@ final class ProjectSearchControllerTest extends TestCase
      * and an ssh that dropped after the server's grep printed lines leaves
      * the rest unread.
      */
-    public function testARemoteSearchThatMayBeShortSaysSo(): void
-    {
-        $server = new TempProject(['a.php' => "<?php\n// needle\n"]);
-        $cache = new TempProject(['big.php' => "<?php\n// needle\n".\str_repeat('x', times: 1_100_000)]); // opened here, too large for the built-in engine
-        $transport = new FakeRemoteTransport($server->dir);
-        $remote = $transport->filesystem($cache->dir);
-        $remote->listed($cache->dir);
-        $controller = $this->controller($cache->dir, $remote);
-        $controller->open();
-
-        $controller->search("<?php\n// needle");
-        $warned = fn (string $text): bool => \array_any($this->log->entries(), static fn (array $entry): bool => \str_ends_with($entry['text'], $text));
-        $this->await(static fn (): bool => $warned(' only the files opened here were'), what: 'the warning');
-        $this->assertTrue($warned(' 1 file over 1 MiB was not searched'), 'nor the large one opened here');
-
-        $transport->dropsGrep = true;
-        $controller->search('needle');
-        $this->awaitModalShows('a.php');
-        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 200), 'some results may be missing'), timeout: 5.0, what: 'the dropped search said');
-        $this->assertFalse(Probe::get(Probe::object($controller, 'projectSearch'), property: 'localOnly'), 'the server answered this one');
-
-        $transport->dropsGrep = false;
-        $controller->search('needle');
-        $this->awaitModalShows('a.php');
-        $search = Probe::object($controller, 'projectSearch');
-        $this->assertInstanceOf(ProjectSearch::class, $search);
-        $this->assertFalse($search->serverSearchFailed(), 'nor failed this one');
-    }
-
     /**
      * A remote project's search for `needle` in a.php, whose grep the server
      * cut short: the list may not be whole, and says so.
      *
-     * @return array{TempProject, ProjectSearchController, TempProject} the server, the controller, the copy here (kept: gone, its folder goes)
+     * @return array{TempProject, ProjectSearchController, TempProject, FakeRemoteTransport} the server, the controller, the copy here (kept: gone, its folder goes), the transport
      */
-    private function shortSearchOnAServer(): array
-    {
-        $server = new TempProject(['a.php' => "<?php // needle\n"]);
-        $cache = new TempProject();
-        $transport = new FakeRemoteTransport($server->dir);
-        $remote = $transport->filesystem($cache->dir);
-        $remote->listed($cache->dir);
-        $controller = $this->controller($cache->dir, $remote);
-        $controller->open();
-        $transport->dropsGrep = true; // the server's grep cut short: the list may not be whole
-        $controller->search('needle');
-        $this->awaitModalShows('a.php');
-        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'some results may be missing'), timeout: 5.0, what: 'the short search said');
-
-        return [$server, $controller, $cache];
-    }
-
+    /** How many times Replace All has asked $what so far. */
+    /** A confirm to replace is not one to delete: clearing the replacement asks again, saying so. */
+    /**
+     * A list taken back from its tab asks as its own search did — not as
+     * whichever ran since — and a confirm given over another list is not
+     * carried to it.
+     */
+    /** A tab's list searched again, whole this time, no longer asks: the reason went with the short list. */
+    /** A replace still waiting on fetches does not run over the list a newer search put in its place. */
+    /**
+     * Only the files a replace rewrites are fetched — not one whose every
+     * match is left out — and only those refused for THIS try are named:
+     * an older one's late refusal is not.
+     */
     /** Over a list that may be short, Replace All says why and asks again first: what is listed is replaced, not the rest. */
-    public function testAReplaceOverAListThatMayBeShortAsksFirst(): void
-    {
-        [$server, $controller, $cache] = $this->shortSearchOnAServer();
-
-        $controller->replaceAll('found');
-
-        $asked = fn (): bool => \array_any(
-            $this->log->entries(),
-            static fn (array $entry): bool => (
-                \str_contains($entry['text'], 'The list may be incomplete (The search on the server may not have read everything')
-                && \str_ends_with($entry['text'], 'Alt+A again to replace what is listed')
-            ),
-        );
-        $this->await($asked, what: 'the ask, once the file is here');
-        $this->assertSame("<?php // needle\n", \file_get_contents($server->path('a.php')), 'not yet');
-
-        $controller->replaceAll('found');
-
-        $this->assertSame("<?php // found\n", \file_get_contents($server->path('a.php')), 'asked again: replaced');
-    }
-
     /** An empty replacement over a list that may be short: one ask names both. */
-    public function testAnEmptyReplacementOverAListThatMayBeShortAsksOnceForBoth(): void
-    {
-        [$server, $controller, $cache] = $this->shortSearchOnAServer();
-
-        $controller->replaceAll('');
-        $this->await(fn (): bool => \array_any($this->log->entries(), static fn (array $entry): bool => \str_ends_with(
-            $entry['text'],
-            'Alt+A again to DELETE every match listed: the replacement is empty',
-        )), what: 'one ask, both reasons');
-        $controller->replaceAll('');
-
-        $this->assertSame("<?php // \n", \file_get_contents($server->path('a.php')), 'asked once: deleted');
-    }
-
     /**
      * Every file one the server would not send: none rewritten — not even a
      * placeholder, which a pattern matching an empty line would write into
      * and send over theirs — and each named.
      */
-    public function testAReplaceWhoseFilesTheServerWouldNotSendWritesNone(): void
-    {
-        $server = new TempProject(['a.php' => "<?php // needle\n"]);
-        $cache = new TempProject();
-        $transport = new FakeRemoteTransport($server->dir);
-        $remote = $transport->filesystem($cache->dir);
-        $remote->listed($cache->dir);
-        $controller = $this->controller($cache->dir, $remote);
-        $controller->open();
-        $controller->toggleOption(SearchOption::Regex);
-        $controller->search('^(?:<\?php)?');
-        $this->awaitModalShows('a.php');
-        $transport->fail['a.php'] = 'permission denied';
-        $controller->replaceAll('#'); // asks first: the server's grep did not run this one, so the list may be short
-        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'Alt+A again'), what: 'the ask');
-        $transport->fail['a.php'] = 'permission denied'; // a new ask asks for it again: refused again
-
-        $controller->replaceAll('#');
-
-        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'Not replaced in a.php: the server did not send them'), what: 'named');
-        $this->assertSame('', \file_get_contents($cache->path('a.php')), 'the placeholder untouched');
-        $this->assertSame("<?php // needle\n", \file_get_contents($server->path('a.php')));
-    }
-
     /** The only file one the server would not send: named, not "nothing to replace" — and the next Alt+A asks for it again. */
-    public function testAReplaceRefusedItsOnlyFileNamesItAndTheNextAsksAgain(): void
-    {
-        $server = new TempProject(['a.php' => "<?php // needle\n"]);
-        $cache = new TempProject();
-        $transport = new FakeRemoteTransport($server->dir);
-        $remote = $transport->filesystem($cache->dir);
-        $remote->listed($cache->dir);
-        $controller = $this->controller($cache->dir, $remote);
-        $controller->open();
-        $controller->search('needle');
-        $this->awaitModalShows('a.php');
-        $transport->fail['a.php'] = 'permission denied';
-
-        $controller->replaceAll('found');
-
-        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'Not replaced in a.php: the server did not send them'), what: 'named');
-        $this->assertFalse(\array_any($this->log->entries(), static fn (array $entry): bool => \str_ends_with($entry['text'], 'Nothing to replace')), 'not nothing');
-
-        $controller->replaceAll('found'); // the server sends it now
-
-        $this->await(static fn (): bool => "<?php // found\n" === \file_get_contents($server->path('a.php')), what: 'asked for again, and replaced');
-    }
-
     /** A file the server will not send is left alone, and named: the replace runs over the rest once every fetch has answered. */
-    public function testAReplaceRunsOverWhatCameAndNamesWhatTheServerWouldNotSend(): void
-    {
-        $server = new TempProject(['a.php' => "<?php // needle\n", 'b.php' => "<?php // needle\n"]);
-        $cache = new TempProject();
-        $transport = new FakeRemoteTransport($server->dir);
-        $remote = $transport->filesystem($cache->dir);
-        $remote->listed($cache->dir);
-        $controller = $this->controller($cache->dir, $remote);
-        $controller->open();
-        $controller->search('needle');
-        $this->awaitModalShows('b.php');
-        $transport->hold = true;
-        $transport->fail['a.php'] = 'permission denied';
-
-        $controller->replaceAll('found');
-        $transport->release();
-
-        $this->assertSame("<?php // found\n", \file_get_contents($server->path('b.php')), 'what came: replaced, and sent');
-        $this->assertSame("<?php // needle\n", \file_get_contents($server->path('a.php')), 'what did not: left as it is there');
-        $this->assertSame('', \file_get_contents($cache->path('a.php')), 'and here, a placeholder still');
-        $this->assertStringContainsString('Not replaced in a.php: the server did not send them', $this->statusRow($this->statusBar, columns: 300));
-        $this->assertCount(1, \array_filter($transport->calls, static fn (string $call): bool => 'fetch a.php' === $call), 'not asked for again');
-    }
-
     /** A fetch that answers at once runs the replace from inside the first try — and only there, and says what it did. */
-    public function testAReplaceWhoseFetchesAnswerAtOnceRunsOnce(): void
-    {
-        $server = new TempProject(['a.php' => "<?php // needle\n"]);
-        $cache = new TempProject();
-        $transport = new FakeRemoteTransport($server->dir);
-        $remote = $transport->filesystem($cache->dir);
-        $remote->listed($cache->dir);
-        $controller = $this->controller($cache->dir, $remote);
-        $controller->open();
-        $controller->search('needle');
-        $this->awaitModalShows('a.php');
-
-        $controller->replaceAll('more needle');
-
-        $this->assertSame("<?php // more needle\n", \file_get_contents($server->path('a.php')), 'once — a second pass would say "more more needle"');
-        $this->assertSame('Replaced in 1 file', $this->flashText($this->statusBar), 'not a stale "fetching" over it');
-    }
-
     public function testReplaceAllRewritesAnOpenBufferInMemoryWithoutTouchingExcludedMatches(): void
     {
         $project = new TempProject(['src/A.php' => "<?php\n\$needle = 1;\n\$needle = 2;\n"]);

@@ -11,7 +11,12 @@ namespace Porta\Search;
  * break means depends on where it was typed:
  *
  * - as an atom, or escaped (`\` then a break), it is `(?:\r?\n)`: a group,
- *   so `+` after it repeats the whole break;
+ *   so `+` after it repeats the whole break. What stands before it may
+ *   take a CRLF file's `\r` first: `x.` then a break finds `x` alone on a
+ *   CRLF line and not on an LF one. A known difference: spelled so the CR
+ *   goes with the break, `\r` then a break — the line's own `\r`, typed —
+ *   found nothing, nor did a possessive before a break, and `(?!` break
+ *   `)` held at every CR (tried and reverted, 2026-12-11);
  * - in `\Q…\E`, the quote is closed around that group, or it would be text;
  * - in brackets, the class is wrapped to take a `\r` too — `(?:[…]|\r)`, or
  *   `(?:(?!\r)[^…])` for one that leaves the break out — never edited
