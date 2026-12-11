@@ -825,7 +825,6 @@ final class RemoteRefusalsTest extends TestCase
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('docs')); // what is in it here: copied
         $this->transport->fail['made'] = 'denied';
         $files->mkdir($this->cache->path('made'));
         $this->assertDirectoryDoesNotExist($this->server->path('made'), 'refused');
@@ -915,25 +914,6 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertFileDoesNotExist($outside->path('docs'), 'a folder holding one: refused before anything is copied');
         $files->copy($this->cache->path('other.txt'), $this->cache->path('copy.txt'));
         $this->assertSame('other', \file_get_contents($this->server->path('copy.txt')), 'in the project, copied there');
-    }
-
-    public function testAFolderNeverListedIsNotCopiedAsEmptyInTheProjectEither(): void
-    {
-        $files = $this->transport->filesystem($this->cache->dir);
-        $files->listed($this->cache->dir); // docs known, never listed: nothing of it here
-
-        try {
-            $files->copy($this->cache->path('docs'), $this->cache->path('docs2'));
-            $this->fail('copied');
-        } catch (IOException $e) {
-            $this->assertStringContainsString('not fetched yet', $e->getMessage());
-        }
-
-        $this->assertFileDoesNotExist($this->cache->path('docs2'), 'nothing made here');
-        $this->assertFileDoesNotExist($this->server->path('docs2'), 'nor there');
-        $files->listed($this->cache->path('docs')); // docs/a.md a placeholder: copied there
-        $files->copy($this->cache->path('docs'), $this->cache->path('docs2'));
-        $this->assertFileEquals($this->server->path('docs/a.md'), $this->server->path('docs2/a.md'));
     }
 
     public function testAFolderThatCannotBeReadIsNotCopiedAsEmpty(): void

@@ -7,6 +7,7 @@ namespace Porta\Tests\Unit\Filesystem;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteFilesystem;
+use Porta\Filesystem\RemoteStamp;
 use Porta\Overlay\State\Toast;
 use Porta\Overlay\State\ToastCenter;
 use Porta\Tests\Support\FailingDisk;
@@ -61,10 +62,70 @@ final class RemoteNotWrittenTest extends TestCase
             $files->rename($this->cache->path('docs'), $outside->path('docs'));
             $this->fail('moved out');
         } catch (IOException $e) {
-            $this->assertStringContainsString('not fetched yet', $e->getMessage());
+            $this->assertSame($this->cache->path('docs'), $e->getPath(), 'the folder, not fetched yet');
         }
 
         $this->assertSame('only there', \file_get_contents($this->server->path('docs/b.md')), 'not removed there: it never was here');
+    }
+
+    public function testAFolderWhoseNewerCopyIsNotHereYetIsNotMovedOutOfTheProject(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null); // fetched
+        $this->server->write('docs/a.md', content: 'newer, there');
+        \touch($this->server->path('docs/a.md'), \time() + 60);
+        $this->transport->hold = true;
+        $this->transport->calls = [];
+        $files->poll(); // docs asked again: the newer one is fetched — still on its way
+        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
+            \array_shift($this->transport->held)(); // the listings land; the fetch is held
+        }
+        $outside = new TempProject();
+
+        try {
+            $files->rename($this->cache->path('docs'), $outside->path('docs'));
+            $this->fail('moved out');
+        } catch (IOException $e) {
+            $this->assertSame($this->cache->path('docs'), $e->getPath());
+        }
+
+        $this->assertSame('newer, there', \file_get_contents($this->server->path('docs/a.md')), 'not removed there');
+    }
+
+    public function testAFolderWhoseListingNeverMatchesTheFetchedStampMovesOutOnceItCame(): void
+    {
+        $this->transport->listedAs['docs/a.md'] = new RemoteStamp(999, 1); // what its listing says, not its fetch
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $files->listed($this->cache->path('docs'));
+        foreach (\range(1, 3) as $round) {
+            $files->poll(); // docs asked again: its stamp never what the fetch said — asked for once
+        }
+        $outside = new TempProject();
+
+        $files->rename($this->cache->path('docs'), $outside->path('docs'));
+
+        $this->assertSame('a', \file_get_contents($outside->path('docs/a.md')), 'all of it came: moved out');
+    }
+
+    public function testARootTheReconnectCouldNotWriteAllOfIsStillAskedForWhenNeverAsked(): void
+    {
+        $disk = new FailingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $this->transport->down = 'Host is down';
+        $files->listed($this->cache->dir); // lost with the link: never asked
+        $this->transport->down = null;
+        $disk->fail = ['other.txt'];
+        $files->reconnect(); // the root, as it is — other.txt not written
+        $disk->fail = [];
+        $this->transport->calls = [];
+
+        $this->assertFalse($files->listed($this->cache->dir), 'not taken for asked');
+        $this->assertSame(['list '], $this->transport->calls);
     }
 
     public function testAFolderHoldingARefusedSaveIsNotReplacedByTheServersFile(): void

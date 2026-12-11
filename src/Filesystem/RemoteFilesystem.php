@@ -76,7 +76,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     private readonly RemoteIndex $index;
     private readonly ChangeQueue $queue;
-    /** @var array<array-key, bool> directories listed (or being listed) this session: true once a listing of it landed, or it was made here new — all of what is in it is here */
+    /** @var array<array-key, bool> directories listed (or being listed) this session: true once a listing of it landed with all it named here (none failed, no newer copy still to come), or it was made here new */
     private array $listed = [];
     private readonly ListingOrder $order;
     private readonly UnwrittenNames $unwrittenNames;
@@ -539,7 +539,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $wanted = \array_values(\array_filter(\array_diff(RemotePaths::paths($this->wanted), $later), fn (string $dir): bool => \is_dir($this->absolute($dir))));
         $this->wanted = \array_fill_keys($later, value: true);
         foreach ($wanted as $dir) {
-            $this->listed[$dir] ??= false; // asked: landed once it answers — asked again, all of it is here still
+            $this->listed[$dir] ??= false; // asked: landed once it answers — asked again, seen still unless that listing finds some of it not here
             $this->list($transport, $dir);
         }
         // What the tree waits on comes alone; a retry due is one more, not a reason to leave the rest —
@@ -747,7 +747,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             /** @var list<RemoteEntry> $answer */
             $this->troubled(null);
             unset($this->retry[$relative]);
-            $this->listed[$relative] = true; // landed: all of it here now — moved out, nothing only the server's is lost
+            $this->listed[$relative] = true; // landed — unless reconcile() finds some of it not here
             $this->order->landed($relative, $ask);
             $this->reconcile($relative, $answer);
         });
@@ -770,6 +770,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $local = $this->absolute($dir);
         $seen = [];
         $failed = [];
+        $behind = [];
         $this->index->listedIn($dir, \array_map(static fn (RemoteEntry $entry): string => $entry->name, $entries));
         foreach ($entries as $entry) {
             $relative = RemotePaths::join($dir, $entry->name);
@@ -779,11 +780,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $seen[$entry->name] = true;
             if (!$this->ours($relative)) {
                 $failed[] = $this->land($relative, $entry);
+                $behind[] = $this->behind($relative, $entry->stamp);
             }
         }
-        // One of the server's it could not write is not here: not all of it seen — moved out of the project, the
-        // server's would be removed with what never came. Landed once a listing writes all of it.
-        $this->listed[$dir] = true === ($this->listed[$dir] ?? null) && [] === \array_filter($failed, \is_string(...));
+        // One of the server's it could not write, or whose newer copy is not here yet (its fetch on its way, or not
+        // written), is not seen: moved out of the project, the server's would be removed with what never came.
+        // Landed once a listing finds all of it here. One never asked (the reconnect's root, the link lost while it was on its way) is asked as before.
+        $short = \in_array(true, [[] !== \array_filter($failed, \is_string(...)), \in_array(true, $behind, strict: true)], strict: true);
+        $this->listed = \array_replace($this->listed, \array_fill_keys(\array_keys(\array_intersect_key($this->listed, \array_filter([$dir => $short]))), value: false));
         $gone = [];
         // What stands here, and what the index knows here that went unseen: forgotten, or the user's own made
         // later at that name would be taken for the server's.
@@ -1071,7 +1075,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return \array_key_first(\array_filter([
                 'lands through a link' => Files::throughLink($this->realRoot, $at),
-                'is not fetched yet' => \in_array(true, [$this->unseen($path), !\in_array(false, [$this->nowhere($relative, $at), $this->unfetched($path)], strict: true)], strict: true),
+                'is not fetched yet' => !\in_array(false, [$this->nowhere($relative, $at), $this->unfetched($path)], strict: true),
             ]));
         };
     }
@@ -1087,30 +1091,35 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * Whether $path has bytes only the server holds: a placeholder, or a
-     * folder the index knows no listing of which has landed this session —
-     * never asked, or its first still on its way — and not made here new.
-     * What is in it was never seen here, whatever else (a search hit, a
-     * save) landed in it: only a listing says all of it. One landed, asked
-     * again, is seen still: what the server added since is not (a later
-     * listing lands it). One the walk reported, never opened, is asked to
-     * be opened first too.
+     * Whether what is here at $relative is behind what a listing said, $stamp:
+     * its fetch on its way, or not written. One whose fetch came under
+     * another stamp than its listing says (an FTP MLSD and its HEAD) is not:
+     * that listing asked for it once, and it came.
      */
-    private function unfetched(string $path): bool
+    private function behind(string $relative, RemoteStamp $stamp): bool
     {
-        return \in_array(true, [null !== $this->placeholder($path), $this->unseen($path)], strict: true);
+        $came = \in_array(true, [$stamp->equals($this->index->stamp($relative) ?? $stamp), true === ($this->newer[$relative] ?? null)?->equals($stamp)], strict: true);
+
+        return \in_array(true, [\array_key_exists($relative, $this->fetching), !$came], strict: true);
     }
 
     /**
-     * Whether $path is a folder of the project no listing of which has landed
-     * ({@see unfetched()}): nothing of it here — copied, even in the project,
-     * it would come empty, where a placeholder is copied there.
+     * Whether $path has bytes only the server holds: a placeholder, or a
+     * folder the index knows no listing of which has landed this session —
+     * never asked, its first still on its way, or the latest finding some
+     * of it not here (not written, or a newer copy still to come) — and not
+     * made here new. What is in it was never seen here, whatever else (a
+     * search hit, a save) landed in it: only a listing says all of it. One
+     * landed, asked again, is seen still while that listing is on its way:
+     * what the server added since is not (a later listing lands it). One
+     * the walk reported, never opened, is asked to be opened first too.
      */
-    private function unseen(string $path): bool
+    private function unfetched(string $path): bool
     {
-        $relative = (string) $this->relative($path); // out of the project: the root, which the index holds no entry of
+        $relative = (string) $this->relative($path);
+        $unseen = !\in_array(true, [!$this->index->isFolder($relative), true === ($this->listed[$relative] ?? null)], strict: true);
 
-        return !\in_array(true, [!$this->index->isFolder($relative), true === ($this->listed[$relative] ?? null)], strict: true);
+        return \in_array(true, [null !== $this->placeholder($path), $unseen], strict: true);
     }
 
     /**
