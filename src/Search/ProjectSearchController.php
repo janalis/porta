@@ -40,7 +40,7 @@ final class ProjectSearchController
 
     private SearchOptions $searchOptions;
 
-    /** The replacement a replace-all that confirms — an empty one, over an incomplete list — was asked once for, awaiting its second ask; null when none is. */
+    /** The replacement — and the matches left out — a replace-all that confirms (an empty one, over an incomplete list) was asked once for, awaiting its second ask; null when none is. */
     private ?string $armedFor = null;
 
     /** Why the list in {@see $lastSearchResults} may not be whole — {@see SearchWarnings}, joined — said as its search answered; empty when it is whole. */
@@ -120,6 +120,8 @@ final class ProjectSearchController
         $this->lastSearchQuery = '';
         $this->mask = $this->prefs->lastMask();
         $this->lastSearchResults = [];
+        $this->lastSearchShort = '';
+        $this->forgetReplace();
         $modal = $this->editor->findModal;
         $modal->open($this->translator->trans('Find in Files'));
         $modal->setScopes($this->scopeLabels(), $this->scopeIndex);
@@ -368,6 +370,7 @@ final class ProjectSearchController
         $this->history->add($this->lastSearchQuery);
         $this->prefs->addRecentMask($this->mask);
         $this->projectSearch->cancel();
+        $this->forgetReplace(); // dismissed: a replace waiting on fetches does not run later, out of sight
     }
 
     /**
@@ -452,7 +455,7 @@ final class ProjectSearchController
         // footer advertises Alt+A before anything has been typed. So it
         // confirms, the way quitting with unsaved buffers does, and the confirm
         // lives beside the code that deletes rather than in the modal that asks.
-        if (!$this->replaceConfirmed($replacement)) {
+        if (!$this->replaceConfirmed($replacement, $excluded)) {
             return;
         }
 
@@ -584,13 +587,16 @@ final class ProjectSearchController
      * very next Alt+A, with the very replacement asked about: any search
      * disarms it ({@see forgetReplace()}), or a confirm given once deleted
      * another query's matches later without a word — and one given to
-     * replace did not delete.
+     * replace did not delete, nor one given over some matches others.
+     *
+     * @param list<int> $excluded the matches left out
      */
-    private function replaceConfirmed(string $replacement): bool
+    private function replaceConfirmed(string $replacement, array $excluded = []): bool
     {
         $why = $this->lastSearchShort;
-        $confirmed = ('' !== $replacement && '' === $why) || $replacement === $this->armedFor;
-        $this->armedFor = $confirmed ? null : $replacement;
+        $asked = \json_encode([$replacement, $excluded], \JSON_THROW_ON_ERROR);
+        $confirmed = ('' !== $replacement && '' === $why) || $asked === $this->armedFor;
+        $this->armedFor = $confirmed ? null : $asked;
         if (!$confirmed) {
             $this->notifier->warn(match (true) {
                 '' === $why => $this->translator->trans('Alt+A again to DELETE every match — the replacement is empty'),

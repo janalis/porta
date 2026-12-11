@@ -15,7 +15,6 @@ use Porta\Search\ProjectSearchController;
 use Porta\Search\SearchOption;
 use Porta\Search\SearchOptions;
 use Porta\Search\SearchTabState;
-use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\Probe;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
@@ -33,7 +32,6 @@ final class ProjectSearchControllerTest extends TestCase
     use RunsProjectSearch;
     use StatusReads;
 
-    /** The modal's own panel text — it floats over the workspace now, not inside the editor's lines. */
     private function panelText(): string
     {
         return AnsiUtils::stripAnsiCodes(\implode("\n", $this->panel->render(new RenderContext(100, 14))));
@@ -319,55 +317,6 @@ final class ProjectSearchControllerTest extends TestCase
         return Probe::get($controller, property: 'searchOptions');
     }
 
-    /**
-     * A remote search runs on the server and finds files never fetched: their
-     * placeholder is empty here, and a replace over it would skip them in
-     * silence. They are fetched first, and the replace runs — once — when the
-     * last one lands, reaching the server as any save does. A hit in a folder
-     * never listed here lands as a placeholder, as a listing would land it.
-     */
-    /**
-     * A server's own .porta/history, named as the scope, is not fetched for a
-     * replace that will not rewrite it: this copy never holds a placeholder
-     * under .porta/, so there is nothing there to fetch.
-     */
-    /**
-     * A remote search that may be short says so, where a short list read as
-     * the whole answer: a query across lines cannot run in the server's grep,
-     * so the files here are searched — in a remote project only those opened;
-     * and an ssh that dropped after the server's grep printed lines leaves
-     * the rest unread.
-     */
-    /**
-     * A remote project's search for `needle` in a.php, whose grep the server
-     * cut short: the list may not be whole, and says so.
-     *
-     * @return array{TempProject, ProjectSearchController, TempProject, FakeRemoteTransport} the server, the controller, the copy here (kept: gone, its folder goes), the transport
-     */
-    /** How many times Replace All has asked $what so far. */
-    /** A confirm to replace is not one to delete: clearing the replacement asks again, saying so. */
-    /**
-     * A list taken back from its tab asks as its own search did — not as
-     * whichever ran since — and a confirm given over another list is not
-     * carried to it.
-     */
-    /** A tab's list searched again, whole this time, no longer asks: the reason went with the short list. */
-    /** A replace still waiting on fetches does not run over the list a newer search put in its place. */
-    /**
-     * Only the files a replace rewrites are fetched — not one whose every
-     * match is left out — and only those refused for THIS try are named:
-     * an older one's late refusal is not.
-     */
-    /** Over a list that may be short, Replace All says why and asks again first: what is listed is replaced, not the rest. */
-    /** An empty replacement over a list that may be short: one ask names both. */
-    /**
-     * Every file one the server would not send: none rewritten — not even a
-     * placeholder, which a pattern matching an empty line would write into
-     * and send over theirs — and each named.
-     */
-    /** The only file one the server would not send: named, not "nothing to replace" — and the next Alt+A asks for it again. */
-    /** A file the server will not send is left alone, and named: the replace runs over the rest once every fetch has answered. */
-    /** A fetch that answers at once runs the replace from inside the first try — and only there, and says what it did. */
     public function testReplaceAllRewritesAnOpenBufferInMemoryWithoutTouchingExcludedMatches(): void
     {
         $project = new TempProject(['src/A.php' => "<?php\n\$needle = 1;\n\$needle = 2;\n"]);

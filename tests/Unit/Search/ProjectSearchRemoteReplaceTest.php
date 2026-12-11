@@ -47,6 +47,13 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         return [$server, $cache, $transport, $controller];
     }
 
+    /**
+     * A remote search runs on the server and finds files never fetched: their
+     * placeholder is empty here, and a replace over it would skip them in
+     * silence. They are fetched first, and the replace runs — once — when the
+     * last one lands, reaching the server as any save does. A hit in a folder
+     * never listed here lands as a placeholder, as a listing would land it.
+     */
     public function testAReplaceOverFilesNeverFetchedFetchesThemFirst(): void
     {
         [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n", 'sub/b.php' => "<?php // needle\n"]);
@@ -66,6 +73,11 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertCount(1, \array_filter($transport->calls, static fn (string $call): bool => 'put a.php' === $call), 'once');
     }
 
+    /**
+     * A server's own .porta/history, named as the scope, is not fetched for a
+     * replace that will not rewrite it: this copy never holds a placeholder
+     * under .porta/, so there is nothing there to fetch.
+     */
     public function testAReplaceNeverFetchesASnapshot(): void
     {
         $server = new TempProject(['.porta/history/ab/1.snap' => "<?php // needle\n"]);
@@ -85,6 +97,13 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertStringContainsString('Not replaced in local history', $this->statusRow($this->statusBar, columns: 200));
     }
 
+    /**
+     * A remote search that may be short says so, where a short list read as
+     * the whole answer: a query across lines cannot run in the server's grep,
+     * so the files here are searched — in a remote project only those opened;
+     * and an ssh that dropped after the server's grep printed lines leaves
+     * the rest unread.
+     */
     public function testARemoteSearchThatMayBeShortSaysSo(): void
     {
         $server = new TempProject(['a.php' => "<?php\n// needle\n"]);
@@ -114,6 +133,12 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertFalse($search->serverSearchFailed(), 'nor failed this one');
     }
 
+    /**
+     * A remote project's search for `needle` in a.php, whose grep the server
+     * cut short: the list may not be whole, and says so.
+     *
+     * @return array{TempProject, ProjectSearchController, TempProject, FakeRemoteTransport} the server, the controller, the copy here (kept: gone, its folder goes), the transport
+     */
     private function shortSearchOnAServer(): array
     {
         [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n"]);
@@ -125,11 +150,13 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         return [$server, $controller, $cache, $transport];
     }
 
+    /** How many times Replace All has asked $what so far. */
     private function asked(string $what): int
     {
         return \count(\array_filter($this->log->entries(), static fn (array $entry): bool => \str_ends_with($entry['text'], $what)));
     }
 
+    /** A confirm to replace is not one to delete: clearing the replacement asks again, saying so. */
     public function testAConfirmToReplaceDoesNotConfirmADelete(): void
     {
         [$server, $controller, $cache] = $this->shortSearchOnAServer();
@@ -143,6 +170,11 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertFileExists($cache->path('a.php'));
     }
 
+    /**
+     * A list taken back from its tab asks as its own search did — not as
+     * whichever ran since — and a confirm given over another list is not
+     * carried to it.
+     */
     public function testAListTakenBackFromItsTabAsksAsItsSearchDid(): void
     {
         [$server, $controller, $cache, $transport] = $this->shortSearchOnAServer();
@@ -166,6 +198,7 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertFileExists($cache->path('a.php'));
     }
 
+    /** A tab's list searched again, whole this time, no longer asks: the reason went with the short list. */
     public function testATabSearchedAgainWholeNoLongerAsks(): void
     {
         [$server, $controller, $cache, $transport] = $this->shortSearchOnAServer();
@@ -186,6 +219,47 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertFileExists($cache->path('a.php'));
     }
 
+    /** A confirm given over some matches is not one over others: ticking a match back in asks again. */
+    public function testAConfirmIsForTheMatchesItWasAskedOver(): void
+    {
+        [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n// needle\n"]);
+        $transport->dropsGrep = true;
+        $controller->search('needle');
+        $this->awaitModalShows('2 results');
+        $controller->replaceAll('found', excluded: [0]);
+
+        $controller->replaceAll('found');
+
+        $this->assertSame(2, $this->asked('Alt+A again to replace what is listed'), 'asked again');
+        $this->assertSame("<?php // needle\n// needle\n", \file_get_contents($server->path('a.php')));
+        $this->assertFileExists($cache->path('a.php'));
+    }
+
+    /** Dismissed, or opened afresh, Find in Files lets go of a replace waiting on fetches: it does not run later, out of sight. */
+    public function testDismissingOrReopeningCancelsAReplaceWaitingOnFetches(): void
+    {
+        foreach ([
+            'dismissed' => static fn (ProjectSearchController $controller) => $controller->cancel(),
+            'reopened' => static fn (ProjectSearchController $controller) => $controller->open(),
+        ] as $how => $leave) {
+            [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n"]);
+            $controller->search('needle');
+            $this->awaitModalShows('a.php');
+            $transport->hold = true;
+            $controller->replaceAll('found');
+            $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'Fetching 1 file'), what: 'the replace waiting');
+
+            $leave($controller);
+            $transport->release();
+            $this->pump(0.3);
+
+            $this->assertSame("<?php // needle\n", \file_get_contents($server->path('a.php')), $how);
+            $this->assertFileExists($cache->path('a.php'));
+            $this->assertSame(0, $this->asked('Nothing to replace'), $how.': nor said, over a list it was not asked for');
+        }
+    }
+
+    /** A replace still waiting on fetches does not run over the list a newer search put in its place. */
     public function testANewSearchCancelsAReplaceWaitingOnFetches(): void
     {
         [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n", 'b.php' => "<?php // other needle\n"]);
@@ -205,6 +279,11 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertFileExists($cache->path('a.php'));
     }
 
+    /**
+     * Only the files a replace rewrites are fetched — not one whose every
+     * match is left out — and only those refused for THIS try are named:
+     * an older one's late refusal is not.
+     */
     public function testAReplaceFetchesAndNamesOnlyTheFilesItRewrites(): void
     {
         [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n", 'b.php' => "<?php // needle\n"]);
@@ -230,6 +309,7 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertFileExists($cache->path('a.php'));
     }
 
+    /** Over a list that may be short, Replace All says why and asks again first: what is listed is replaced, not the rest. */
     public function testAReplaceOverAListThatMayBeShortAsksFirst(): void
     {
         [$server, $controller, $cache] = $this->shortSearchOnAServer();
@@ -251,6 +331,7 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertSame("<?php // found\n", \file_get_contents($server->path('a.php')), 'asked again: replaced');
     }
 
+    /** An empty replacement over a list that may be short: one ask names both. */
     public function testAnEmptyReplacementOverAListThatMayBeShortAsksOnceForBoth(): void
     {
         [$server, $controller, $cache] = $this->shortSearchOnAServer();
@@ -265,6 +346,11 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertSame("<?php // \n", \file_get_contents($server->path('a.php')), 'asked once: deleted');
     }
 
+    /**
+     * Every file one the server would not send: none rewritten — not even a
+     * placeholder, which a pattern matching an empty line would write into
+     * and send over theirs — and each named.
+     */
     public function testAReplaceWhoseFilesTheServerWouldNotSendWritesNone(): void
     {
         [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n"]);
@@ -283,6 +369,7 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertSame("<?php // needle\n", \file_get_contents($server->path('a.php')));
     }
 
+    /** The only file one the server would not send: named, not "nothing to replace" — and the next Alt+A asks for it again. */
     public function testAReplaceRefusedItsOnlyFileNamesItAndTheNextAsksAgain(): void
     {
         [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n"]);
@@ -300,6 +387,7 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->await(static fn (): bool => "<?php // found\n" === \file_get_contents($server->path('a.php')), what: 'asked for again, and replaced');
     }
 
+    /** A file the server will not send is left alone, and named: the replace runs over the rest once every fetch has answered. */
     public function testAReplaceRunsOverWhatCameAndNamesWhatTheServerWouldNotSend(): void
     {
         [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n", 'b.php' => "<?php // needle\n"]);
@@ -318,6 +406,7 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $this->assertCount(1, \array_filter($transport->calls, static fn (string $call): bool => 'fetch a.php' === $call), 'not asked for again');
     }
 
+    /** A fetch that answers at once runs the replace from inside the first try — and only there, and says what it did. */
     public function testAReplaceWhoseFetchesAnswerAtOnceRunsOnce(): void
     {
         [$server, $cache, $transport, $controller] = $this->onAServer(['a.php' => "<?php // needle\n"]);

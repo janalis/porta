@@ -83,6 +83,7 @@ trait RunsProjectSearch
         );
     }
 
+    /** The modal's own panel text — it floats over the workspace now, not inside the editor's lines. */
     private function modal(): string
     {
         $placed = $this->editor->findModal->layout([0, 0, 40, 100], CaretVisibility::Shown, Density::Roomy);
