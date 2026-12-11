@@ -1108,8 +1108,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return \array_key_first(\array_filter([
                 'lands through a link' => Files::throughLink($this->realRoot, $at),
-                // In the project a placeholder is copied from the server's; what else is not here would arrive older, or empty.
-                'is not fetched yet' => !\in_array(false, [$this->unfetched($path), \in_array(true, [$this->nowhere($relative, $at), null === $this->placeholder($path)], strict: true)], strict: true),
+                'is not fetched yet' => !\in_array(false, [$this->nowhere($relative, $at), $this->unfetched($path)], strict: true),
             ]));
         };
     }

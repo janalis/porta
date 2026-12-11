@@ -268,46 +268,6 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame('mine', \file_get_contents($outside->path('docs/a.md')), 'all of it came: moved out');
     }
 
-    public function testAFolderNeverListedIsNotCopiedInTheProject(): void
-    {
-        $this->server->write('docs/sub/s.md', content: 's');
-        $files = $this->transport->filesystem($this->cache->dir);
-        $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('docs')); // docs/sub here, never listed
-
-        try {
-            $files->copy($this->cache->path('docs/sub'), $this->cache->path('docs/copy'));
-            $this->fail('copied');
-        } catch (IOException $e) {
-            $this->assertSame($this->cache->path('docs/sub'), $e->getPath(), 'not all of it here: it would arrive empty');
-        }
-        $this->assertDirectoryDoesNotExist($this->server->path('docs/copy'), 'nor made there');
-    }
-
-    public function testAFileWhoseNewerCopyIsNotHereIsNotCopiedInTheProject(): void
-    {
-        $files = $this->newerCopyRefused();
-
-        try {
-            $files->copy($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
-            $this->fail('copied');
-        } catch (IOException $e) {
-            $this->assertSame($this->cache->path('docs/a.md'), $e->getPath(), 'what is here is older than the server\'s');
-        }
-        $this->assertFileDoesNotExist($this->server->path('docs/b.md'), 'not sent');
-    }
-
-    public function testAPlaceholderIsCopiedInTheProjectFromTheServer(): void
-    {
-        $files = $this->transport->filesystem($this->cache->dir);
-        $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('docs'));
-
-        $files->copy($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
-
-        $this->assertSame('a', \file_get_contents($this->server->path('docs/b.md')), 'the server\'s bytes');
-    }
-
     public function testAFileBehindSavedOverMovesOutAsSoonAsTheSaveLands(): void
     {
         $files = $this->newerCopyRefused();

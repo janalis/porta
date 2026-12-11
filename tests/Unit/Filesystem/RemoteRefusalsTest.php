@@ -825,7 +825,6 @@ final class RemoteRefusalsTest extends TestCase
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('docs')); // all of it here: copied whole
         $this->transport->fail['made'] = 'denied';
         $files->mkdir($this->cache->path('made'));
         $this->assertDirectoryDoesNotExist($this->server->path('made'), 'refused');
