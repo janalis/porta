@@ -120,7 +120,8 @@ if ($opt['upload']) {
     }
 } elseif ($opt['head']) {
     // FAKE_FTP_HEAD_DENIED, when set, is a server that will not say whether a file is there.
-    '' === (string) getenv('FAKE_FTP_HEAD_DENIED') || fail(9, 'Server denied you to change to the given directory');
+    '' === (string) getenv('FAKE_FTP_HEAD_DENIED') || fail(8, 'Weird server reply');
+    is_dir(dirname($path)) || fail(9, 'Server denied you to change to the given directory');
     is_file($path) || fail(19, 'Given file does not exist');
     clearstatcache();
     $out = 'Last-Modified: '.gmdate('D, d M Y H:i:s', (int) filemtime($path))." GMT\r\nContent-Length: ".filesize($path)."\r\nAccept-ranges: bytes\r\n";

@@ -168,7 +168,8 @@ final class FtpTransport extends CommandTransport
     {
         $this->curl(['--head'], $this->url($path), function (int $code, string $out, string $err) use ($path, $bytes, $done): void {
             match (true) {
-                \in_array($code, self::GONE, strict: true) => $this->upload($path, $bytes, $done),
+                // Its folder not there either (9: no CWD into it) — the upload makes it.
+                \in_array($code, [...self::GONE, 9], strict: true) => $this->upload($path, $bytes, $done),
                 0 === $code => $done(null), // something there: someone else's
                 default => $done(self::failure($code, $err)),
             };

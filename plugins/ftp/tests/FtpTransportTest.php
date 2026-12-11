@@ -219,6 +219,12 @@ final class FtpTransportTest extends TestCase
         $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')));
         $this->assertInstanceOf(RemoteStamp::class, $this->answer(fn (\Closure $done) => $this->transport->put('deep/new.txt', bytes: "fresh\n", expected: RemoteStamp::absent(), done: $done)));
         $this->assertSame("fresh\n", \file_get_contents($this->server->path('deep/new.txt')));
+        $this->assertInstanceOf(
+            RemoteStamp::class,
+            $this->answer(fn (\Closure $done) => $this->transport->put('new/dir/x.txt', bytes: 'x', expected: RemoteStamp::absent(), done: $done)),
+            'its folder not there yet: nothing there, made',
+        );
+        $this->assertSame('x', \file_get_contents($this->server->path('new/dir/x.txt')));
 
         \putenv('FAKE_FTP_DOWN=1');
         try {
@@ -233,7 +239,7 @@ final class FtpTransportTest extends TestCase
         } finally {
             \putenv('FAKE_FTP_HEAD_DENIED');
         }
-        $this->assertSame('curl: (9) Server denied you to change to the given directory', $answer, 'not told whether one is there: not written');
+        $this->assertSame('curl: (8) Weird server reply', $answer, 'not told whether one is there: not written');
         $this->assertFileDoesNotExist($this->server->path('other.txt'));
     }
 

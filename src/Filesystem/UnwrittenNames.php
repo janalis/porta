@@ -37,6 +37,12 @@ final class UnwrittenNames
         return $new;
     }
 
+    /** Whether $relative is said: a name the server has, which could not be written here. */
+    public function has(string $relative): bool
+    {
+        return \array_key_exists($relative, $this->said[RemotePaths::parent($relative)] ?? []);
+    }
+
     /** $relative alone, written here: no longer said — an entry it leaves empty goes with it. */
     public function unsay(string $relative): void
     {

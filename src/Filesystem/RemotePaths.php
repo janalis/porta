@@ -355,6 +355,23 @@ final class RemotePaths
         return $made || true === ($written[$relative] ?? null);
     }
 
+    /**
+     * What $target and, $from being a folder, what it holds would be at
+     * $target, that is new: not $seen — here, or known as the server's.
+     * Nothing for no $target.
+     *
+     * @param \Closure(string): bool $seen
+     *
+     * @return list<string>
+     */
+    public static function fresh(?string $target, string $from, \Closure $seen): array
+    {
+        $under = \is_dir($from) ? self::tree($from) : []; // through a link nothing is sent: what is under it is never asked
+        $paths = null === $target ? [] : [$target, ...\array_map(static fn (string $relative): string => self::join($target, $relative), $under)];
+
+        return \array_values(\array_filter($paths, static fn (string $path): bool => !$seen($path)));
+    }
+
     /** {@see RemoteStamp::absent()} for a file $new here, to a $transport that refuses then; else $otherwise. */
     // @mago-expect lint:no-boolean-flag-parameter -- whether the file is new is the one fact told
     public static function against(bool $new, RemoteTransport $transport, ?RemoteStamp $otherwise): ?RemoteStamp

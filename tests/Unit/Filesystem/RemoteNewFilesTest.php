@@ -82,6 +82,49 @@ final class RemoteNewFilesTest extends TestCase
         $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')));
     }
 
+    /** Known to the index, a file whose copy here went is the server's: a save is checked against its stamp, not refused. */
+    public function testAFileTheIndexKnowsIsNotNewThoughItsCopyHereWent(): void
+    {
+        $files = $this->files();
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        \unlink($this->cache->path('README.md'));
+
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine');
+
+        $this->assertSame('mine', \file_get_contents($this->server->path('README.md')));
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'no conflict said');
+    }
+
+    /** A folder copied into one here: each file it brings is new or not by itself — not by its folder. */
+    public function testAFolderCopiedIntoOneHereSendsEachNewFileAgainstNothing(): void
+    {
+        $files = $this->files();
+        $files->mkdir($this->cache->path('dst')); // the server's folder, never listed here
+        $files->mkdir($this->cache->path('src'));
+        \file_put_contents($this->cache->path('src/keep.md'), data: 'mine');
+
+        $files->copy($this->cache->path('src'), $this->cache->path('dst'));
+
+        $this->assertSame('keep', \file_get_contents($this->server->path('dst/keep.md')), 'theirs stands');
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
+    }
+
+    /** Moved in over a new file not yet sent: what lands there is new still. */
+    public function testAMoveInOverANewFileNotYetSentIsNewStill(): void
+    {
+        $outside = new TempProject(['a.md' => 'from outside']);
+        $files = $this->files();
+        $files->mkdir($this->cache->path('docs'));
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'ahead');
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
+
+        $files->rename($outside->path('a.md'), $this->cache->path('docs/a.md'), overwrite: true);
+        $this->transport->release();
+
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')));
+    }
+
     public function testATransportThatDoesNotSayItRefusesIsSentNoStampAsBefore(): void
     {
         $this->transport->refusesOverwrite = false;
