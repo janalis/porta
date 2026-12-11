@@ -18,6 +18,7 @@ use Porta\Tests\Support\TempProject;
 use Porta\Tests\Support\TestTui;
 use Porta\Widget\StatusBarWidget;
 use Porta\Workbench\NotificationLog;
+use Revolt\EventLoop;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Filesystem as Disk;
@@ -445,6 +446,56 @@ final class RemoteNotWrittenTest extends TestCase
         $this->walkLanded();
 
         $this->assertSame([], \array_filter(self::notWritten($log), static fn (string $said): bool => \str_contains($said, 'many/0.dat')), 'gone from the server: nothing to say of it');
+    }
+
+    public function testAWalkSaysNothingOfANameAListingAskedBetweenItsChunksNoLongerHas(): void
+    {
+        $this->server->write('more/0.txt', content: '');
+        foreach (\range(1, 500) as $i) {
+            \touch($this->server->path("more/{$i}.txt")); // a third chunk
+        }
+        [$files, , $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
+        $this->transport->hold = true;
+        $this->transport->actNow = true; // each read as asked, answered later
+        $files->poll(); // the walk's prelude: composer.json
+        $this->transport->held[0](); // composer.json
+        $this->transport->held[1](); // the link is up: the walk asked
+        $this->transport->held[2](); // its first chunk lands
+        \unlink($this->server->path('many/99.dat')); // in its second chunk: the server's, gone
+        $files->listed($this->cache->path('many')); // asked after the walk's answer: without it
+
+        EventLoop::defer(fn () => $this->transport->held[3]()); // after the second chunk, before the third
+        $this->transport->hold = false;
+        $this->walkLanded();
+
+        $this->assertSame([], \array_filter(self::notWritten($log), static fn (string $said): bool => \str_contains($said, 'many/99.dat')), 'gone from the server: nothing to say of it');
+    }
+
+    public function testAWalkSaysNothingOfWhatWeMadeThereSince(): void
+    {
+        [$files, $disk, $log] = $this->walkingOntoAFullDisk();
+
+        $disk->fail = []; // room for ours
+        $files->dumpFile($this->cache->path('many/0.dat'), 'ours');
+        $disk->fail = ['.dat'];
+        $this->walkLanded();
+
+        $said = self::notWritten($log);
+        $this->assertNotSame([], $said);
+        $this->assertSame([], \array_filter($said, static fn (string $card): bool => \str_contains($card, 'many/0.dat')), 'ours, written: nothing to say of it');
+    }
+
+    public function testAWalkSaysNothingOfWhatWasInAFolderMovedOverSince(): void
+    {
+        [$files, $disk, $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
+        $disk->fail = ['.dat', 'docs/a.md'];
+        $files->poll(); // the walk: its first chunk fails docs/a.md
+
+        \unlink($this->server->path('docs/a.md')); // the server's docs empty: a folder may be moved over it
+        $files->rename($this->cache->path('dst'), $this->cache->path('docs'), overwrite: true);
+        $this->walkLanded();
+
+        $this->assertSame([], \array_filter(self::notWritten($log), static fn (string $card): bool => \str_contains($card, 'docs/a.md')), 'moved over: nothing of it to say');
     }
 
     /**

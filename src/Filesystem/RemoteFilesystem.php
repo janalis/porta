@@ -637,6 +637,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 return;
             }
             /** @var list<RemoteEntry> $answer */
+            $this->order->walkAnswered();
             $this->landWalked($answer, $asked, $ask);
         });
     }
@@ -674,7 +675,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if ([] === $entries) {
             // Once, the walk landed — not a card each chunk — what still fails, not in a folder gone since.
             $this->notWritten(\array_values(\array_filter(
-                $this->order->stillFailing(),
+                $this->order->takeFailing(),
                 fn (string $relative): bool => \is_dir($this->absolute(RemotePaths::parent($relative))),
             )));
             $this->order->walkLanded($ask);
@@ -828,6 +829,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $this->unwrittenSaid = RemotePaths::without($this->unwrittenSaid, $relative);
         $this->unsay($relative);
+        $this->order->forget($relative);
     }
 
     /** $relative alone, no longer said not written: an entry left empty goes at the next {@see notWritten()}. */
@@ -1387,6 +1389,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $make();
         } finally {
             $made = \array_filter($absent, fn (string $folder): bool => RemotePaths::present($this->absolute($folder)));
+            \array_map($this->order->wrote(...), $made); // ours, here: not what the walk could not write
             $cleared = \array_filter(\array_map($this->index->madeAnew(...), $made));
             \array_map($this->index->save(...), \array_filter([[] !== $cleared]));
         }

@@ -9,7 +9,9 @@ namespace Porta\Filesystem;
  * the walk says of a folder whose listing was asked after it, and has landed,
  * is older than what is here now — a file the server made a folder since is
  * not made a file again. And whether the walk, once a session, was asked;
- * and which listed folders the poll asks next, in turn.
+ * what it could not write, until written here or a listing of its folder
+ * asked after its answer came lands; and which listed folders the poll
+ * asks next, in turn.
  */
 final class ListingOrder
 {
@@ -28,8 +30,11 @@ final class ListingOrder
     /** @var array<array-key, int> folder => the number of its listing that landed last */
     private array $landed = [];
 
-    /** @var array<array-key, int> what the walk could not write => the last number asked as it failed: said as it lands */
+    /** @var array<array-key, true> what the walk could not write: said as it lands */
     private array $failing = [];
+
+    /** The last number asked as the walk's answer came: a listing asked after was served after it. */
+    private int $answered = 0;
 
     /** Where the poll's rotation through the folders listed goes on from. */
     private int $cursor = 0;
@@ -81,6 +86,7 @@ final class ListingOrder
     public function walkAgain(): void
     {
         $this->walked = false;
+        $this->failing = [];
         $this->held = [];
         $this->saves = [];
     }
@@ -131,10 +137,16 @@ final class ListingOrder
         $this->landed[$dir] = $ask;
     }
 
-    /** The walk could not write $relative, now. */
+    /** The walk's answer came, now. */
+    public function walkAnswered(): void
+    {
+        $this->answered = $this->asks;
+    }
+
+    /** The walk could not write $relative. */
     public function failed(string $relative): void
     {
-        $this->failing[$relative] = $this->asks;
+        $this->failing[$relative] = true;
     }
 
     /** $relative is written here, by whatever: the walk's failure of it is over. */
@@ -143,17 +155,23 @@ final class ListingOrder
         unset($this->failing[$relative]);
     }
 
+    /** $relative, and all under it, gone or moved here: what the walk could not write there is over. */
+    public function forget(string $relative): void
+    {
+        $this->failing = RemotePaths::without($this->failing, $relative);
+    }
+
     /**
-     * What the walk could not write, as it lands: not what was written since,
-     * nor what is in a folder whose listing asked after it failed has landed —
-     * that listing said it, or the server no longer has it. One asked before
-     * may never have had it: it ends nothing.
+     * What the walk could not write, taken as it lands: not what was written
+     * since, nor what is in a folder whose listing asked after the walk's
+     * answer came has landed — that listing said it, or the server no longer
+     * has it. One asked before may never have had it: it ends nothing.
      *
      * @return list<string>
      */
-    public function stillFailing(): array
+    public function takeFailing(): array
     {
-        $failing = \array_filter($this->failing, fn (int $at, int|string $relative): bool => !$this->newerThan(RemotePaths::parent((string) $relative), $at), \ARRAY_FILTER_USE_BOTH);
+        $failing = \array_filter($this->failing, fn (int|string $relative): bool => !$this->newerThan(RemotePaths::parent((string) $relative), $this->answered), \ARRAY_FILTER_USE_KEY);
         $this->failing = [];
 
         return RemotePaths::paths($failing);
