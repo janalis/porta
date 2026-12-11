@@ -93,9 +93,10 @@ register_shutdown_function(static function () use ($composerHome): void {
 // GIT_CONFIG_COUNT=1, core.fsmonitor=false, for what its scripts run — so
 // under `composer verify`, and not under a bare phpunit, every git a test
 // runs read it, and a test of what git configuration Porta turns off saw it
-// turned off already (measured). Each test says what git reads; none of it
-// comes from what ran the suite. Symfony's Process passes $_SERVER and $_ENV
-// on as well as getenv(): all three are cleared.
+// turned off already (measured). The settings handed down that way are
+// cleared — not the rest of git's environment (GIT_DIR and the like).
+// Symfony's Process passes $_SERVER and $_ENV on as well as getenv(): all
+// three are cleared.
 foreach (array_keys([...getenv(), ...$_SERVER, ...$_ENV]) as $name) {
     if (1 !== preg_match('/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS)$/', $name)) {
         continue;
