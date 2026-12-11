@@ -1060,9 +1060,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
                 return;
             }
-            if ($this->ours($relative) || $this->marks->overtaken($relative, $asked)) {
+            if (\in_array(true, [$this->ours($relative), $this->marks->overtaken($relative, $asked), \is_dir($this->absolute($relative))], strict: true)) {
                 // A change of ours is on its way, or made since it was asked — the file, or a folder above
-                // it, written, moved or removed: the server's copy is not the latest — ours, here, is (a
+                // it, written, moved or removed — or a listing since landed a folder there: the server's
+                // copy is not the latest — ours, here, is (a
                 // placeholder, or nothing at all, is not): the tab opens it, or gives up.
                 $this->settle($relative, $then, $failed);
 

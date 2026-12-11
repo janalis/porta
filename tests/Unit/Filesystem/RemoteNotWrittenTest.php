@@ -268,6 +268,32 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame('mine', \file_get_contents($outside->path('docs/a.md')), 'all of it came: moved out');
     }
 
+    public function testAFetchAnsweredOnceItsFileIsAFolderHereSaysNothingOfIt(): void
+    {
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, log: $log);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $this->transport->hold = true;
+        $this->transport->actNow = true; // the fetch reads the file as it was asked
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $fetch = \array_pop($this->transport->held);
+        new Disk()->remove($this->server->path('docs/a.md'));
+        $this->server->write('docs/a.md/inner.md', content: 'now a folder');
+        $this->transport->release();
+        $this->transport->calls = [];
+        $round = 0;
+        while (!\is_dir($this->cache->path('docs/a.md'))) {
+            $files->poll(); // docs listed: a.md a folder there, so here
+            $this->assertLessThan(50, ++$round, 'never a folder here');
+        }
+
+        $fetch(); // the file, as it was
+
+        $this->assertSame([], \array_filter(\array_column($log->entries(), column_key: 'text'), static fn (string $text): bool => \str_starts_with($text, '✗')), 'overtaken: nothing to say');
+        $this->assertDirectoryExists($this->cache->path('docs/a.md'), 'the folder stands');
+    }
+
     public function testAFileBehindSavedOverMovesOutAsSoonAsTheSaveLands(): void
     {
         $files = $this->newerCopyRefused();
