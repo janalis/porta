@@ -374,7 +374,8 @@ the server refused is asked again `RETRY_POLLS` later.
 **Plugins activate after the tree is first built.** So `listed()` with no
 transport yet remembers the directory, and `Ide::run()` defers one `poll()` that
 lists it. After that, `poll()` runs on a `POLL_SECONDS` timer. It re-lists the
-directories of open buffers first and then the rest in turn. A fetched file
+directories of open buffers, in turn when there are more than its batch, and
+every other poll leaves one slot to the rest in turn (`ListingOrder::poll()`). A fetched file
 whose stamp moved is fetched again, and the ordinary reconciler reloads it or
 flags it as changed under the edit.
 

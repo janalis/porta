@@ -42,13 +42,17 @@ final class ListingOrder
     /** The same, for its turn through the folders of what is open. */
     private ?string $opened = null;
 
+    /** How many polls were asked: every other one keeps a slot for the rotation. */
+    private int $polls = 0;
+
     /**
      * What each poll lists, $batch at most: the folders of what is open
-     * first — each in turn when there are more of them than one slot short
-     * of the batch — and that last slot, at least, when there is any, to the
-     * rotation through the rest of $listed, each poll on from where the last
-     * left off: every folder in turn, neither starving the other. Neither
-     * holds what has a change of ours on its way: its slot goes on.
+     * first, each in turn by name when there are more of them than slots —
+     * but every other poll keeps one slot, when there is any other, for the
+     * rotation through the rest of $listed, each on after the folder it
+     * listed last: every folder in turn, neither starving the other, what is
+     * open listed the more often. Neither holds what has a change of ours on
+     * its way: its slot goes on.
      *
      * @param list<string> $open
      * @param list<string> $listed
@@ -58,7 +62,8 @@ final class ListingOrder
     public function poll(array $open, array $listed, int $batch): array
     {
         $rest = \array_values(\array_diff($listed, $open));
-        $next = self::turn($open, \max(0, \min(\count($open), $batch - \min(\count($rest), 1))), $this->opened);
+        $kept = [] !== $rest && 1 === (++$this->polls % 2) ? 1 : 0;
+        $next = self::turn($open, $batch - $kept, $this->opened);
         $this->opened = \array_last($next) ?? $this->opened;
         $rotated = self::turn($rest, $batch - \count($next), $this->rotated);
         $this->rotated = \array_last($rotated) ?? $this->rotated;
@@ -235,7 +240,7 @@ final class ListingOrder
         $after = \array_filter($folders, static fn (string $folder): bool => null !== $last && \strcmp($folder, $last) > 0);
         $round = [...$after, ...\array_diff($folders, $after)];
 
-        return \array_slice($round, offset: 0, length: \max(0, $batch));
+        return \array_slice($round, offset: 0, length: $batch);
     }
 
     /** Whether a listing of $dir asked after $ask has landed. */

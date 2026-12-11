@@ -487,7 +487,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * Re-list a few directories, so a change made on the server shows up:
-     * the ones holding an open file first, then the others in turn. Run on
+     * the ones holding an open file, every other poll leaving a slot to the
+     * others in turn ({@see ListingOrder::poll()}). Run on
      * {@see \Porta\Ide}'s timer every {@see POLL_SECONDS}, and once as the
      * loop starts. A local project has no transport, and a slow server gets
      * no second round while the first is still out.
@@ -542,7 +543,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         // Nor here: once its change is answered, it is in the rotation again.
         $due = static fn (string $dir): bool => !$onItsWay($dir);
-        $open = \array_values(\array_filter(\array_unique($dirs), $due));
+        // Nor one the server refused: asked again RETRY_POLLS later, open or not.
+        $open = \array_values(\array_filter(\array_unique($dirs), fn (string $dir): bool => $due($dir) && !\array_key_exists($dir, $this->retry)));
         foreach ($this->order->poll($open, \array_values(\array_filter(RemotePaths::paths($this->listed), $due)), self::POLL_BATCH) as $dir) {
             $this->list($transport, $dir);
         }

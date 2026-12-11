@@ -104,7 +104,7 @@ final class ListingOrderTest extends TestCase
         $this->assertSame(['d', 'e'], $named->poll([], ['a', 'b', 'c', 'd', 'e'], batch: 2), 'a poll that rotated nothing keeps its place');
     }
 
-    public function testWhatIsOpenTakesAllButOneSlotOfAPollInTurnAndTheRotationTheRest(): void
+    public function testWhatIsOpenTakesItsTurnsAndEveryOtherPollLeavesASlotToTheRest(): void
     {
         $order = new ListingOrder();
         $polls = [];
@@ -112,7 +112,7 @@ final class ListingOrderTest extends TestCase
             $polls[] = $order->poll(['x', 'y'], ['a', 'b', 'x', 'c'], batch: 2);
         }
 
-        $this->assertSame([['x', 'a'], ['y', 'b'], ['x', 'c'], ['y', 'a']], $polls, 'open folders in turn, the rest each in turn — none skipped');
+        $this->assertSame([['x', 'a'], ['y', 'x'], ['y', 'b'], ['x', 'y']], $polls, 'open folders in turn, every other poll a slot to the rest in turn — none skipped');
         $one = new ListingOrder();
         $this->assertSame(['x', 'a'], $one->poll(['x'], ['a', 'b', 'c'], batch: 2));
         $this->assertSame(['x', 'b'], $one->poll(['x'], ['a', 'b', 'c'], batch: 2), 'the rotation on by its own share: b is not skipped');
@@ -120,7 +120,9 @@ final class ListingOrderTest extends TestCase
         $this->assertSame(['', 'src'], new ListingOrder()->poll(['', 'src'], ['', 'src'], batch: 2), 'all listed open: nothing else to rotate, no slot kept');
         $more = new ListingOrder();
         $this->assertSame(['w', 'x', 'a'], $more->poll(['x', 'w', 'z', 'y'], ['a'], batch: 3));
-        $this->assertSame(['y', 'z', 'a'], $more->poll(['x', 'w', 'z', 'y'], ['a'], batch: 3), 'on after the last of them');
-        $this->assertSame(['a'], new ListingOrder()->poll([], ['a'], batch: 1), 'a batch of one: the rotation\'s');
+        $this->assertSame(['y', 'z', 'w'], $more->poll(['x', 'w', 'z', 'y'], ['a'], batch: 3), 'on after the last of them, all slots theirs this time');
+        $single = new ListingOrder();
+        $this->assertSame(['a'], $single->poll(['x'], ['a'], batch: 1), 'a batch of one: the rotation\'s every other poll');
+        $this->assertSame(['x'], $single->poll(['x'], ['a'], batch: 1), 'and what is open the next');
     }
 }
