@@ -650,9 +650,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * since is not made a file again.
      *
      * @param list<RemoteEntry> $entries
-     * @param array<array-key, int> $failed what the chunks before could not write, as of when ({@see ListingOrder::landings()}): said once, as the walk lands
      */
-    private function landWalked(array $entries, int $asked, int $ask, array $failed = []): void
+    private function landWalked(array $entries, int $asked, int $ask): void
     {
         foreach (\array_splice($entries, offset: 0, length: self::WALK_CHUNK) as $entry) {
             // Not in a folder a newer listing has seen, nor in one not here as it lands — gone or made a file
@@ -669,30 +668,21 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if (\in_array(true, $skipped, strict: true)) {
                 continue;
             }
-            $refused = $this->land($entry->name, $entry);
-            $failed += null === $refused ? [] : [$refused => $this->order->landings()];
+            \array_map($this->order->failed(...), \array_filter([$this->land($entry->name, $entry)], \is_string(...)));
         }
         $this->index->save();
         if ([] === $entries) {
-            // Once, the walk landed — not a card each chunk. Not what is in a folder gone since, nor what a
-            // listing that landed after it failed wrote — one that did not have it, asked before, ends nothing.
-            $this->notWritten(\array_map(
-                \strval(...),
-                \array_keys(\array_filter(
-                    $failed,
-                    fn (int $at, int|string $relative): bool => (
-                        \is_dir($this->absolute(RemotePaths::parent((string) $relative)))
-                        && (!$this->order->landedSince(RemotePaths::parent((string) $relative), $at) || !RemotePaths::present($this->absolute((string) $relative)))
-                    ),
-                    \ARRAY_FILTER_USE_BOTH,
-                )),
-            ));
+            // Once, the walk landed — not a card each chunk — what still fails, not in a folder gone since.
+            $this->notWritten(\array_values(\array_filter(
+                $this->order->stillFailing(),
+                fn (string $relative): bool => \is_dir($this->absolute(RemotePaths::parent($relative))),
+            )));
             $this->order->walkLanded($ask);
             $this->files->refresh();
 
             return;
         }
-        EventLoop::defer(fn () => $this->landWalked($entries, $asked, $ask, $failed));
+        EventLoop::defer(fn () => $this->landWalked($entries, $asked, $ask));
     }
 
     /**
@@ -844,6 +834,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function unsay(string $relative): void
     {
         unset($this->unwrittenSaid[RemotePaths::parent($relative)][$relative]);
+        $this->order->wrote($relative);
     }
 
     private function landDirectory(string $relative): void

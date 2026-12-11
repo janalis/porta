@@ -282,7 +282,15 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame(['Could not write docs/a.md', 'Could not write docs/a.md'], self::notWritten($log));
     }
 
-    public function testAListingAskedBeforeTheWalkThatDidNotHaveANameEndsNothingOfIt(): void
+    /** @return iterable<string, array{string}> why the walk cannot write the server's new name */
+    public static function whyNotWritten(): iterable
+    {
+        yield 'the disk is full' => ['full'];
+        yield 'the user\'s folder stands there' => ['theirs'];
+    }
+
+    #[DataProvider('whyNotWritten')]
+    public function testAListingAskedBeforeTheWalkThatDidNotHaveANameEndsNothingOfIt(string $why): void
     {
         [$files, , $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
         $this->transport->hold = true;
@@ -290,6 +298,10 @@ final class RemoteNotWrittenTest extends TestCase
         $files->poll(); // the walk's prelude: composer.json
         $files->listed($this->cache->path('many')); // asked before the server made one more
         $this->server->write('many/0-new.dat', content: 'new'); // in the walk's first chunk
+        if ('theirs' === $why) {
+            \mkdir($this->cache->path('many/0-new.dat'));
+            \file_put_contents($this->cache->path('many/0-new.dat/mine.txt'), 'mine');
+        }
         $this->transport->held[0](); // composer.json
         $this->transport->held[2](); // the link is up: the walk asked
         $this->assertSame('walk ', \array_last($this->transport->calls));
@@ -414,6 +426,25 @@ final class RemoteNotWrittenTest extends TestCase
         $this->walkLanded();
 
         $this->assertSame([], self::notWritten($log), 'written before the walk landed: nothing of it to say');
+    }
+
+    public function testAWalkSaysNothingOfANameAListingAskedSinceNoLongerHas(): void
+    {
+        [$files, , $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
+        $this->transport->hold = true;
+        $this->transport->actNow = true; // each read as asked, answered later
+        $files->poll(); // the walk's prelude: composer.json
+        $this->transport->held[0](); // composer.json
+        $this->transport->held[1](); // the link is up: the walk asked
+        $this->transport->held[2](); // its first chunk fails many/0.dat
+        \unlink($this->server->path('many/0.dat')); // the server's, gone
+
+        $files->listed($this->cache->path('many')); // asked since: without it
+        $this->transport->held[3]();
+        $this->transport->hold = false;
+        $this->walkLanded();
+
+        $this->assertSame([], \array_filter(self::notWritten($log), static fn (string $said): bool => \str_contains($said, 'many/0.dat')), 'gone from the server: nothing to say of it');
     }
 
     /**

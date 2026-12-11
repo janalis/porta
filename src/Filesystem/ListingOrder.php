@@ -28,11 +28,8 @@ final class ListingOrder
     /** @var array<array-key, int> folder => the number of its listing that landed last */
     private array $landed = [];
 
-    /** How many listings have landed: what landed after a moment is told by it. */
-    private int $landings = 0;
-
-    /** @var array<array-key, int> folder => {@see $landings} as its listing landed last */
-    private array $landedAt = [];
+    /** @var array<array-key, int> what the walk could not write => the last number asked as it failed: said as it lands */
+    private array $failing = [];
 
     /** Where the poll's rotation through the folders listed goes on from. */
     private int $cursor = 0;
@@ -132,19 +129,34 @@ final class ListingOrder
     public function landed(string $dir, int $ask): void
     {
         $this->landed[$dir] = $ask;
-        $this->landedAt[$dir] = ++$this->landings;
     }
 
-    /** Now, in landings: {@see landedSince()} tells what landed after it. */
-    public function landings(): int
+    /** The walk could not write $relative, now. */
+    public function failed(string $relative): void
     {
-        return $this->landings;
+        $this->failing[$relative] = $this->asks;
     }
 
-    /** Whether a listing of $dir — asked whenever — landed after $landing. */
-    public function landedSince(string $dir, int $landing): bool
+    /** $relative is written here, by whatever: the walk's failure of it is over. */
+    public function wrote(string $relative): void
     {
-        return ($this->landedAt[$dir] ?? 0) > $landing;
+        unset($this->failing[$relative]);
+    }
+
+    /**
+     * What the walk could not write, as it lands: not what was written since,
+     * nor what is in a folder whose listing asked after it failed has landed —
+     * that listing said it, or the server no longer has it. One asked before
+     * may never have had it: it ends nothing.
+     *
+     * @return list<string>
+     */
+    public function stillFailing(): array
+    {
+        $failing = \array_filter($this->failing, fn (int $at, int|string $relative): bool => !$this->newerThan(RemotePaths::parent((string) $relative), $at), \ARRAY_FILTER_USE_BOTH);
+        $this->failing = [];
+
+        return RemotePaths::paths($failing);
     }
 
     /** Whether a listing of $dir asked after $ask has landed. */
