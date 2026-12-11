@@ -231,6 +231,8 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $controller->replaceAll('found');
 
         $this->assertSame(2, $this->asked('Alt+A again to replace what is listed'), 'asked again');
+        $controller->replaceAll("caf\xE9"); // not UTF-8: asked about all the same
+        $this->assertSame(3, $this->asked('Alt+A again to replace what is listed'));
         $this->assertSame("<?php // needle\n// needle\n", \file_get_contents($server->path('a.php')));
         $this->assertFileExists($cache->path('a.php'));
     }

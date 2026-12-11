@@ -594,7 +594,7 @@ final class ProjectSearchController
     private function replaceConfirmed(string $replacement, array $excluded = []): bool
     {
         $why = $this->lastSearchShort;
-        $asked = \json_encode([$replacement, $excluded], \JSON_THROW_ON_ERROR);
+        $asked = \serialize([$replacement, $excluded]); // any bytes: a replacement need not be UTF-8
         $confirmed = ('' !== $replacement && '' === $why) || $asked === $this->armedFor;
         $this->armedFor = $confirmed ? null : $asked;
         if (!$confirmed) {
