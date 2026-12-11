@@ -950,7 +950,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $gone = RemotePaths::goneHere($this->realRoot, $known); // what went, even halfway, and what had gone unseen
             $this->index->forgetEach($gone);
             \array_map($this->forgetListings(...), $relatives); // not the server's to list any more
-            \array_map($this->order->forget(...), $gone); // nor a newer copy of what went to come
+            \array_map($this->order->forget(...), $relatives); // nor a newer copy of what went to come, nor its refusals
             $this->unwrittenNames->forgetUnder($relatives); // what was said under them is not the server's any more
             $went($gone);
         }
@@ -1077,8 +1077,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $this->index->file($relative, $answer->stamp, fetched: true);
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
                     // Written: the stamp listed for it stays asked for — its own, nothing else's.
-                    $this->newer = \array_intersect_key($listedFor, [$relative => true]) + $this->newer;
-                    $this->order->written($relative, $listedFor[$relative] ?? null, $answer->stamp);
+                    // What came of what a listing found is what is asked for now: found again, it is not fetched again.
+                    $came = $this->order->written($relative, $listedFor[$relative] ?? null, $answer->stamp);
+                    $this->newer = \array_filter([$relative => $came]) + \array_intersect_key($listedFor, [$relative => true]) + $this->newer;
                 },
             );
             // Not written: what was here stays, under the stamp it had — asked for again, or a copy here

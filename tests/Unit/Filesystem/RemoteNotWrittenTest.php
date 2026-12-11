@@ -181,6 +181,20 @@ final class RemoteNotWrittenTest extends TestCase
         }
     }
 
+    public function testAFetchThatBroughtTheNewerOneFoundIsFetchedAgainWhenTheServerGoesBack(): void
+    {
+        [$files, $fetch] = $this->heldFetchThenFoundAt(120, fetchReads: 'as answered');
+        $fetch(); // brings what the second listing found: not behind
+        \touch($this->server->path('docs/a.md'), \time() + 60); // back as the first listing found it: a backup restored
+        $this->transport->calls = [];
+
+        foreach (\range(1, 3) as $round) {
+            $files->poll();
+        }
+
+        $this->assertContains('fetch docs/a.md', $this->transport->calls, 'what is here is not what the server has now');
+    }
+
     public function testAFileFoundBackAtTheStampItsFetchWasAskedForMovesOutOnceThatIsWritten(): void
     {
         [$files, $fetch] = $this->heldFetchThenFoundAt(120);
@@ -204,7 +218,7 @@ final class RemoteNotWrittenTest extends TestCase
      *
      * @return array{RemoteFilesystem, \Closure(): void} the fetch, to answer
      */
-    private function heldFetchThenFoundAt(int $next): array
+    private function heldFetchThenFoundAt(int $next, string $fetchReads = 'as asked'): array
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
@@ -212,19 +226,25 @@ final class RemoteNotWrittenTest extends TestCase
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
         \touch($this->server->path('docs/a.md'), \time() + 60);
         $this->transport->hold = true;
-        $this->transport->actNow = true; // each answer as it was when asked: the fetch brings what was there then
+        $this->transport->actNow = true; // each answer as it was when asked
         $this->transport->calls = [];
         $files->poll();
+        $round = 0;
         while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
+            $this->transport->actNow = 'as asked' === $fetchReads; // the fetch: what was there then, or as it is answered
             \array_shift($this->transport->held)(); // the listings land; the fetch of the newer one is held
+            $this->assertLessThan(50, ++$round, 'never fetched');
         }
+        $this->transport->actNow = true;
         $fetch = \array_pop($this->transport->held);
         \touch($this->server->path('docs/a.md'), \time() + $next);
         $this->transport->calls = [];
         $files->poll();
+        $round = 0;
         while (!\in_array('list docs', $this->transport->calls, strict: true)) {
             \array_shift($this->transport->held)();
             $files->poll();
+            $this->assertLessThan(50, ++$round, 'docs never listed');
         }
         $this->transport->hold = false;
         $this->transport->release(); // docs listed: found at $next
