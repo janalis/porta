@@ -110,7 +110,8 @@ final class RemotePaths
     }
 
     /**
-     * $keyed without what is at or under any of $relatives.
+     * $keyed without what is at or under any of $relatives — in one pass,
+     * each key's parents looked up: a listing may drop thousands of names.
      *
      * @template T
      *
@@ -121,11 +122,23 @@ final class RemotePaths
      */
     public static function withoutEach(array $keyed, array $relatives): array
     {
-        foreach ($relatives as $relative) {
-            $keyed = self::without($keyed, $relative);
-        }
+        $gone = \array_flip($relatives);
 
-        return $keyed;
+        return \array_filter(
+            $keyed,
+            static function (int|string $key) use ($gone): bool {
+                $path = (string) $key;
+                while (!\array_key_exists($path, $gone)) {
+                    if ('' === $path) {
+                        return true;
+                    }
+                    $path = self::parent($path);
+                }
+
+                return false;
+            },
+            \ARRAY_FILTER_USE_KEY,
+        );
     }
 
     /**

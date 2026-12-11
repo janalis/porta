@@ -1,0 +1,20 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Porta\Tests\Unit\Filesystem;
+
+use PHPUnit\Framework\TestCase;
+use Porta\Filesystem\RemotePaths;
+
+/** Path-keyed maps pruned by what went. */
+final class RemotePathsTest extends TestCase
+{
+    public function testWithoutEachDropsWhatIsAtOrUnderAnyOfThemAndNothingBesideThem(): void
+    {
+        $keyed = ['a' => 1, 'a/b' => 2, 'a/b/c' => 3, 'ab' => 4, 'c/d' => 5, '' => 6, '7' => 7];
+
+        $this->assertSame(['ab' => 4, '' => 6, 7 => 7], RemotePaths::withoutEach($keyed, ['a', 'c']));
+        $this->assertSame($keyed, RemotePaths::withoutEach($keyed, []));
+    }
+}

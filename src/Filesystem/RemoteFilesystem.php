@@ -801,7 +801,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * are tried by that folder's next listing (open buffers', then the
      * rotation's); a walk's land when their folder is listed — a walk is
      * not taken again, and re-listing every folder it failed in would send
-     * a server thousands of listings a poll while the disk stays full.
+     * a server thousands of listings a poll while the disk stays full. What
+     * the walk said in a folder never listed stays said until written,
+     * listed, or gone here. A fetch that cannot write is not this: its card
+     * answers its "Fetching…" one, in that slot ({@see wroteHere()}).
      *
      * @param list<?string> $failed
      */
@@ -816,7 +819,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         foreach ($named as $relative) {
             $this->unwrittenSaid[RemotePaths::parent($relative)][$relative] = true;
         }
-        $this->unwrittenSaid = \array_filter($this->unwrittenSaid, static fn (array $said): bool => [] !== $said);
         if ([] !== $new) {
             $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew([
                 ...$new,
@@ -836,7 +838,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** $relative alone, no longer said not written: an entry left empty goes at the next {@see notWritten()}. */
     private function unsay(string $relative): void
     {
-        unset($this->unwrittenSaid[RemotePaths::parent($relative)][$relative]);
+        $parent = RemotePaths::parent($relative);
+        $said = \array_diff_key($this->unwrittenSaid[$parent] ?? [], [$relative => true]);
+        unset($this->unwrittenSaid[$parent]);
+        $this->unwrittenSaid += \array_filter([$parent => $said]); // no entry kept empty: no pass over all of them to prune
         $this->order->wrote($relative);
     }
 
