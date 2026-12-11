@@ -235,8 +235,9 @@ final class FakeRemoteTransport extends RemoteTransport
         ?Filesystem $disk = null,
         ?NotificationLog $log = null,
         ?ToastCenter $toasts = null,
+        ?BufferManager $buffers = null,
     ): RemoteFilesystem {
-        return self::over($this, new RemoteSpec('ssh', 'example.org', '/srv'), $cacheDir, $status, $events, $disk, $log, $toasts);
+        return self::over($this, new RemoteSpec('ssh', 'example.org', '/srv'), $cacheDir, $status, $events, $disk, $log, $toasts, $buffers);
     }
 
     /** A remote project at $cacheDir served by $transport — a fake one, or a real one against a real server. */
@@ -249,6 +250,7 @@ final class FakeRemoteTransport extends RemoteTransport
         ?Filesystem $disk = null,
         ?NotificationLog $log = null,
         ?ToastCenter $toasts = null,
+        ?BufferManager $buffers = null,
     ): RemoteFilesystem {
         return new RemoteFilesystem(
             new ProjectLocation($spec),
@@ -265,7 +267,7 @@ final class FakeRemoteTransport extends RemoteTransport
             },
             new Notifier($status ?? new StatusBarWidget(), TestTui::create(), $log, $toasts),
             new Translator('en'),
-            new BufferManager(),
+            $buffers ?? new BufferManager(),
             new FileIndex($cacheDir),
             $events ?? new EventDispatcher(),
             $disk ?? new Filesystem(),

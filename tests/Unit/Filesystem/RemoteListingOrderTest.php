@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\Tests\Unit\Filesystem;
 
 use PHPUnit\Framework\TestCase;
+use Porta\Editor\BufferManager;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
@@ -73,6 +74,29 @@ final class RemoteListingOrderTest extends TestCase
 
         $this->assertSame(['list ', 'list docs'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'list '))), 'two a poll still');
         $this->transport->release();
+    }
+
+    public function testAnOpenFoldersRefusalHoldsItBackTillItLandsAgain(): void
+    {
+        $buffers = new BufferManager();
+        $files = $this->transport->filesystem($this->cache->dir, buffers: $buffers);
+        $files->listed($this->cache->dir);
+        $buffers->open($this->cache->path('docs/a.md'), content: '');
+        $this->transport->hold = true;
+        $this->transport->fail['docs'] = 'permission denied';
+        $files->listed($this->cache->path('docs'));
+        \array_shift($this->transport->held)(); // refused: the root is listed to say whether the link is lost
+        $this->transport->calls = [];
+
+        $files->poll();
+
+        $this->assertNotContains('list docs', $this->transport->calls, 'not asked again before it is said which');
+        $this->transport->release(); // refused, said: asked again later
+        $this->transport->hold = false;
+        $files->listed($this->cache->path('docs')); // the tree shows it again, and it lands
+        $this->transport->calls = [];
+        $files->poll();
+        $this->assertContains('list docs', $this->transport->calls, 'landed: in its turn again, not when its retry was due');
     }
 
     public function testWhatIsInAFolderMovedHereIsNotListedBeforeTheServerMovedIt(): void

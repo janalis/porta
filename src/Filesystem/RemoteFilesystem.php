@@ -704,12 +704,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 // Not seen any more either: refused, it is not the folder seen — gone or changed there, asked
                 // again later, not by every poll; lost with the link, it is listed again once the link is back.
                 unset($this->listed[$relative]);
+                $this->retry[$relative] ??= $this->polls + self::RETRY_POLLS; // not asked again while the link says which
                 $this->link->failed(
                     $transport,
                     $answer,
                     // Either answers later: about the folder where it is then — moved, its new name; gone, none.
                     function () use ($relative, $asked): void {
-                        $this->wanted += \array_fill_keys($this->where($relative, $asked), value: true); // the first poll once the link is back
+                        $now = $this->where($relative, $asked);
+                        $this->retry = \array_diff_key($this->retry, \array_flip($now)); // not refused: lost
+                        $this->wanted += \array_fill_keys($now, value: true); // the first poll once the link is back
                     },
                     function () use ($relative, $answer, $asked): void {
                         // Refused: asked again the next time the tree shows it,

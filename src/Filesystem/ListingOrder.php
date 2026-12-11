@@ -50,8 +50,7 @@ final class ListingOrder
      * first, each in turn by name when there are more of them than slots —
      * but every other poll keeps one slot, when there is any other, for the
      * rotation through the rest of $listed, each on after the folder it
-     * listed last: every folder in turn, neither starving the other, what is
-     * open listed the more often. Neither holds what has a change of ours on
+     * listed last: every folder in turn, neither starving the other. Neither holds what has a change of ours on
      * its way: its slot goes on.
      *
      * @param list<string> $open
@@ -240,7 +239,7 @@ final class ListingOrder
         $after = \array_filter($folders, static fn (string $folder): bool => null !== $last && \strcmp($folder, $last) > 0);
         $round = [...$after, ...\array_diff($folders, $after)];
 
-        return \array_slice($round, offset: 0, length: $batch);
+        return \array_slice($round, offset: 0, length: \max(0, $batch)); // none, not all but some, for a batch the kept slot outgrows
     }
 
     /** Whether a listing of $dir asked after $ask has landed. */

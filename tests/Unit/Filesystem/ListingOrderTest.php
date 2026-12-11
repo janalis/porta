@@ -121,6 +121,7 @@ final class ListingOrderTest extends TestCase
         $more = new ListingOrder();
         $this->assertSame(['w', 'x', 'a'], $more->poll(['x', 'w', 'z', 'y'], ['a'], batch: 3));
         $this->assertSame(['y', 'z', 'w'], $more->poll(['x', 'w', 'z', 'y'], ['a'], batch: 3), 'on after the last of them, all slots theirs this time');
+        $this->assertSame([], new ListingOrder()->poll(['x', 'y'], ['a'], batch: 0), 'a batch of none: none');
         $single = new ListingOrder();
         $this->assertSame(['a'], $single->poll(['x'], ['a'], batch: 1), 'a batch of one: the rotation\'s every other poll');
         $this->assertSame(['x'], $single->poll(['x'], ['a'], batch: 1), 'and what is open the next');

@@ -579,7 +579,13 @@ final class RemoteFilesystemTest extends TestCase
      */
     #[TestWith([['', 'a', 'b'], ['README.md', 'empty.txt'], 1, ['list ', 'list a']], 'open in one folder')]
     #[TestWith([['', 'a', 'b', 'c', 'd'], ['a/x', 'b/x', 'c/x'], 3, ['list a', 'list ', 'list b', 'list c', 'list a', 'list d']], 'open in more than a poll lists')]
-    #[TestWith([['', 'docs'], ['docs/a.md'], 1, ['list '], ['docs']], 'open in a folder refused')]
+    #[TestWith([
+        ['', 'docs'],
+        ['docs/a.md'],
+        11,
+        ['list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list docs', 'list docs', 'list '],
+        ['docs'],
+    ], 'open in a folder refused')]
     public function testAPollListsTwoDirectoriesEachOnceStarvingNone(array $listed, array $open, int $polls, array $expected, array $refused = []): void
     {
         $files = $this->files();
