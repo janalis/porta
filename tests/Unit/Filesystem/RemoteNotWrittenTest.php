@@ -169,28 +169,7 @@ final class RemoteNotWrittenTest extends TestCase
 
     public function testAFileFoundNewerAgainWhileItsFetchIsOnItsWayIsBehindTillTheNextOneIsWritten(): void
     {
-        $files = $this->transport->filesystem($this->cache->dir);
-        $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('docs'));
-        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
-        \touch($this->server->path('docs/a.md'), \time() + 60);
-        $this->transport->hold = true;
-        $this->transport->calls = [];
-        $files->poll();
-        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
-            \array_shift($this->transport->held)(); // the listings land; the fetch of the newer one is held
-        }
-        $fetch = \array_pop($this->transport->held);
-        \touch($this->server->path('docs/a.md'), \time() + 120); // newer still
-        $this->transport->calls = [];
-        $files->poll();
-        while (!\in_array('list docs', $this->transport->calls, strict: true)) {
-            \array_shift($this->transport->held)();
-            $files->poll();
-        }
-        \array_map(static fn (\Closure $answer) => $answer(), $this->transport->held); // docs listed: newer still found
-        $this->transport->held = [];
-        $this->transport->hold = false;
+        [$files, $fetch] = $this->heldFetchThenFoundAt(120); // newer still
         $fetch(); // what the first listing found, written
         $outside = new TempProject();
 
@@ -200,6 +179,57 @@ final class RemoteNotWrittenTest extends TestCase
         } catch (IOException $e) {
             $this->assertSame($this->cache->path('docs/a.md'), $e->getPath(), 'the next one still to come');
         }
+    }
+
+    public function testAFileFoundBackAtTheStampItsFetchWasAskedForMovesOutOnceThatIsWritten(): void
+    {
+        [$files, $fetch] = $this->heldFetchThenFoundAt(120);
+        \touch($this->server->path('docs/a.md'), \time() + 60); // back as it was: a backup restored
+        $this->transport->calls = [];
+        foreach (\range(1, 3) as $round) {
+            $files->poll(); // docs listed: the stamp its fetch was asked for, the latest found
+        }
+        $this->assertContains('list docs', $this->transport->calls);
+        $fetch();
+        $outside = new TempProject();
+
+        $files->rename($this->cache->path('docs'), $outside->path('docs'));
+
+        $this->assertFileExists($outside->path('docs/a.md'), 'the latest came: moved out');
+    }
+
+    /**
+     * docs/a.md opened, then found newer by a listing — its fetch held, as
+     * it was asked — then found at time() + $next by the next listing.
+     *
+     * @return array{RemoteFilesystem, \Closure(): void} the fetch, to answer
+     */
+    private function heldFetchThenFoundAt(int $next): array
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        \touch($this->server->path('docs/a.md'), \time() + 60);
+        $this->transport->hold = true;
+        $this->transport->actNow = true; // each answer as it was when asked: the fetch brings what was there then
+        $this->transport->calls = [];
+        $files->poll();
+        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
+            \array_shift($this->transport->held)(); // the listings land; the fetch of the newer one is held
+        }
+        $fetch = \array_pop($this->transport->held);
+        \touch($this->server->path('docs/a.md'), \time() + $next);
+        $this->transport->calls = [];
+        $files->poll();
+        while (!\in_array('list docs', $this->transport->calls, strict: true)) {
+            \array_shift($this->transport->held)();
+            $files->poll();
+        }
+        $this->transport->hold = false;
+        $this->transport->release(); // docs listed: found at $next
+
+        return [$files, $fetch];
     }
 
     public function testAFileBehindSavedOverOnAServerWhoseListingNeverMatchesTheUploadMovesOutOnceItsCopyCame(): void
@@ -235,9 +265,10 @@ final class RemoteNotWrittenTest extends TestCase
         $files = $this->newerCopyRefused();
         new Disk()->remove($this->server->path('docs/a.md'));
         $this->transport->calls = [];
-        while (\is_file($this->cache->path('docs/a.md'))) {
+        foreach (\range(1, 50) as $round) {
             $files->poll(); // docs listed: a.md gone there, taken away here
         }
+        $this->assertFileDoesNotExist($this->cache->path('docs/a.md'), 'taken away here');
         $this->transport->fail = ['docs/a.md' => 'Permission denied'];
         $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'); // refused: kept here, unsent
         $outside = new TempProject();
@@ -247,24 +278,37 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame('mine', \file_get_contents($outside->path('docs/a.md')), 'the user\'s: moved out with its folder');
     }
 
-    public function testAnOpenedFilesFetchAnsweredAfterAListingFoundItNewerLeavesItBehind(): void
+    #[TestWith(['as it was asked'])]
+    #[TestWith(['as it is now'])]
+    public function testAnOpenedFilesFetchAnsweredAfterAListingFoundItNewerLeavesItBehindUnlessItBringsThatOne(string $answered): void
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
         $this->transport->hold = true;
+        $this->transport->actNow = 'as it was asked' === $answered; // or read as it is answered: the newer one
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null); // opened: asked as it is
         $fetch = \array_pop($this->transport->held);
         \touch($this->server->path('docs/a.md'), \time() + 60); // newer since
         $this->transport->calls = [];
+        $round = 0;
         while (!\in_array('list docs', $this->transport->calls, strict: true)) {
             $files->poll();
-            \array_map(static fn (\Closure $answer) => $answer(), $this->transport->held);
-            $this->transport->held = [];
+            while ([] !== $this->transport->held) {
+                \array_shift($this->transport->held)(); // in order, and what they ask in turn
+            }
+            $this->assertLessThan(50, ++$round, 'docs never listed');
         }
         $this->transport->hold = false;
         $fetch(); // what was asked before the listing, written
         $outside = new TempProject();
+
+        if ('as it is now' === $answered) {
+            $files->rename($this->cache->path('docs'), $outside->path('docs'));
+            $this->assertFileExists($outside->path('docs/a.md'), 'what the listing found came: moved out');
+
+            return;
+        }
 
         try {
             $files->rename($this->cache->path('docs'), $outside->path('docs'));

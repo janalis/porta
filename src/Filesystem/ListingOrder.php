@@ -100,14 +100,16 @@ final class ListingOrder
     }
 
     /**
-     * A fetch of $relative written here, asked for what a listing found at
-     * $asked (null: asked by a tab, not a listing): the latest found come
-     * only if it is that one — one asked before is older than what was
-     * found since, whatever stamp it lands under.
+     * A fetch of $relative written here at $fetched, asked for what a
+     * listing found at $asked (null: asked by a tab, not a listing): the
+     * latest found come if it is that one, or what came is of its stamp —
+     * one asked before is otherwise older than what was found since,
+     * whatever stamp it lands under.
      */
-    public function written(string $relative, ?RemoteStamp $asked): void
+    public function written(string $relative, ?RemoteStamp $asked, RemoteStamp $fetched): void
     {
-        $this->behind = \array_filter($this->behind, static fn (RemoteStamp $found, int|string $at): bool => (string) $at !== $relative || true !== $asked?->equals($found), \ARRAY_FILTER_USE_BOTH);
+        $came = static fn (RemoteStamp $found): bool => \in_array(true, [true === $asked?->equals($found), $fetched->equals($found)], strict: true);
+        $this->behind = \array_filter($this->behind, static fn (RemoteStamp $found, int|string $at): bool => (string) $at !== $relative || !$came($found), \ARRAY_FILTER_USE_BOTH);
     }
 
     /** A listing found what is here at $relative of the stamp it lists, a folder there, or ours landed over it: not behind. */

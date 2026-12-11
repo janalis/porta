@@ -347,7 +347,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->index->save();
             $this->listed = RemotePaths::movedKeys($this->listed, $source, $target);
             $this->wanted = RemotePaths::movedKeys($this->wanted, $source, $target);
-            $this->retry = RemotePaths::movedKeys($this->retry, $source, $target);
+            // Asked where it is now within half a minute: its refusals start again there.
+            $moved = RemotePaths::movedKeys($this->retry, $source, $target);
+            $this->retry = \array_replace($moved, \array_map(fn (int $due): int => \min($due, $this->polls + self::RETRY_POLLS), \array_diff_key($moved, $this->retry)));
             $this->unsent = RemotePaths::movedKeys($this->unsent, $source, $target);
             $this->force = RemotePaths::movedKeys($this->force, $source, $target);
             $this->written = RemotePaths::movedKeys($this->written, $source, $target);
@@ -948,7 +950,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $gone = RemotePaths::goneHere($this->realRoot, $known); // what went, even halfway, and what had gone unseen
             $this->index->forgetEach($gone);
             \array_map($this->forgetListings(...), $relatives); // not the server's to list any more
-            \array_map($this->order->forget(...), $relatives); // nor a newer copy of it to come
+            \array_map($this->order->forget(...), $gone); // nor a newer copy of what went to come
             $this->unwrittenNames->forgetUnder($relatives); // what was said under them is not the server's any more
             $went($gone);
         }
@@ -1000,8 +1002,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // A fetch refused, or overtaken, is not asked for again by every listing of the same stamp.
             $again = true === ($this->newer[$relative] ?? null)?->equals($stamp);
             // Behind till a fetch asked for this one is written — one on its way is older. Not again by a listing of a
-            // stamp asked for already: refused, it still is; written, under another stamp (an FTP MLSD and its HEAD), it came.
-            \array_map(fn (string $at) => $this->order->behind($at, $stamp), $again ? [] : [$relative]);
+            // stamp asked for already: refused, it still is; written, under another stamp (an FTP MLSD and its HEAD), it
+            // came — unless one found since is still to come: this one, back again, is the latest.
+            \array_map(fn (string $at) => $this->order->behind($at, $stamp), \in_array(true, [!$again, $this->order->isBehind($relative)], strict: true) ? [$relative] : []);
             if (!\in_array(true, [\array_key_exists($relative, $this->fetching), $again], strict: true)) {
                 $this->newer[$relative] = $stamp; // what this listing asked for: not asked for again by the next
                 $this->fetch($relative, static function (): void {});
@@ -1075,7 +1078,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
                     // Written: the stamp listed for it stays asked for — its own, nothing else's.
                     $this->newer = \array_intersect_key($listedFor, [$relative => true]) + $this->newer;
-                    $this->order->written($relative, $listedFor[$relative] ?? null);
+                    $this->order->written($relative, $listedFor[$relative] ?? null, $answer->stamp);
                 },
             );
             // Not written: what was here stays, under the stamp it had — asked for again, or a copy here

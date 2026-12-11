@@ -102,6 +102,7 @@ final class RemoteFolderRefusedTest extends TestCase
         $this->transport->hold = true;
         $this->transport->calls = [];
         $tones = [];
+        $round = 0;
         while (!\in_array('list docs', $this->transport->calls, strict: true)) {
             $this->transport->calls = [];
             $this->transport->fail = ['docs' => 'Access denied'];
@@ -111,6 +112,7 @@ final class RemoteFolderRefusedTest extends TestCase
                 \array_shift($this->transport->held)(); // the link asked about too, as a refusal is
                 $tones[] = $files->statusCells()[0]->tone;
             }
+            $this->assertLessThan(500, ++$round, 'docs never asked again');
         }
 
         $this->assertContains(StatusTone::Accent, $tones, 'refused again: on the cell, till the next yes');
@@ -123,19 +125,27 @@ final class RemoteFolderRefusedTest extends TestCase
         $this->gaps($files, asks: 3);
         $this->refusal = null;
         new Filesystem()->remove($this->server->path('docs'));
-        while (\is_dir($this->cache->path('docs'))) {
-            $files->poll(); // the root's listing: docs taken away here
-        }
+        $files->poll(); // the root's listing: docs taken away here
+        $this->assertDirectoryDoesNotExist($this->cache->path('docs'));
         $this->server->write('docs/a.md', content: 'a');
         $this->refusal = 'Access denied';
-        while (!\is_dir($this->cache->path('docs'))) {
-            $files->poll(); // the root's listing: docs here again
-        }
+        $files->poll(); // the root's listing: docs here again
+        $this->assertDirectoryExists($this->cache->path('docs'));
         $this->transport->fail['docs'] = 'Access denied';
         $files->listed($this->cache->path('docs'));
 
         $this->assertCount(2, $this->log->entries(), 'said again');
         $this->assertSame([10], $this->gaps($files, asks: 1), 'asked again half a minute later');
+    }
+
+    public function testAFolderRefusedAgainAndAgainMovedIsAskedWhereItIsNowWithinHalfAMinute(): void
+    {
+        $files = $this->refusing('Access denied');
+        $this->gaps($files, asks: 4); // its next ask some four minutes away
+        $files->rename($this->cache->path('docs'), $this->cache->path('old'));
+
+        $this->assertSame([10, 10], $this->gaps($files, asks: 2, dir: 'old'), 'asked there within half a minute; refused, its count started again');
+        $this->assertCount(2, $this->log->entries(), 'said where it is now');
     }
 
     /** docs listed and refused with $error, every time it is asked from now. */
@@ -152,20 +162,20 @@ final class RemoteFolderRefusedTest extends TestCase
     }
 
     /**
-     * How many polls apart docs is asked $asks times from now.
+     * How many polls apart $dir is asked $asks times from now.
      *
      * @return list<int>
      */
-    private function gaps(RemoteFilesystem $files, int $asks): array
+    private function gaps(RemoteFilesystem $files, int $asks, string $dir = 'docs'): array
     {
         $gaps = [];
         $since = 0;
         while (\count($gaps) < $asks) {
             $this->transport->calls = [];
-            $this->transport->fail = \array_filter(['docs' => $this->refusal], \is_string(...)); // its next answer
+            $this->transport->fail = \array_filter([$dir => $this->refusal], \is_string(...)); // its next answer
             $files->poll();
             ++$since;
-            if (!\in_array('list docs', $this->transport->calls, strict: true)) {
+            if (!\in_array('list '.$dir, $this->transport->calls, strict: true)) {
                 $this->assertLessThan(500, $since, 'never asked again');
 
                 continue;
