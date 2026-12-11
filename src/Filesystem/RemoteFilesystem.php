@@ -299,7 +299,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $relative = $this->relative($path);
         $made = RemotePaths::toMake($this->realRoot, $relative); // before: what is not here yet is made by this
+        $anew = \array_filter($made, fn (string $folder): bool => !RemotePaths::present($this->absolute($folder)));
         $this->fs->mkdir($path);
+        \array_map($this->index->madeAnew(...), $anew);
         \array_map($this->mkdirs(...), $made);
     }
 
@@ -383,8 +385,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         RemotePaths::refuseIntoItself($source, $target);
         RemotePaths::refuseUncopyable($source, $this->whyNotCopied($source, $target));
-        $this->copyHere($source, $target);
         $relative = $this->relative($target);
+        $anew = RemotePaths::present($target) ? [] : \array_values(\array_filter([$relative], \is_string(...)));
+        $this->copyHere($source, $target);
+        \array_map($this->index->madeAnew(...), $anew);
         if (null !== $relative) {
             $this->uploadTree($relative, $source);
         }

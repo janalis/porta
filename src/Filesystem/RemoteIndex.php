@@ -40,7 +40,9 @@ final class RemoteIndex
 
     /**
      * What the mark beside the index says — null when there is none: what of
-     * it the index does not know may be stale, read back.
+     * it the index does not know may be stale, read back. After a write that
+     * failed, what it was to say: only {@see $sure} tells them apart, and an
+     * unsure mark is written whole again before the index ever is.
      *
      * @var array<array-key, true>|null
      */
@@ -211,6 +213,17 @@ final class RemoteIndex
     {
         $this->entries = \array_filter($this->entries(), static fn (int|string $known): bool => null === self::moved((string) $known, $relative, $relative), \ARRAY_FILTER_USE_KEY);
         $this->stale = RemotePaths::without($this->stale, $relative); // gone: one made there later is the user's
+    }
+
+    /**
+     * A folder made at $relative where nothing stood: nothing that stood at
+     * or under it as the index was lost stands there now — what is made in
+     * it since is the user's.
+     */
+    public function madeAnew(string $relative): void
+    {
+        $this->entries();
+        $this->stale = RemotePaths::without($this->stale, $relative);
     }
 
     /**

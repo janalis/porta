@@ -321,6 +321,7 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   `[]` while the index is still empty, none once nothing is stale and the
   index knows something. An index is never written empty past a mark that
   failed, and a fresh loss — an empty cache too — is marked as it opens.
+  A folder made or copied where nothing stood holds nothing stale.
   The walk lands nothing in a folder not here as it lands; it is asked again
   only for what it held back that a save did not.
 - Saves are numbered too. A conflict keeps the number of the last save when

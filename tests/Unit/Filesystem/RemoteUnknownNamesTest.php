@@ -306,4 +306,37 @@ final class RemoteUnknownNamesTest extends TestCase
 
         $this->assertSame('mine', \file_get_contents($this->cache->path('made/extra')));
     }
+
+    public function testWithTheIndexLostAStaleFolderRemovedThenMadeHereAgainHoldsTheUsers(): void
+    {
+        $this->cache->write('d/x', content: 'stale: a session\'s whose index was lost');
+        $files = $this->transport->filesystem($this->cache->dir);
+        new Filesystem()->remove($this->cache->path('d')); // gone outside Porta
+        $files->mkdir($this->cache->path('d')); // made where nothing stood: nothing in it stale
+        \file_put_contents($this->cache->path('d/x'), 'mine'); // an agent's: never known
+        $this->server->write('d/x/y.md', content: 'theirs');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('d/x')));
+    }
+
+    public function testWithTheIndexLostAStaleFolderRemovedThenCopiedOverHoldsTheUsers(): void
+    {
+        $this->cache->write('d/x', content: 'stale: a session\'s whose index was lost');
+        $this->cache->write('src/kept.md', content: 'k');
+        $files = $this->transport->filesystem($this->cache->dir);
+        new Filesystem()->remove($this->cache->path('d')); // gone outside Porta
+        $files->copy($this->cache->path('src'), $this->cache->path('d')); // made where nothing stood
+        \file_put_contents($this->cache->path('d/x'), 'mine'); // an agent's: never known
+        $this->server->write('d/x/y.md', content: 'theirs');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll();
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('d/x')));
+    }
 }
