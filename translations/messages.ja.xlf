@@ -4067,8 +4067,8 @@
         <target>（保存時のまま）</target>
       </trans-unit>
       <trans-unit id="1357">
-        <source>The search on the server did not read everything — a folder it could not open, or it stopped early: some results may be missing</source>
-        <target>サーバーでの検索はすべてを読めませんでした（開けないフォルダーがあったか、途中で止まりました）: 一部の結果が欠けている可能性があります</target>
+        <source>The search on the server may not have read everything (a file or folder it could not open, or an early stop): some results may be missing</source>
+        <target>サーバーでの検索はすべてを読めなかった可能性があります（開けないファイルやフォルダー、または途中での停止）: 一部の結果が欠けている可能性があります</target>
       </trans-unit>
       <trans-unit id="1358">
         <source>%count% file over 1 MiB was not searched|%count% files over 1 MiB were not searched</source>

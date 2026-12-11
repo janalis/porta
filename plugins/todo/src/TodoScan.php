@@ -52,7 +52,7 @@ final readonly class TodoScan
                 }
                 if ($this->engine->serverSearchFailed()) {
                     $this->api->notify(
-                        $this->api->trans('The search on the server did not read everything — a folder it could not open, or it stopped early: some results may be missing'),
+                        $this->api->trans('The search on the server may not have read everything (a file or folder it could not open, or an early stop): some results may be missing'),
                         ToastSeverity::Warn,
                     );
                 }

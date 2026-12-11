@@ -158,7 +158,7 @@ final class TodoScanTest extends TestCase
         $scan();
         $this->await(fn (): bool => !\str_contains($this->results->statusText(), 'searching'), what: 'the scan to finish');
         $this->assertSame(
-            'The search on the server did not read everything — a folder it could not open, or it stopped early: some results may be missing',
+            'The search on the server may not have read everything (a file or folder it could not open, or an early stop): some results may be missing',
             $this->flashText($this->status),
             'a list that may not be whole says so',
         );
