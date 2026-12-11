@@ -294,6 +294,12 @@ final class ListingOrder
         return RemotePaths::paths($this->refused);
     }
 
+    /** $dir, and all under it, gone from here: its refusals over — made again, refused, it is a first. */
+    public function notRefused(string $dir): void
+    {
+        $this->refused = RemotePaths::without($this->refused, $dir);
+    }
+
     /** $dir listed: a refusal of it after this is the first again. */
     public function readable(string $dir): void
     {

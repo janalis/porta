@@ -520,7 +520,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->retry = \array_intersect_key($this->retry, \array_flip($this->here(RemotePaths::paths($this->retry))));
         // Nor its refusals, nor those under it, whenever it went — its retry on its way, the link lost: back, it is a first.
         $refused = $this->order->refusedFolders();
-        \array_map($this->order->forget(...), \array_values(\array_diff($refused, $this->here($refused))));
+        \array_map($this->order->notRefused(...), \array_values(\array_diff($refused, $this->here($refused))));
         $retried = [];
         foreach ($this->retry as $dir => $due) {
             if ($due > $this->polls) {
