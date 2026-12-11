@@ -27,6 +27,29 @@ final class ListingOrder
     /** @var array<array-key, int> folder => the number of its listing that landed last */
     private array $landed = [];
 
+    /** Where the poll's rotation through the folders listed goes on from. */
+    private int $cursor = 0;
+
+    /**
+     * The next $batch of $folders, each poll on from where the last left
+     * off: every folder listed in turn.
+     *
+     * @param list<string> $folders
+     *
+     * @return list<string>
+     */
+    public function rotation(array $folders, int $batch): array
+    {
+        $count = \count($folders);
+        $next = [];
+        for ($i = 0; $i < \min($count, $batch); ++$i) {
+            $next[] = $folders[($this->cursor + $i) % $count];
+        }
+        $this->cursor += $batch;
+
+        return $next;
+    }
+
     /** A listing asked now: its number. */
     public function listing(): int
     {

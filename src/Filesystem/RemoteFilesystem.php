@@ -81,6 +81,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /** @var array<array-key, true> listings in flight */
     private array $listing = [];
+
+    /** @var array<array-key, true> what a listing or the walk could not write, said: not again each poll, until it lands */
+    private array $unwritten = [];
     /** @var array<array-key, array{then: \Closure(): void, failed: (\Closure(): void)|null}> fetches in flight: what runs when each lands, or will not */
     private array $fetching = [];
     /** Who else waits for a fetch, each told — {@see watch()}. */
@@ -112,7 +115,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private bool $complained = false;
     /** @var array<array-key, true> directories asked for before a transport was there: the first poll lists them */
     private array $wanted = [];
-    private int $pollCursor = 0;
     /** The vendor dir the server's composer.json moved, as the walk read it; null till then, or where none was moved. */
     private ?string $vendorPath = null;
     private int $polls = 0;
@@ -147,11 +149,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $host = $location->remote->host ?? '';
         $this->link = new RemoteLink(
             function (string $why) use ($host): void {
-                $this->notifier->warn($this->translator->trans('Lost %host% (%why%) — trying again', ['%host%' => $host, '%why%' => $why]), slot: self::SLOT);
+                $this->say(fn () => $this->notifier->warn($this->translator->trans('Lost %host% (%why%) — trying again', ['%host%' => $host, '%why%' => $why]), slot: self::SLOT));
             },
             function (array $root) use ($host): void {
                 $this->troubled(null);
-                $this->notifier->flash($this->translator->trans('Back in touch with %host%', ['%host%' => $host]), seconds: 2.5, slot: self::SLOT);
+                $this->say(fn () => $this->notifier->flash($this->translator->trans('Back in touch with %host%', ['%host%' => $host]), seconds: 2.5, slot: self::SLOT));
                 // Applied as it is: whatever was changed while the link was
                 // down is still queued, which ours() leaves alone.
                 $this->reconcile('', $root);
@@ -533,12 +535,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $dirs[] = RemotePaths::parent($relative);
             }
         }
-        $others = RemotePaths::paths($this->listed);
-        $count = \count($others);
-        for ($i = 0; $i < \min($count, self::POLL_BATCH); ++$i) {
-            $dirs[] = $others[($this->pollCursor + $i) % $count];
-        }
-        $this->pollCursor += self::POLL_BATCH;
+        $dirs = [...$dirs, ...$this->order->rotation(RemotePaths::paths($this->listed), self::POLL_BATCH)];
         // Nor here: once its change is answered, it is in the rotation again.
         $due = \array_filter(\array_unique($dirs), static fn (string $dir): bool => !$onItsWay($dir));
         foreach (\array_slice(\array_values($due), offset: 0, length: self::POLL_BATCH) as $dir) {
@@ -765,6 +762,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // Gone there and here: an answer about one, asked before and still on its way, lands nothing.
         $failed = [...$failed, ...$this->takeAwayKnown($gone, fn (array $went) => $this->markGone($gone, $went))];
         $this->index->save();
+        // What in this folder did not fail this time is over: said again if it fails once more.
+        $this->unwritten = \array_filter(
+            $this->unwritten,
+            static fn (int|string $path): bool => RemotePaths::parent((string) $path) !== $dir || \in_array((string) $path, $failed, strict: true),
+            \ARRAY_FILTER_USE_KEY,
+        );
         $this->notWritten($failed);
     }
 
@@ -781,7 +784,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * What a listing or a walk could not write here, said once — the first
-     * few named: a full disk fails them all. Not queued again: a listing's
+     * few named: a full disk fails them all. Not said again by every poll
+     * that fails it once more: only once a listing of its folder did not
+     * fail it in between, or something else was said in its place ({@see
+     * say()}). Not queued again: a listing's
      * are tried by that folder's next listing (open buffers', then the
      * rotation's); a walk's land when their folder is listed — a walk is
      * not taken again, and re-listing every folder it failed in would send
@@ -791,10 +797,22 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function notWritten(array $failed): void
     {
-        $named = \array_values(\array_filter($failed, static fn (?string $relative): bool => null !== $relative));
+        $named = \array_values(\array_filter(\array_filter($failed, \is_string(...)), fn (string $relative): bool => !\array_key_exists($relative, $this->unwritten)));
+        $this->unwritten += \array_fill_keys($named, value: true);
         if ([] !== $named) {
             $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew($named)]), slot: self::SLOT);
         }
+    }
+
+    /**
+     * $toast said in the remote slot, over what was there: what could not
+     * be written, said before, is said again by the next listing that fails
+     * it — never hidden for good by what said something else.
+     */
+    private function say(\Closure $toast): void
+    {
+        $toast();
+        $this->unwritten = [];
     }
 
     private function landDirectory(string $relative): void
@@ -945,7 +963,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if ($alreadyFetching) {
             return;
         }
-        $this->notifier->flash($this->translator->trans('Fetching %file%…', ['%file%' => $relative]), seconds: 2.0, slot: self::SLOT);
+        $this->say(fn () => $this->notifier->flash($this->translator->trans('Fetching %file%…', ['%file%' => $relative]), seconds: 2.0, slot: self::SLOT));
         $asked = $this->marks->count();
         $transport->fetch($relative, function (RemoteFile|string $answer) use ($relative, $transport, $asked): void {
             ['then' => $then, 'failed' => $failed] = $this->fetching[$relative];
@@ -1061,7 +1079,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function wroteHere(string $relative, \Closure $write): bool
     {
-        return RemotePaths::wrote($write, fn () => $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => $relative]), slot: self::SLOT));
+        return RemotePaths::wrote($write, fn () => $this->say(fn () => $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => $relative]), slot: self::SLOT)));
     }
 
     /**
@@ -1305,7 +1323,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             },
             $now,
         );
-        $this->notifier->warn($warning, slot: self::SLOT);
+        $this->say(fn () => $this->notifier->warn($warning, slot: self::SLOT));
     }
 
     /** What is kept per path at and under $relative, which went or was moved over: forgotten with it. */
@@ -1708,13 +1726,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function cannotRead(string $relative, string $error): void
     {
         $this->troubled($error);
-        $this->notifier->error($this->translator->trans('Cannot read %file% from the server: %error%', RemotePaths::about($relative, $error)), slot: self::SLOT);
+        $this->say(fn () => $this->notifier->error($this->translator->trans('Cannot read %file% from the server: %error%', RemotePaths::about($relative, $error)), slot: self::SLOT));
     }
 
     private function cannotChange(string $relative, string $error): void
     {
         $this->troubled($error);
-        $this->notifier->error($this->translator->trans('Cannot change %file% on the server: %error%', RemotePaths::about($relative, $error)), slot: self::SLOT);
+        $this->say(fn () => $this->notifier->error($this->translator->trans('Cannot change %file% on the server: %error%', RemotePaths::about($relative, $error)), slot: self::SLOT));
     }
 
     /**
