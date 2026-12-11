@@ -381,7 +381,9 @@ directories of open buffers, and the rest in turn in the slots they leave; when
 they would take them all, every other poll still leaves one (`ListingOrder::poll()`).
 A folder the server refused is asked again `RETRY_POLLS` polls later (about half
 a minute, longer while a poll waits for the last round's answers), shown in the tree or
-not — expanding it again does not ask sooner; gone from here, it is let go. A fetched file
+not — expanding it again does not ask sooner; gone from here, it is let go. One its
+folder's listing no longer names, kept here for what the user put in it, is not asked
+at all, nor anything under it, till a listing of its folder names it again. A fetched file
 whose stamp moved is fetched again, and the ordinary reconciler reloads it or
 flags it as changed under the edit.
 

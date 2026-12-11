@@ -276,8 +276,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function requestListing(string $relative): void
     {
         $transport = $this->transport();
-        if (\array_key_exists($relative, $this->retry)) {
-            return; // refused: asked again when its retry is due — the tree rebuilds every few seconds
+        if (\in_array(true, [\array_key_exists($relative, $this->retry), $this->order->goneThere($relative)], strict: true)) {
+            return; // refused: asked again when its retry is due — the tree rebuilds every few seconds; gone there: never
         }
         if (null === $transport || $this->queue->touchesAtOrAbove($relative)) {
             // Plugins activate after the tree is first built: asked again by
@@ -556,7 +556,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         // Nor here: once its change is answered, it is in the rotation again.
         // Nor one the server refused: asked again RETRY_POLLS later, open or not.
-        $due = fn (string $dir): bool => !$onItsWay($dir) && !\array_key_exists($dir, $this->retry) && !\in_array($dir, $wanted, strict: true); // nor what this poll asked
+        // Nor what this poll asked, nor one gone there and kept here.
+        $due = fn (string $dir): bool => !\in_array(
+            true,
+            [$onItsWay($dir), \array_key_exists($dir, $this->retry), $this->order->goneThere($dir), \in_array($dir, $wanted, strict: true)],
+            strict: true,
+        );
         // Nor an open file's folder gone from here: back once its parent's listing says so.
         $dirs = \array_values(\array_unique($dirs));
         $here = $this->here($dirs);
@@ -801,6 +806,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         // Gone there and here: an answer about one, asked before and still on its way, lands nothing.
         $failed = [...$failed, ...$this->takeAwayKnown($gone, fn (array $went) => $this->markGone($gone, $went))];
+        // A folder gone there and kept here holds only the user's: asked for, it would be refused each time and said.
+        $this->order->keptHere($dir, $this->here($gone));
         $this->index->save();
         $this->notWritten($failed, $dir);
     }

@@ -10,8 +10,9 @@ namespace Porta\Filesystem;
  * is older than what is here now — a file the server made a folder since is
  * not made a file again. And whether the walk, once a session, was asked;
  * what it could not write, until written here or a listing of its folder
- * asked after its answer came lands; and which listed folders the poll
- * asks next, in turn.
+ * asked after its answer came lands; which listed folders the poll
+ * asks next, in turn; and which the server no longer has, kept here for
+ * the user's, are not asked at all.
  */
 final class ListingOrder
 {
@@ -45,6 +46,9 @@ final class ListingOrder
     /** How many polls what is open could have filled, with others to list: every other one of them keeps a slot for the rotation. */
     private int $polls = 0;
 
+    /** @var array<array-key, true> folders the server no longer has, kept here for what the user put in them: not asked for, till a listing of their folder names them again */
+    private array $goneThere = [];
+
     /**
      * What each poll lists, $batch at most: the folders of what is open
      * first, each in turn by name when there are more of them than slots —
@@ -68,6 +72,25 @@ final class ListingOrder
         $this->rotated = \array_last($rotated) ?? $this->rotated;
 
         return [...$next, ...$rotated];
+    }
+
+    /**
+     * A listing of $dir landed: of the folders it no longer names, $kept stay
+     * here for the user's — asked for, each would be refused, and said, every
+     * time. What it says of $dir's names replaces what an earlier one said.
+     *
+     * @param list<string> $kept
+     */
+    public function keptHere(string $dir, array $kept): void
+    {
+        $this->goneThere =
+            \array_filter($this->goneThere, static fn (int|string $at): bool => RemotePaths::parent((string) $at) !== $dir, \ARRAY_FILTER_USE_KEY) + \array_fill_keys($kept, value: true);
+    }
+
+    /** Whether $relative is at or under a folder the server no longer has, kept here: never asked for. */
+    public function goneThere(string $relative): bool
+    {
+        return [] === RemotePaths::withoutEach([$relative => true], RemotePaths::paths($this->goneThere));
     }
 
     /** A listing asked now: its number. */
