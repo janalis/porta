@@ -785,11 +785,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $seen[$entry->name] = true;
             if (!$this->ours($relative)) {
                 $failed[] = $this->land($relative, $entry);
-                $behind[] = $this->behind($relative, $entry->stamp);
+                $behind[] = $this->order->isBehind($relative);
             }
         }
-        // One of the server's it could not write, or whose newer copy is not here yet (its fetch on its way, or not
-        // written), is not seen: moved out of the project, the server's would be removed with what never came.
+        // One of the server's it could not write, or whose newer copy is not here yet (its fetch on its way, refused, or
+        // not written), is not seen: moved out of the project, the server's would be removed with what never came.
         // Landed once a listing finds all of it here. One never asked (the reconnect's root, the link lost while it was on its way) is asked as before.
         $short = \in_array(true, [[] !== \array_filter($failed, \is_string(...)), \in_array(true, $behind, strict: true)], strict: true);
         $this->listed = \array_replace($this->listed, \array_fill_keys(\array_keys(\array_intersect_key($this->listed, \array_filter([$dir => $short]))), value: false));
@@ -990,6 +990,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $asked = \array_key_exists($relative, $this->fetching) || true === ($this->newer[$relative] ?? null)?->equals($stamp);
             if (!$asked) {
                 $this->newer[$relative] = $stamp; // what this listing asked for: not asked for again by the next
+                $this->order->behind($relative); // till it is written here
                 $this->fetch($relative, static function (): void {});
             }
 
@@ -1054,6 +1055,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $this->index->save(); // on a full disk it fails quietly: kept here, it is saved with the next
                     // Written: the stamp listed for it stays asked for — its own, nothing else's.
                     $this->newer = \array_intersect_key($listedFor, [$relative => true]) + $this->newer;
+                    $this->order->caughtUp($relative);
                 },
             );
             // Not written: what was here stays, under the stamp it had — asked for again, or a copy here
@@ -1095,19 +1097,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function nowhere(?string $relative, string $checked): bool
     {
         return \in_array(true, [null === $relative, Files::throughLink($this->realRoot, $checked)], strict: true);
-    }
-
-    /**
-     * Whether what is here at $relative is behind what a listing said, $stamp:
-     * its fetch on its way, or not written. One whose fetch came under
-     * another stamp than its listing says (an FTP MLSD and its HEAD) is not:
-     * that listing asked for it once, and it came.
-     */
-    private function behind(string $relative, RemoteStamp $stamp): bool
-    {
-        $came = \in_array(true, [$stamp->equals($this->index->stamp($relative) ?? $stamp), true === ($this->newer[$relative] ?? null)?->equals($stamp)], strict: true);
-
-        return \in_array(true, [\array_key_exists($relative, $this->fetching), !$came], strict: true);
     }
 
     /**
@@ -1412,6 +1401,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->written = RemotePaths::without($this->written, $relative);
         $this->saves = RemotePaths::without($this->saves, $relative);
         $this->newer = RemotePaths::without($this->newer, $relative);
+        $this->order->caughtUpUnder($relative);
         $this->stubs = RemotePaths::without($this->stubs, $relative);
     }
 

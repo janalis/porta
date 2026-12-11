@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\Tests\Unit\Filesystem;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteFilesystem;
 use Porta\Filesystem\RemoteStamp;
@@ -68,19 +69,26 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame('only there', \file_get_contents($this->server->path('docs/b.md')), 'not removed there: it never was here');
     }
 
-    public function testAFolderWhoseNewerCopyIsNotHereYetIsNotMovedOutOfTheProject(): void
+    #[TestWith(['on its way'])]
+    #[TestWith(['refused'])]
+    public function testAFolderWhoseNewerCopyIsNotHereIsNotMovedOutOfTheProject(string $itsFetch): void
     {
+        $refused = 'refused' === $itsFetch;
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null); // fetched
         $this->server->write('docs/a.md', content: 'newer, there');
         \touch($this->server->path('docs/a.md'), \time() + 60);
-        $this->transport->hold = true;
+        $this->transport->fail = $refused ? ['docs/a.md' => 'Permission denied'] : [];
+        $this->transport->hold = !$refused;
         $this->transport->calls = [];
-        $files->poll(); // docs asked again: the newer one is fetched — still on its way
+        $files->poll(); // docs asked again: the newer one is fetched
         while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
             \array_shift($this->transport->held)(); // the listings land; the fetch is held
+        }
+        foreach (\range(1, $refused ? 3 : 0) as $round) {
+            $files->poll(); // listed again: the same stamp, not asked for again
         }
         $outside = new TempProject();
 
@@ -94,12 +102,45 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame('newer, there', \file_get_contents($this->server->path('docs/a.md')), 'not removed there');
     }
 
-    public function testAFolderWhoseListingNeverMatchesTheFetchedStampMovesOutOnceItCame(): void
+    #[TestWith(['removed here'])]
+    #[TestWith(['saved over, ours there'])]
+    public function testAFolderWhoseNewerCopyWasRefusedMovesOutOnceThatFileIsOurs(string $then): void
     {
-        $this->transport->listedAs['docs/a.md'] = new RemoteStamp(999, 1); // what its listing says, not its fetch
+        $removed = 'removed here' === $then;
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        \touch($this->server->path('docs/a.md'), \time() + 60);
+        $this->transport->fail = ['docs/a.md' => 'Permission denied'];
+        $this->transport->calls = [];
+        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
+            $files->poll(); // docs listed again: its newer a.md refused
+        }
+        $removed ? $files->remove($this->cache->path('docs/a.md')) : $files->dumpFile($this->cache->path('docs/a.md'), content: 'ours');
+        $this->server->write('docs/a.md', content: $removed ? 'made again there' : 'ours'); // a name of its own: not behind
+        foreach (\range(1, 3) as $round) {
+            $files->poll(); // docs listed again: all of it here
+        }
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null); // made again there: fetched
+        $outside = new TempProject();
+
+        $files->rename($this->cache->path('docs'), $outside->path('docs'));
+
+        $this->assertDirectoryExists($outside->path('docs'), 'moved out');
+        $this->assertFileExists($outside->path('docs/a.md'));
+    }
+
+    public function testAFolderWhoseListingNeverMatchesTheFetchedStampMovesOutOnceItCame(): void
+    {
+        $this->transport->listedAs['docs/a.md'] = new RemoteStamp(999, 1); // what its listing says, not its fetch
+        $this->server->write('docs/sub/s.md', content: 's');
+        $this->transport->listedAs['docs/sub'] = new RemoteStamp(4096, 1); // a folder stamped, as SSH and FTP list one
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->listed($this->cache->path('docs/sub')); // opened: all of it here too
+        $files->available($this->cache->path('docs/sub/s.md'), static fn (): null => null);
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
         $files->listed($this->cache->path('docs'));
         foreach (\range(1, 3) as $round) {

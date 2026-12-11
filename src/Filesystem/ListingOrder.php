@@ -46,6 +46,9 @@ final class ListingOrder
     /** How many polls what is open could have filled, with others to list: every other one of them keeps a slot for the rotation. */
     private int $polls = 0;
 
+    /** @var array<array-key, true> files a listing found newer there, till that copy is written here: their folder is not all here */
+    private array $behind = [];
+
     /** @var array<array-key, true> folders the server no longer has, kept here for what the user put in them: not asked for, till a listing of their folder names them again */
     private array $goneThere = [];
 
@@ -85,6 +88,34 @@ final class ListingOrder
     {
         $this->goneThere =
             \array_filter($this->goneThere, static fn (int|string $at): bool => RemotePaths::parent((string) $at) !== $dir, \ARRAY_FILTER_USE_KEY) + \array_fill_keys($kept, value: true);
+    }
+
+    /** A listing found the server's $relative newer than what is here: fetched, it is behind till written. */
+    public function behind(string $relative): void
+    {
+        $this->behind[$relative] = true;
+    }
+
+    /** The newer copy of $relative written here, or ours sent over it: not behind. */
+    public function caughtUp(string $relative): void
+    {
+        unset($this->behind[$relative]);
+    }
+
+    /** $relative, and all under it, gone, moved or removed here: nothing of it behind. */
+    public function caughtUpUnder(string $relative): void
+    {
+        $this->behind = RemotePaths::without($this->behind, $relative);
+    }
+
+    /**
+     * Whether a newer copy of $relative a listing found is not here: its
+     * fetch on its way, refused, or not written. One fetched under another
+     * stamp than its listing says (an FTP MLSD and its HEAD) is not.
+     */
+    public function isBehind(string $relative): bool
+    {
+        return \array_key_exists($relative, $this->behind);
     }
 
     /** Whether $relative is at or under a folder the server no longer has, kept here: never asked for. */
