@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Porta\Tests\Unit\Filesystem;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Overlay\State\Toast;
 use Porta\Overlay\State\ToastCenter;
 use Porta\Tests\Support\FailingDisk;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\FakeScheduler;
+use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Tests\Support\TestTui;
@@ -17,6 +19,7 @@ use Porta\Widget\StatusBarWidget;
 use Porta\Workbench\NotificationLog;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * What a listing or the walk could not write here: said once, what is new
@@ -24,6 +27,7 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
  */
 final class RemoteNotWrittenTest extends TestCase
 {
+    use PumpsLoop;
     use StatusReads;
 
     /** Held for the test's length: dropped, a TempProject deletes its tree. */
@@ -139,6 +143,75 @@ final class RemoteNotWrittenTest extends TestCase
         $files->poll(); // the root listed again, in turn
 
         $this->assertSame('Could not write zz.txt, README.md, empty.txt, …', \array_last(self::notWritten($log)), 'the news first');
+    }
+
+    public function testANameNotWrittenInAFolderThatWentIsSaidAgainWhenTheFolderIsBack(): void
+    {
+        $disk = new FailingDisk();
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $files->listed($this->cache->dir);
+        $disk->fail = ['docs/a.md'];
+        $files->listed($this->cache->path('docs'));
+        new Filesystem()->remove($this->server->path('docs'));
+        $files->poll(); // the session's first round
+        $files->poll(); // the root listed again: docs went
+        $this->assertDirectoryDoesNotExist($this->cache->path('docs'));
+        $this->server->write('docs/a.md', content: 'back');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root, then docs, in turn
+        }
+        $files->listed($this->cache->path('docs'));
+
+        $this->assertSame(['Could not write docs/a.md', 'Could not write docs/a.md'], self::notWritten($log), 'a folder new again: what fails in it is new too');
+    }
+
+    public function testAWalkOnAFullDiskSaysSoOnceNotEachChunk(): void
+    {
+        $this->server->write('many/0.dat', content: '');
+        foreach (\range(1, 600) as $i) {
+            \touch($this->server->path("many/{$i}.dat")); // more than a chunk
+        }
+        $this->transport->walks = true;
+        $disk = new FailingDisk();
+        $disk->fail = ['.dat'];
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $files->listed($this->cache->dir);
+
+        $files->poll(); // the walk, landing a chunk a loop turn
+        $this->await(static fn (): bool => [] !== self::notWritten($log), what: 'the walk said what it could not write');
+        $this->pump(0.2); // the chunks after, had they said more
+
+        $this->assertCount(1, self::notWritten($log));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function takenAway(): iterable
+    {
+        yield 'moved away' => ['rename'];
+        yield 'removed' => ['remove'];
+    }
+
+    #[DataProvider('takenAway')]
+    public function testANameNotWrittenInAFolderMovedOrRemovedHereIsSaidAgainWhenItIsBack(string $how): void
+    {
+        $disk = new FailingDisk();
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $files->listed($this->cache->dir);
+        $disk->fail = ['docs/a.md'];
+        $files->listed($this->cache->path('docs'));
+        'rename' === $how ? $files->rename($this->cache->path('docs'), $this->cache->path('elsewhere')) : $files->remove($this->cache->path('docs'));
+        $this->server->write('docs/a.md', content: 'back');
+        $files->mkdir($this->cache->path('docs'));
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root, then docs, in turn
+        }
+
+        $this->assertSame(['Could not write docs/a.md', 'Could not write docs/a.md'], self::notWritten($log), 'gone from here: what fails there anew is new too');
     }
 
     /** @return list<string> what the log says could not be written, oldest first */
