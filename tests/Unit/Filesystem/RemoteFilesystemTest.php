@@ -570,7 +570,8 @@ final class RemoteFilesystemTest extends TestCase
     /**
      * Two directories a round — each once, though two open files share one;
      * open in more folders than that, each in turn, and the tree too; open in
-     * one whose listing the server refused, it waits its retry, open or not.
+     * one whose listing the server refused, it waits its retry, open or not;
+     * in one gone from here, it is not asked for till its parent's listing brings it back.
      *
      * @param list<string> $listed
      * @param list<string> $open
@@ -579,6 +580,7 @@ final class RemoteFilesystemTest extends TestCase
      */
     #[TestWith([['', 'a', 'b'], ['README.md', 'empty.txt'], 1, ['list ', 'list a']], 'open in one folder')]
     #[TestWith([['', 'a', 'b', 'c', 'd'], ['a/x', 'b/x', 'c/x'], 3, ['list a', 'list ', 'list b', 'list c', 'list a', 'list d']], 'open in more than a poll lists')]
+    #[TestWith([['', 'a'], ['gone/x.md'], 1, ['list ', 'list a']], 'open in a folder gone from here')]
     #[TestWith([
         ['', 'docs'],
         ['docs/a.md'],

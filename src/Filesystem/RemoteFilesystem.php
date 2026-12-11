@@ -547,7 +547,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // Nor here: once its change is answered, it is in the rotation again.
         // Nor one the server refused: asked again RETRY_POLLS later, open or not.
         $due = fn (string $dir): bool => !$onItsWay($dir) && !\array_key_exists($dir, $this->retry);
-        $open = \array_values(\array_filter(\array_unique($dirs), $due));
+        // Nor an open file's folder gone from here: back once its parent's listing says so.
+        $open = \array_values(\array_filter($this->here(\array_values(\array_unique($dirs))), $due));
         foreach ($this->order->poll($open, \array_values(\array_filter(RemotePaths::paths($this->listed), $due)), self::POLL_BATCH) as $dir) {
             $this->list($transport, $dir);
         }
@@ -720,8 +721,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     },
                     function () use ($relative, $answer, $asked): void {
                         // Refused: asked again half a minute from now, shown or not.
-                        $now = $this->where($relative, $asked);
-                        $this->retry = \array_replace($this->retry, \array_fill_keys($this->here($now), $this->polls + self::RETRY_POLLS));
+                        $now = $this->here($this->where($relative, $asked)); // one gone from here meanwhile: nothing to say of it
+                        $this->retry = \array_replace($this->retry, \array_fill_keys($now, $this->polls + self::RETRY_POLLS));
                         \array_map(fn (string $at) => $this->cannotRead($at, $answer), $now);
                     },
                 );
@@ -1240,7 +1241,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return \array_values(\array_filter($this->where($relative, $asked), fn (string $at): bool => ($this->saves[$at] ?? 0) <= $savedAt));
     }
 
-    /** $relative, and all under it, is gone: no listing of it is asked for again. */
     /**
      * @param list<string> $relatives
      *
@@ -1251,6 +1251,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return \array_values(\array_filter($relatives, fn (string $relative): bool => \is_dir($this->absolute($relative))));
     }
 
+    /** $relative, and all under it, is gone: no listing of it is asked for again. */
     private function forgetListings(string $relative): void
     {
         $this->listed = RemotePaths::without($this->listed, $relative);
