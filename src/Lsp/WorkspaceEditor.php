@@ -432,20 +432,8 @@ final readonly class WorkspaceEditor
     {
         // The folder it goes into is made here, once the rename is judged —
         // made before, a refused move would leave it behind, wherever it was.
-        // Refused as it is made (a folder into itself, one not fetched yet),
-        // what was made for it goes again, the deepest first.
-        $made = [];
-        for ($dir = \dirname($to); !\file_exists($dir) && \dirname($dir) !== $dir; $dir = \dirname($dir)) {
-            $made[] = $dir;
-        }
         $this->fs->mkdir(\dirname($to));
-        try {
-            $this->fs->rename($from, $to, overwrite: true);
-        } catch (\Throwable $e) {
-            \array_map($this->fs->remove(...), $made);
-
-            throw $e;
-        }
+        $this->fs->rename($from, $to, overwrite: true);
         // Canonical both sides, per FileRenamed's contract; $from is already
         // gone. A link is spelled as itself: it moved, its target did not.
         $this->events->dispatch(new FileRenamed(Files::canonicalGone($from), Files::canonicalEntry($to)));
