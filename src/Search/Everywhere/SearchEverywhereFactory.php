@@ -37,7 +37,7 @@ use Symfony\Component\Tui\Tui;
  */
 final readonly class SearchEverywhereFactory
 {
-    /** The text search's warning: each search's replaces the last, not a card per pause in the typing. */
+    /** The text search's warnings: each one's slot, its text after this — the next search's same one replaces it, not a card per pause in the typing; each a card, none cut short in a long line. */
     private const string TEXT_WARNING_SLOT = 'search-everywhere-text';
 
     public function __construct(
@@ -228,7 +228,7 @@ final readonly class SearchEverywhereFactory
                 new WorkspaceSymbolSource($searchSymbols, SearchCategory::Symbols, [], $this->paths, $openFile, $jumpTo, $this->noServer(...)),
                 new TextSource(new ProjectSearch($this->paths->root(), $this->remote), $this->paths, $openFile, $jumpTo, $this->translator, fn (string $warning) => $this->notifier->warn(
                     $warning,
-                    slot: self::TEXT_WARNING_SLOT,
+                    slot: self::TEXT_WARNING_SLOT.$warning,
                 )),
             ],
             $this->buffers,
