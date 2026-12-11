@@ -216,9 +216,10 @@ final class RemoteIndex
     }
 
     /**
-     * A folder made at $relative where nothing stood: nothing that stood at
-     * or under it as the index was lost stands there now — what is made in
-     * it since is the user's.
+     * A name — a folder, or a file written or copied there — made at
+     * $relative where nothing stood: nothing that stood at or under it as the
+     * index was lost stands there now — what is made in it since is the
+     * user's.
      */
     public function madeAnew(string $relative): void
     {

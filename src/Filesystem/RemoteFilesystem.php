@@ -287,6 +287,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     #[\Override]
     public function dumpFile(string $path, string $content): void
     {
+        $this->anew($this->relative($path));
         $this->fs->dumpFile($path, $content);
         $relative = $this->relative($path);
         if (null !== $relative) {
@@ -299,9 +300,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $relative = $this->relative($path);
         $made = RemotePaths::toMake($this->realRoot, $relative); // before: what is not here yet is made by this
-        $anew = \array_filter($made, fn (string $folder): bool => !RemotePaths::present($this->absolute($folder)));
+        $this->anew($relative);
         $this->fs->mkdir($path);
-        \array_map($this->index->madeAnew(...), $anew);
         \array_map($this->mkdirs(...), $made);
     }
 
@@ -386,9 +386,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         RemotePaths::refuseIntoItself($source, $target);
         RemotePaths::refuseUncopyable($source, $this->whyNotCopied($source, $target));
         $relative = $this->relative($target);
-        $anew = RemotePaths::present($target) ? [] : \array_values(\array_filter([$relative], \is_string(...)));
+        $this->anew($relative);
         $this->copyHere($source, $target);
-        \array_map($this->index->madeAnew(...), $anew);
         if (null !== $relative) {
             $this->uploadTree($relative, $source);
         }
@@ -1329,6 +1328,19 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         unset($this->force[$relative], $this->written[$relative], $this->unsent[$relative], $this->newer[$relative]);
         $this->index->file($relative, $stamp, fetched: true);
         $this->index->save();
+    }
+
+    /**
+     * What a write, a make or a copy to $relative is about to make
+     * where nothing stands — it and the folders above it not here — holds
+     * nothing stale: what is made in it since is the user's. Told before, so
+     * one that fails halfway is told too; nothing there, nothing is lost.
+     */
+    private function anew(?string $relative): void
+    {
+        $anew = \array_filter(RemotePaths::toMake($this->realRoot, $relative), fn (string $made): bool => !RemotePaths::present($this->absolute($made)));
+        \array_map($this->index->madeAnew(...), $anew);
+        \array_map($this->index->save(...), \array_filter([[] !== $anew]));
     }
 
     private function mkdirs(string $relative): void

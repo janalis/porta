@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Porta\Tests\Unit\Filesystem;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Porta\Filesystem\RemoteIndex;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
@@ -338,5 +340,31 @@ final class RemoteUnknownNamesTest extends TestCase
         }
 
         $this->assertSame('mine', \file_get_contents($this->cache->path('d/x')));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function makes(): iterable
+    {
+        yield 'a folder made' => ['mkdir'];
+        yield 'a folder copied' => ['copy'];
+        yield 'a file written' => ['write'];
+    }
+
+    #[DataProvider('makes')]
+    public function testWithTheIndexLostWhatAMakeMakesWhereNothingStoodHoldsNothingStaleItsParentsToo(string $make): void
+    {
+        $this->cache->write('a/z', content: 'stale: a session\'s whose index was lost');
+        $this->cache->write('src/kept.md', content: 'k');
+        $files = $this->transport->filesystem($this->cache->dir);
+        new Filesystem()->remove($this->cache->path('a')); // gone outside Porta
+        $this->transport->hold = true; // nothing answered: told as it is made
+
+        match ($make) {
+            'mkdir' => $files->mkdir($this->cache->path('a/b')),
+            'copy' => $files->copy($this->cache->path('src'), $this->cache->path('a/b')),
+            default => $files->dumpFile($this->cache->path('a/b'), 'new'),
+        };
+
+        $this->assertSame(['a/z'], new RemoteIndex($this->cache->dir)->theUsers(['a/z']), 'a made anew, nothing in it stale — read back too');
     }
 }
