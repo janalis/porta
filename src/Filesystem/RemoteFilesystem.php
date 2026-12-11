@@ -1332,7 +1332,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * where nothing stood, it and the folders above it, holds nothing stale:
      * what is made in it since is the user's. Only what stands once it is
      * done, failed halfway too: a name a folder that cannot be searched hides
-     * is not made by it.
+     * is not made by it. Not told before the make for that reason — a
+     * session killed in the middle of one leaves what it made stale.
      */
     private function anew(?string $relative, \Closure $make): void
     {

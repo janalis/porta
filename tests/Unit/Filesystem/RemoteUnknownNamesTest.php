@@ -12,6 +12,7 @@ use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
+use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
@@ -381,7 +382,7 @@ final class RemoteUnknownNamesTest extends TestCase
         $refused = null;
         try {
             $files->dumpFile($this->cache->path('a/b'), 'new');
-        } catch (\Throwable $error) {
+        } catch (IOExceptionInterface $error) {
             $refused = $error; // nothing made
         } finally {
             \chmod($this->cache->path('a'), permissions: 0o755);
@@ -389,5 +390,16 @@ final class RemoteUnknownNamesTest extends TestCase
 
         $this->assertInstanceOf(\Throwable::class, $refused, 'written into a folder that cannot be searched');
         $this->assertSame([], new RemoteIndex($this->cache->dir)->theUsers(['a/b']), 'still the server\'s leftover');
+    }
+
+    public function testAMakeWithNothingStaleInItWritesNoIndexOfItsOwn(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        \unlink($this->cache->path('.porta/remote-index.json'));
+        $this->transport->hold = true; // nothing answered: nothing learnt to save
+
+        $files->dumpFile($this->cache->path('new.md'), 'new');
+
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-index.json'), 'nothing stale went: nothing to save');
     }
 }
