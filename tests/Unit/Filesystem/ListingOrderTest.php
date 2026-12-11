@@ -91,11 +91,27 @@ final class ListingOrderTest extends TestCase
     {
         $order = new ListingOrder();
 
-        $this->assertSame(['a', 'b'], $order->rotation(['a', 'b', 'c'], batch: 2));
-        $this->assertSame(['c', 'a'], $order->rotation(['a', 'b', 'c'], batch: 2), 'on from c, round to a');
-        $this->assertSame([], $order->rotation([], batch: 2));
+        $this->assertSame(['a', 'b'], $order->poll([], ['a', 'b', 'c'], batch: 2));
+        $this->assertSame(['c', 'a'], $order->poll([], ['a', 'b', 'c'], batch: 2), 'on from c, round to a');
+        $this->assertSame([], $order->poll([], [], batch: 2));
         $fewer = new ListingOrder();
-        $this->assertSame(['a', 'b', 'c'], $fewer->rotation(['a', 'b', 'c'], batch: 5), 'fewer than a batch: each once');
-        $this->assertSame(['c', 'a', 'b'], $fewer->rotation(['a', 'b', 'c'], batch: 5), 'on by the batch, round the list');
+        $this->assertSame(['a', 'b', 'c'], $fewer->poll([], ['a', 'b', 'c'], batch: 5), 'fewer than a batch: each once');
+        $this->assertSame(['c', 'a', 'b'], $fewer->poll([], ['a', 'b', 'c'], batch: 5), 'on by the batch, round the list');
+    }
+
+    public function testWhatIsOpenTakesAllButOneSlotOfAPollInTurnAndTheRotationTheRest(): void
+    {
+        $order = new ListingOrder();
+        $polls = [];
+        for ($i = 0; $i < 4; ++$i) {
+            $polls[] = $order->poll(['x', 'y'], ['a', 'b', 'x', 'c'], batch: 2);
+        }
+
+        $this->assertSame([['x', 'a'], ['y', 'b'], ['x', 'c'], ['y', 'a']], $polls, 'open folders in turn, the rest each in turn — none skipped');
+        $one = new ListingOrder();
+        $this->assertSame(['x', 'a'], $one->poll(['x'], ['a', 'b', 'c'], batch: 2));
+        $this->assertSame(['x', 'b'], $one->poll(['x'], ['a', 'b', 'c'], batch: 2), 'the rotation on by its own share: b is not skipped');
+        $this->assertSame(['x'], new ListingOrder()->poll(['x'], [], batch: 2));
+        $this->assertSame(['a'], new ListingOrder()->poll([], ['a'], batch: 1), 'a batch of one: the rotation\'s');
     }
 }

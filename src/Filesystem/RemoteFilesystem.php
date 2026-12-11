@@ -79,8 +79,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, bool> directories listed (or being listed) this session: true once a listing of it landed, or it was made here new — all of what is in it is here */
     private array $listed = [];
     private readonly ListingOrder $order;
-
-    private readonly UnwrittenNames $unwritten;
+    private readonly UnwrittenNames $unwrittenNames;
     private readonly ChangeMarks $marks;
 
     /** @var array<array-key, true> listings in flight */
@@ -146,7 +145,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->queue = new ChangeQueue();
         $this->marks = new ChangeMarks();
         $this->order = new ListingOrder();
-        $this->unwritten = new UnwrittenNames();
+        $this->unwrittenNames = new UnwrittenNames();
         $this->watchers = new FetchWatchers();
         $this->landing = new HitLanding($this->realRoot, $this->ours(...), $this->landDirectory(...), $this->landFile(...));
         $host = $location->remote->host ?? '';
@@ -541,10 +540,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $dirs[] = RemotePaths::parent($relative);
             }
         }
-        $dirs = [...$dirs, ...$this->order->rotation(RemotePaths::paths($this->listed), self::POLL_BATCH)];
+        $dirs = $this->order->poll(\array_values(\array_unique($dirs)), RemotePaths::paths($this->listed), self::POLL_BATCH);
         // Nor here: once its change is answered, it is in the rotation again.
-        $due = \array_filter(\array_unique($dirs), static fn (string $dir): bool => !$onItsWay($dir));
-        foreach (\array_slice(\array_values($due), offset: 0, length: self::POLL_BATCH) as $dir) {
+        foreach (\array_unique(\array_filter($dirs, static fn (string $dir): bool => !$onItsWay($dir))) as $dir) {
             $this->list($transport, $dir);
         }
     }
@@ -806,7 +804,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function notWritten(array $failed, ?string $dir = null): void
     {
         $named = \array_values(\array_filter($failed, \is_string(...)));
-        $new = $this->unwritten->say($named, $dir);
+        $new = $this->unwrittenNames->say($named, $dir);
         if ([] !== $new) {
             $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew([
                 ...$new,
@@ -818,14 +816,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** What was said not written at or under $relative: forgotten, said again once it is back and fails. */
     private function forgetSaid(string $relative): void
     {
-        $this->unwritten->forget($relative);
+        $this->unwrittenNames->forget($relative);
         $this->order->forget($relative);
     }
 
-    /** $relative alone, no longer said not written: an entry it leaves empty goes with it. */
+    /** $relative alone, no longer said not written — nor the walk's to say it could not write. */
     private function unsay(string $relative): void
     {
-        $this->unwritten->unsay($relative);
+        $this->unwrittenNames->unsay($relative);
         $this->order->wrote($relative);
     }
 
@@ -901,7 +899,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $gone = RemotePaths::goneHere($this->realRoot, $known); // what went, even halfway, and what had gone unseen
             $this->index->forgetEach($gone);
             \array_map($this->forgetListings(...), $relatives); // not the server's to list any more
-            $this->unwritten->forgetUnder($relatives); // what was said under them is not the server's any more
+            $this->unwrittenNames->forgetUnder($relatives); // what was said under them is not the server's any more
             $went($gone);
         }
 

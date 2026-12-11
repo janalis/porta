@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\Tests\Unit\Filesystem;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Porta\Editor\BufferManager;
 use Porta\Event\StatusCellsChanged;
@@ -566,22 +567,33 @@ final class RemoteFilesystemTest extends TestCase
         $this->transport->release();
     }
 
-    /** Two directories a round — each once, though two open files share one. */
-    public function testAPollListsTwoDirectoriesEachOnce(): void
+    /**
+     * Two directories a round — each once, though two open files share one;
+     * open in more folders than that, each in turn, and the tree too.
+     *
+     * @param list<string> $listed
+     * @param list<string> $open
+     * @param list<string> $expected
+     */
+    #[TestWith([['', 'a', 'b'], ['README.md', 'empty.txt'], 1, ['list ', 'list a']], 'open in one folder')]
+    #[TestWith([['', 'a', 'b', 'c', 'd'], ['a/x', 'b/x', 'c/x'], 3, ['list a', 'list ', 'list b', 'list d', 'list c', 'list ']], 'open in more than a poll lists')]
+    public function testAPollListsTwoDirectoriesEachOnceStarvingNone(array $listed, array $open, int $polls, array $expected): void
     {
-        $this->server->write('a/x', content: '');
-        $this->server->write('b/x', content: '');
         $files = $this->files();
-        foreach (['', 'a', 'b'] as $dir) {
+        foreach ($listed as $dir) {
+            $this->server->write(\ltrim("{$dir}/x", characters: '/'), content: '');
             $files->listed($this->cache->path($dir));
         }
-        $this->buffers->open($this->cache->path('README.md'), content: '');
-        $this->buffers->open($this->cache->path('empty.txt'), content: '');
+        foreach ($open as $path) {
+            $this->buffers->open($this->cache->path($path), content: '');
+        }
         $this->transport->calls = [];
 
-        $files->poll();
+        for ($i = 0; $i < $polls; ++$i) {
+            $files->poll();
+        }
 
-        $this->assertSame(['list ', 'list a'], $this->listings());
+        $this->assertSame($expected, $this->listings());
     }
 
     /**

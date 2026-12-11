@@ -633,7 +633,16 @@ final class RemoteNotWrittenTest extends TestCase
         $this->await(fn (): bool => \is_file($this->cache->path('zz/last.md')), what: 'the walk\'s last chunk');
     }
 
-    public function testACopyBringingANameSaidNotWrittenSendsIt(): void
+    /** @return iterable<string, array{string}> where what a copy into docs holds at a.md, said not written, comes from */
+    public static function saidAndCopied(): iterable
+    {
+        yield 'the copy brings it' => ['src2/a.md'];
+        yield 'only the target held it' => ['docs/a.md'];
+    }
+
+    /** Said not written or not, what a copy holds goes: what only the target held, made here outside Porta, too. */
+    #[DataProvider('saidAndCopied')]
+    public function testACopyHoldingANameSaidNotWrittenSendsIt(string $made): void
     {
         $disk = new FailingDisk();
         $disk->fail = ['docs/a.md'];
@@ -641,11 +650,12 @@ final class RemoteNotWrittenTest extends TestCase
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs')); // full: said
         $disk->fail = [];
-        $this->cache->write('src2/a.md', content: 'copied');
+        $this->cache->write($made, content: 'copied');
+        $this->cache->write('src2/b.md', content: 'b');
 
         $files->copy($this->cache->path('src2'), $this->cache->path('docs'));
 
-        $this->assertSame('copied', \file_get_contents($this->server->path('docs/a.md')), 'the copy\'s: sent');
+        $this->assertSame('copied', \file_get_contents($this->server->path('docs/a.md')), 'sent');
     }
 
     /** @return list<string> what the log says could not be written, oldest first */

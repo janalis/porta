@@ -39,24 +39,31 @@ final class ListingOrder
     /** Where the poll's rotation through the folders listed goes on from. */
     private int $cursor = 0;
 
+    /** Where its turn through the folders of what is open goes on from. */
+    private int $openCursor = 0;
+
     /**
-     * The next $batch of $folders, each poll on from where the last left
-     * off: every folder listed in turn.
+     * What each poll lists, $batch at most: the folders of what is open
+     * first — each in turn when there are more of them than one slot short
+     * of the batch — and that last slot, at least, to the rotation through
+     * the rest of $listed, each poll on from where the last left off: every
+     * folder in turn, neither starving the other.
      *
-     * @param list<string> $folders
+     * @param list<string> $open
+     * @param list<string> $listed
      *
      * @return list<string>
      */
-    public function rotation(array $folders, int $batch): array
+    public function poll(array $open, array $listed, int $batch): array
     {
-        $count = \count($folders);
-        $next = [];
-        for ($i = 0; $i < \min($count, $batch); ++$i) {
-            $next[] = $folders[($this->cursor + $i) % $count];
-        }
-        $this->cursor += $batch;
+        $opened = \min(\count($open), $batch - 1);
+        $next = self::turn($open, $opened, $this->openCursor);
+        $this->openCursor += $opened;
+        $rest = $batch - $opened;
+        $rotated = self::turn(\array_values(\array_diff($listed, $open)), $rest, $this->cursor);
+        $this->cursor += $rest;
 
-        return $next;
+        return [...$next, ...$rotated];
     }
 
     /** A listing asked now: its number. */
@@ -213,6 +220,24 @@ final class ListingOrder
     private function stillFailing(): array
     {
         return \array_values(\array_filter(RemotePaths::paths($this->failing), fn (string $relative): bool => !$this->newerThan(RemotePaths::parent($relative), $this->answered)));
+    }
+
+    /**
+     * The next $batch of $folders on from $cursor, round the list, each once.
+     *
+     * @param list<string> $folders
+     *
+     * @return list<string>
+     */
+    private static function turn(array $folders, int $batch, int $cursor): array
+    {
+        $count = \count($folders);
+        $next = [];
+        for ($i = 0; $i < \min($count, $batch); ++$i) {
+            $next[] = $folders[($cursor + $i) % $count];
+        }
+
+        return $next;
     }
 
     /** Whether a listing of $dir asked after $ask has landed. */
