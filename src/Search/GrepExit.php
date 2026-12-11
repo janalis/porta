@@ -12,11 +12,14 @@ final class GrepExit
      * C.UTF-8): GNU grep 3.11 listed the files after an unreadable one, and
      * after a symlink looping back on the command line, and after a socket
      * named on it (BusyBox's too); it passes its own output file; BSD grep
-     * a socket in the walk (measured). Any other message is read
+     * a socket in the walk, and a folder macOS keeps from it (`Operation not
+     * permitted`, under a sandbox's read denial, as privacy controls deny
+     * ~/Desktop) (measured). Any other message is read
      * as grep stopping short: the built-in engine then reads every line.
      */
     private const array PASSED = [
         'Permission denied',
+        'Operation not permitted',
         'input file is also the output',
         'warning: recursive directory loop',
         'Operation not supported on socket',

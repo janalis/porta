@@ -26,6 +26,7 @@ final class GrepExitTest extends TestCase
         yield 'out of memory' => [2, $line, "grep: memory exhausted\n", true];
         yield 'a message not known' => [2, $line, "grep: stack overflow\n", true];
         yield 'a file it could not read, passed' => [2, $line, "grep: ./src/B.php: Permission denied\n", false];
+        yield 'a folder macOS keeps from it, passed' => [2, $line, "grep: ./b: Operation not permitted\n", false];
         yield 'passed, and warned' => [
             2,
             $line,
