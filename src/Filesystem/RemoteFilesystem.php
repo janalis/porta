@@ -337,6 +337,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->marks->moving($target, to: null);
             $this->forgetPaths($target);
             $this->forgetListings($target);
+            $this->forgetSaid($target); // moved over: new again once back
             $this->index->forget($target);
         }
         if (null !== $source && null !== $target) {
@@ -669,22 +670,19 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 continue;
             }
             $refused = $this->land($entry->name, $entry);
-            if (null === $refused) {
-                $this->unsay($entry->name); // written: said again should it fail once more
-                continue;
-            }
-            $failed[$refused] = $this->order->landings();
+            $failed += null === $refused ? [] : [$refused => $this->order->landings()];
         }
         $this->index->save();
         if ([] === $entries) {
-            // Once, the walk landed — not a card each chunk. Not what is in a folder gone since, nor in one
-            // whose listing landed after it failed: that listing said what it could not write there.
+            // Once, the walk landed — not a card each chunk. Not what is in a folder gone since, nor what a
+            // listing that landed after it failed wrote — one that did not have it, asked before, ends nothing.
             $this->notWritten(\array_map(
                 \strval(...),
                 \array_keys(\array_filter(
                     $failed,
                     fn (int $at, int|string $relative): bool => (
-                        \is_dir($this->absolute(RemotePaths::parent((string) $relative))) && !$this->order->landedSince(RemotePaths::parent((string) $relative), $at)
+                        \is_dir($this->absolute(RemotePaths::parent((string) $relative)))
+                        && (!$this->order->landedSince(RemotePaths::parent((string) $relative), $at) || !RemotePaths::present($this->absolute((string) $relative)))
                     ),
                     \ARRAY_FILTER_USE_BOTH,
                 )),
@@ -856,6 +854,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->makeRoom($relative, RemotePaths::notAFolder(...), static fn (): null => null);
         $this->fs->mkdir($path);
         $this->index->directory($relative);
+        $this->unsay($relative); // the server's, here: said again should it fail once more
     }
 
     /**
@@ -962,6 +961,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // names a directory before what it holds.
             $this->fs->touch($path);
         }
+        $this->unsay($relative); // the server's, here: said again should it fail once more
         if (null !== $known && !$stamp->equals($known)) {
             // Theirs is newer: fetched, and its stamp recorded as it lands.
             // Until then what is here is still of the stamp known, and a save
