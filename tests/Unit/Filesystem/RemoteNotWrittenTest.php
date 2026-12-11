@@ -6,6 +6,7 @@ namespace Porta\Tests\Unit\Filesystem;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Porta\Filesystem\RemoteFilesystem;
 use Porta\Overlay\State\Toast;
 use Porta\Overlay\State\ToastCenter;
 use Porta\Tests\Support\FailingDisk;
@@ -169,18 +170,7 @@ final class RemoteNotWrittenTest extends TestCase
 
     public function testAWalkOnAFullDiskSaysSoOnceNotEachChunk(): void
     {
-        $this->server->write('many/0.dat', content: '');
-        foreach (\range(1, 600) as $i) {
-            \touch($this->server->path("many/{$i}.dat")); // more than a chunk
-        }
-        $this->transport->walks = true;
-        $disk = new FailingDisk();
-        $disk->fail = ['.dat'];
-        $log = new NotificationLog(new MockClock(), new EventDispatcher());
-        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
-        $files->listed($this->cache->dir);
-
-        $files->poll(); // the walk, landing a chunk a loop turn
+        [$files, $disk, $log] = $this->walkingOntoAFullDisk();
         $this->await(static fn (): bool => [] !== self::notWritten($log), what: 'the walk said what it could not write');
         $this->pump(0.2); // the chunks after, had they said more
 
@@ -212,6 +202,72 @@ final class RemoteNotWrittenTest extends TestCase
         }
 
         $this->assertSame(['Could not write docs/a.md', 'Could not write docs/a.md'], self::notWritten($log), 'gone from here: what fails there anew is new too');
+    }
+
+    public function testANameTheServerDroppedThenMadeAgainIsSaidAgainWhenItFails(): void
+    {
+        $disk = new FailingDisk();
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $files->listed($this->cache->dir);
+        $disk->fail = ['docs/new.md'];
+        $this->server->write('docs/new.md', content: 'new');
+        $files->listed($this->cache->path('docs'));
+        \unlink($this->server->path('docs/new.md'));
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // docs listed without it: over
+        }
+        $this->server->write('docs/new.md', content: 'again');
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // docs listed with it again
+        }
+
+        $this->assertSame(['Could not write docs/new.md', 'Could not write docs/new.md'], self::notWritten($log));
+    }
+
+    public function testAWalkSaysNothingOfWhatWentBetweenItsChunks(): void
+    {
+        [$files, $disk, $log] = $this->walkingOntoAFullDisk();
+
+        $files->remove($this->cache->path('many'));
+        $this->pump(0.3); // the chunks after
+
+        $this->assertSame([], self::notWritten($log), 'gone before the walk landed: nothing of it to say');
+    }
+
+    public function testAWalkSaysNothingOfWhatAListingWroteBetweenItsChunks(): void
+    {
+        [$files, $disk, $log] = $this->walkingOntoAFullDisk();
+
+        $disk->fail = []; // room again
+        $files->listed($this->cache->path('many')); // all of it written
+        $this->pump(0.3); // the chunks after
+
+        $this->assertSame([], self::notWritten($log), 'written before the walk landed: nothing of it to say');
+    }
+
+    /**
+     * A tree of more than a chunk, none of it written here, walked: its first
+     * chunk landed, the rest a loop turn each.
+     *
+     * @return array{RemoteFilesystem, FailingDisk, NotificationLog}
+     */
+    private function walkingOntoAFullDisk(): array
+    {
+        $this->server->write('many/0.dat', content: '');
+        foreach (\range(1, 600) as $i) {
+            \touch($this->server->path("many/{$i}.dat"));
+        }
+        $this->transport->walks = true;
+        $disk = new FailingDisk();
+        $disk->fail = ['.dat'];
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $files->listed($this->cache->dir);
+        $files->poll();
+
+        return [$files, $disk, $log];
     }
 
     /** @return list<string> what the log says could not be written, oldest first */

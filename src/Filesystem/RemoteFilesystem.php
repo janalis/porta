@@ -84,7 +84,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, true> listings in flight */
     private array $listing = [];
 
-    /** @var array<array-key, true> what a listing or the walk could not write, said: not again until a listing of its folder writes it */
+    /**
+     * Folder => what the latest listing of it — or the walk — could not
+     * write in it, said: a listing that writes a name, or no longer lists
+     * it, ends it; so does the folder going, moving or removed here.
+     *
+     * @var array<array-key, array<array-key, true>>
+     */
     private array $unwrittenSaid = [];
     /** @var array<array-key, array{then: \Closure(): void, failed: (\Closure(): void)|null}> fetches in flight: what runs when each lands, or will not */
     private array $fetching = [];
@@ -666,7 +672,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         $this->index->save();
         if ([] === $entries) {
-            $this->notWritten($failed); // once, the walk landed: not a card each chunk
+            // Once, the walk landed — not a card each chunk: what still fails, not what moved or landed since.
+            $this->notWritten(\array_values(\array_filter(
+                $failed,
+                fn (?string $relative): bool => null !== $relative && !RemotePaths::present($this->absolute($relative)) && \is_dir($this->absolute(RemotePaths::parent($relative))),
+            )));
             $this->order->walkLanded($ask);
             $this->files->refresh();
 
@@ -740,7 +750,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $local = $this->absolute($dir);
         $seen = [];
         $failed = [];
-        $written = [];
         $this->index->listedIn($dir, \array_map(static fn (RemoteEntry $entry): string => $entry->name, $entries));
         foreach ($entries as $entry) {
             $relative = RemotePaths::join($dir, $entry->name);
@@ -750,7 +759,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $seen[$entry->name] = true;
             if (!$this->ours($relative)) {
                 $failed[] = $this->land($relative, $entry);
-                $written[] = null === \array_last($failed) ? $relative : null;
             }
         }
         $gone = [];
@@ -767,9 +775,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // Gone there and here: an answer about one, asked before and still on its way, lands nothing.
         $failed = [...$failed, ...$this->takeAwayKnown($gone, fn (array $went) => $this->markGone($gone, $went))];
         $this->index->save();
-        // What this listing wrote is over: said again if it fails once more.
-        $this->unwrittenSaid = \array_diff_key($this->unwrittenSaid, \array_flip(\array_filter($written, \is_string(...))));
-        $this->notWritten($failed);
+        $this->notWritten($failed, $dir);
     }
 
     /**
@@ -787,7 +793,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * What a listing or a walk could not write here, said — the first few
      * named, what was not said before first: a full disk fails them all.
      * Not by every poll that fails it again: only once a listing of its
-     * folder wrote it in between, or it went. Its card is its own, the notification log
+     * folder ($dir, which it then knows whole) did not fail it in between, or
+     * the folder went. Its card is its own, the notification log
      * keeps it past the card. Not queued again: a listing's
      * are tried by that folder's next listing (open buffers', then the
      * rotation's); a walk's land when their folder is listed — a walk is
@@ -796,11 +803,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      *
      * @param list<?string> $failed
      */
-    private function notWritten(array $failed): void
+    private function notWritten(array $failed, ?string $dir = null): void
     {
         $named = \array_values(\array_filter($failed, \is_string(...)));
-        $new = \array_values(\array_filter($named, fn (string $relative): bool => !\array_key_exists($relative, $this->unwrittenSaid)));
-        $this->unwrittenSaid += \array_fill_keys($new, value: true);
+        $new = \array_values(\array_filter($named, fn (string $relative): bool => null === ($this->unwrittenSaid[RemotePaths::parent($relative)][$relative] ?? null)));
+        // A listing's folder is what failed in it this time; any other, the more.
+        $this->unwrittenSaid = \array_replace($this->unwrittenSaid, \array_fill_keys(\array_filter([$dir], \is_string(...)), []));
+        foreach ($named as $relative) {
+            $this->unwrittenSaid[RemotePaths::parent($relative)][$relative] = true;
+        }
         if ([] !== $new) {
             $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew([
                 ...$new,
@@ -896,12 +907,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function markGone(array $relatives, array $went): void
     {
-        // Gone: what could not be written there is new again once it is back.
-        $this->unwrittenSaid = \array_filter(
-            $this->unwrittenSaid,
-            static fn (int|string $path): bool => !\array_any($went, static fn (string $gone): bool => null !== RemoteIndex::moved((string) $path, $gone, $gone)),
-            \ARRAY_FILTER_USE_KEY,
-        );
         $gone = RemotePaths::askedOf($relatives, $went, RemotePaths::paths($this->listing), RemotePaths::paths($this->fetching));
         \array_map(fn (string $relative) => $this->marks->moving($relative, to: null), $gone);
     }
@@ -1222,6 +1227,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->listed = RemotePaths::without($this->listed, $relative);
         $this->wanted = RemotePaths::without($this->wanted, $relative);
         $this->retry = RemotePaths::without($this->retry, $relative);
+        $this->unwrittenSaid = RemotePaths::without($this->unwrittenSaid, $relative); // gone, moved or removed: new again once back
     }
 
     /**
@@ -1335,7 +1341,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->saves = RemotePaths::without($this->saves, $relative);
         $this->newer = RemotePaths::without($this->newer, $relative);
         $this->stubs = RemotePaths::without($this->stubs, $relative);
-        $this->unwrittenSaid = RemotePaths::without($this->unwrittenSaid, $relative);
     }
 
     private function landed(string $relative, RemoteStamp $stamp): void
