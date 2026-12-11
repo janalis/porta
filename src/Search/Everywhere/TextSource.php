@@ -20,7 +20,7 @@ final readonly class TextSource implements SearchSource
     /**
      * @param \Closure(string, OpenFocus): void $openFile fn(absolutePath, focus)
      * @param \Closure(int, int): void     $jumpTo   fn(line, col)
-     * @param \Closure(string): void       $warn     what the search did not search, said as Find in Files says it
+     * @param \Closure(string): void       $warn     what the search did not search, said as Find in Files says it — in one slot
      */
     public function __construct(
         private ProjectSearch $search,
@@ -57,7 +57,9 @@ final readonly class TextSource implements SearchSource
                 );
             }
             $emit($hits);
-            \array_map($this->warn, SearchWarnings::of($this->search, $this->translator->trans(...)));
+            // Asked each pause in the typing: said once a search, all in one, in a slot the next replaces.
+            $warnings = SearchWarnings::of($this->search, $this->translator->trans(...));
+            \array_map($this->warn, [] === $warnings ? [] : [\implode(' · ', $warnings)]);
         });
     }
 

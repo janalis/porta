@@ -319,11 +319,9 @@ final class SourcesTest extends TestCase
         $this->collect(static fn (\Closure $emit) => $source->query("<?php\n// needle", $emit)); // across lines: not the server's grep
 
         $this->assertSame(
-            [
-                '1 file over 1 MiB was not searched',
-                'The server could not be searched: only the files opened here were',
-            ],
+            ['1 file over 1 MiB was not searched · The server could not be searched: only the files opened here were'],
             $warned,
+            'once a search, all in one',
         );
     }
 
