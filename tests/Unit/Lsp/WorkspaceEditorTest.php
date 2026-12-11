@@ -623,6 +623,22 @@ final class WorkspaceEditorTest extends TestCase
         $this->assertSame(\realpath($new), $renamed[0][1]);
     }
 
+    public function testARenameRefusedAsItIsMadeLeavesNoFolderItMadeForIt(): void
+    {
+        $project = new TempProject(['a/x.php' => "<?php\n"]);
+        $we = $this->workspaceEditor();
+
+        $outcome = $we->applyWorkspaceEdit([
+            'documentChanges' => [
+                ['kind' => 'rename', 'oldUri' => Uri::fromPath($project->path('a')), 'newUri' => Uri::fromPath($project->path('a/sub/deeper/a'))],
+            ],
+        ]);
+
+        $this->assertSame(0, $outcome->operations, 'a folder into itself: not moved');
+        $this->assertDirectoryDoesNotExist($project->path('a/sub'), 'nor what was made for it');
+        $this->assertFileExists($project->path('a/x.php'));
+    }
+
     /**
      * A SERVER's URI, not one this client built: `Uri::fromPath()` resolves as
      * it encodes, so a locally-built URI hides this case entirely. A server
