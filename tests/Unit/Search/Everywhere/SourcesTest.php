@@ -311,8 +311,8 @@ final class SourcesTest extends TestCase
             static function (): void {},
             static function (): void {},
             new Translator('en'),
-            static function (string $warning) use (&$warned): void {
-                $warned[] = $warning;
+            static function (string $warning, string $kind) use (&$warned): void {
+                $warned[$kind] = $warning; // by its kind: the slot it is said in
             },
         );
 
@@ -320,8 +320,8 @@ final class SourcesTest extends TestCase
 
         $this->assertSame(
             [
-                '1 file over 1 MiB was not searched',
-                'The server could not be searched: only the files opened here were',
+                'largeFiles' => '1 file over 1 MiB was not searched',
+                'localCopyOnly' => 'The server could not be searched: only the files opened here were',
             ],
             $warned,
         );
