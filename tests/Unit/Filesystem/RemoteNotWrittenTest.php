@@ -87,7 +87,7 @@ final class RemoteNotWrittenTest extends TestCase
         while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
             \array_shift($this->transport->held)(); // the listings land; the fetch is held
         }
-        foreach (\range(1, $refused ? 3 : 0) as $round) {
+        foreach (\array_fill(0, $refused ? 3 : 0, null) as $round) {
             $files->poll(); // listed again: the same stamp, not asked for again
         }
         $outside = new TempProject();
@@ -102,11 +102,11 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame('newer, there', \file_get_contents($this->server->path('docs/a.md')), 'not removed there');
     }
 
-    #[TestWith(['removed here'])]
+    #[TestWith(['removed here, made again there'])]
     #[TestWith(['saved over, ours there'])]
-    public function testAFolderWhoseNewerCopyWasRefusedMovesOutOnceThatFileIsOurs(string $then): void
+    #[TestWith(['made a folder there'])]
+    public function testAFolderWhoseNewerCopyWasRefusedMovesOutOnceThatFileIsNotBehind(string $then): void
     {
-        $removed = 'removed here' === $then;
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
@@ -117,18 +117,46 @@ final class RemoteNotWrittenTest extends TestCase
         while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
             $files->poll(); // docs listed again: its newer a.md refused
         }
-        $removed ? $files->remove($this->cache->path('docs/a.md')) : $files->dumpFile($this->cache->path('docs/a.md'), content: 'ours');
-        $this->server->write('docs/a.md', content: $removed ? 'made again there' : 'ours'); // a name of its own: not behind
+        $fetch = match ($then) {
+            'removed here, made again there' => $this->removedAndMadeAgain($files),
+            'saved over, ours there' => $this->savedOver($files),
+            default => $this->madeAFolder(),
+        };
         foreach (\range(1, 3) as $round) {
             $files->poll(); // docs listed again: all of it here
         }
-        $files->available($this->cache->path('docs/a.md'), static fn (): null => null); // made again there: fetched
+        $files->listed($this->cache->path(\dirname($fetch))); // a folder now: opened
+        $files->available($this->cache->path($fetch), static fn (): null => null);
         $outside = new TempProject();
 
         $files->rename($this->cache->path('docs'), $outside->path('docs'));
 
         $this->assertDirectoryExists($outside->path('docs'), 'moved out');
-        $this->assertFileExists($outside->path('docs/a.md'));
+        $this->assertFileExists($outside->path($fetch));
+    }
+
+    private function removedAndMadeAgain(RemoteFilesystem $files): string
+    {
+        $files->remove($this->cache->path('docs/a.md'));
+        $this->server->write('docs/a.md', content: 'made again there'); // a name of its own: not behind
+
+        return 'docs/a.md';
+    }
+
+    private function savedOver(RemoteFilesystem $files): string
+    {
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'ours'); // checked against the old stamp: a conflict
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'ours'); // saved again over it: sent, landed
+
+        return 'docs/a.md';
+    }
+
+    private function madeAFolder(): string
+    {
+        \unlink($this->server->path('docs/a.md'));
+        $this->server->write('docs/a.md/x.md', content: 'x');
+
+        return 'docs/a.md/x.md';
     }
 
     public function testAFolderWhoseListingNeverMatchesTheFetchedStampMovesOutOnceItCame(): void

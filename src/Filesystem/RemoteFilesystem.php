@@ -536,7 +536,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         );
         $later = \array_filter(RemotePaths::paths($this->wanted), $onItsWay);
         // One gone from here since it was asked for — moved or removed — is not the tree's to wait on.
-        $wanted = \array_values(\array_filter(\array_diff(RemotePaths::paths($this->wanted), $later), fn (string $dir): bool => \is_dir($this->absolute($dir))));
+        $wanted = \array_values($this->here(\array_values(\array_diff(RemotePaths::paths($this->wanted), $later))));
         $this->wanted = \array_fill_keys($later, value: true);
         foreach ($wanted as $dir) {
             $this->listed[$dir] ??= false; // asked: landed once it answers — asked again, seen still unless that listing finds some of it not here
@@ -794,6 +794,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $short = \in_array(true, [[] !== \array_filter($failed, \is_string(...)), \in_array(true, $behind, strict: true)], strict: true);
         $this->listed = \array_replace($this->listed, \array_fill_keys(\array_keys(\array_intersect_key($this->listed, \array_filter([$dir => $short]))), value: false));
         $gone = [];
+        $unnamed = [];
         // What stands here, and what the index knows here that went unseen: forgotten, or the user's own made
         // later at that name would be taken for the server's.
         foreach (\array_unique([...RemotePaths::names($local), ...$this->index->namesIn($dir)]) as $name) {
@@ -803,11 +804,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if (!\in_array(false, $theirs, strict: true)) {
                 $gone[] = $relative;
             }
+            $unnamed[] = [true, true, true, true] === \array_slice($theirs, offset: 0, length: 4) ? $relative : null; // one ours refused in it or not
         }
         // Gone there and here: an answer about one, asked before and still on its way, lands nothing.
         $failed = [...$failed, ...$this->takeAwayKnown($gone, fn (array $went) => $this->markGone($gone, $went))];
         // A folder gone there and kept here holds only the user's: asked for, it would be refused each time and said.
-        $this->order->keptHere($dir, $this->here($gone));
+        $this->order->keptHere($dir, $this->here(\array_values(\array_filter($unnamed))));
         $this->index->save();
         $this->notWritten($failed, $dir);
     }
@@ -875,6 +877,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->fs->mkdir($path);
         $this->index->directory($relative);
         $this->unsay($relative); // the server's, here: said again should it fail once more
+        $this->order->caughtUp($relative); // a folder now: no copy of a file to come
     }
 
     /**
@@ -998,6 +1001,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         // An empty file is all there is to fetch of one.
         $this->index->file($relative, $stamp, null !== $known || (0 === $stamp->size && 0 === \filesize($path)));
+        $this->order->caughtUp($relative); // what is here is of the stamp listed: ours landed over it, or a name new again
     }
 
     /**
@@ -1401,7 +1405,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->written = RemotePaths::without($this->written, $relative);
         $this->saves = RemotePaths::without($this->saves, $relative);
         $this->newer = RemotePaths::without($this->newer, $relative);
-        $this->order->caughtUpUnder($relative);
         $this->stubs = RemotePaths::without($this->stubs, $relative);
     }
 

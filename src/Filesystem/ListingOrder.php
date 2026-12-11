@@ -96,16 +96,10 @@ final class ListingOrder
         $this->behind[$relative] = true;
     }
 
-    /** The newer copy of $relative written here, or ours sent over it: not behind. */
+    /** The newer copy of $relative written here, or a listing found what is here of the stamp it lists: not behind. */
     public function caughtUp(string $relative): void
     {
         unset($this->behind[$relative]);
-    }
-
-    /** $relative, and all under it, gone, moved or removed here: nothing of it behind. */
-    public function caughtUpUnder(string $relative): void
-    {
-        $this->behind = RemotePaths::without($this->behind, $relative);
     }
 
     /**
@@ -250,6 +244,7 @@ final class ListingOrder
     {
         $this->failing = RemotePaths::movedKeys(\array_intersect_key($this->failing, \array_flip($this->stillFailing())), $from, $to);
         $this->landed = RemotePaths::without($this->landed, $to);
+        $this->goneThere = RemotePaths::movedKeys($this->goneThere, $from, $to);
     }
 
     /** $relative, and all under it, gone or moved over here: what the walk could not write there is over. */

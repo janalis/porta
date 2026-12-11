@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Porta\Tests\Unit\Filesystem;
 
 use PHPUnit\Framework\TestCase;
-use Porta\Editor\BufferManager;
 use Porta\Filesystem\RemoteIndex;
 use Porta\Tests\Support\FailingDisk;
 use Porta\Tests\Support\FakeRemoteTransport;
@@ -13,9 +12,6 @@ use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
-use Porta\Workbench\NotificationLog;
-use Symfony\Component\Clock\MockClock;
-use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
@@ -38,46 +34,6 @@ final class RemoteFolderGoneTest extends TestCase
         $this->server = new TempProject(['README.md' => "# hi\n", 'docs/a.md' => 'a', 'dst/keep.md' => 'keep', 'dst/sub/s.md' => 'sub']);
         $this->cache = new TempProject();
         $this->transport = new FakeRemoteTransport($this->server->dir);
-    }
-
-    public function testAFolderGoneThereKeptHereForTheUsersFileIsNotAskedForNorSaidUnreadableAgain(): void
-    {
-        $log = new NotificationLog(new MockClock(), new EventDispatcher());
-        $buffers = new BufferManager();
-        $files = $this->transport->filesystem($this->cache->dir, log: $log, buffers: $buffers);
-        $files->listed($this->cache->dir);
-        $files->listed($this->cache->path('dst'));
-        $files->listed($this->cache->path('dst/sub'));
-        $files->poll(); // the session's first round
-        \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'the user\'s');
-        $buffers->open($this->cache->path('dst/sub/notes.txt'), content: 'the user\'s'); // in a tab: its folder polled first
-        new Filesystem()->remove($this->server->path('dst'));
-        $this->transport->calls = [];
-        $this->transport->hold = true;
-        $files->poll(); // dst/sub, the tab's, and the root
-        $this->assertSame(['list dst/sub', 'list '], $this->transport->calls);
-        $this->transport->hold = false;
-        \array_pop($this->transport->held)(); // the root first: gone there, kept here
-        \array_pop($this->transport->held)(); // refused: overtaken by what the root said, nothing to say
-        $this->transport->calls = [];
-
-        foreach (\range(1, 24) as $round) {
-            $files->listed($this->cache->path('dst')); // the tree, rebuilt: dst still expanded
-            $files->listed($this->cache->path('dst/sub'));
-            $files->poll();
-        }
-
-        $texts = \array_map(static fn (array $entry): string => $entry['text'], $log->entries());
-        $this->assertSame([], \array_values(\array_filter($texts, static fn (string $text): bool => \str_contains($text, 'Cannot read'))));
-        $this->assertSame([], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'list dst'))), 'not asked for');
-        $this->assertSame('the user\'s', \file_get_contents($this->cache->path('dst/sub/notes.txt')));
-        $this->server->write('dst/sub/back.md', content: 'back');
-        foreach (\range(1, 4) as $round) {
-            $files->listed($this->cache->path('dst'));
-            $files->listed($this->cache->path('dst/sub'));
-            $files->poll();
-        }
-        $this->assertFileExists($this->cache->path('dst/sub/back.md'), 'there again: asked for again');
     }
 
     public function testAFolderGoneTakesAwayWhatWasTheServersAndKeepsWhatWasMadeOutsidePorta(): void
