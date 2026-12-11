@@ -540,8 +540,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->listed[$dir] ??= false; // asked: landed once it answers — asked again, all of it is here still
             $this->list($transport, $dir);
         }
-        // What the tree waits on comes alone; a retry due is one more, not a reason to leave the rest.
-        if ([] !== \array_diff($wanted, $retried) || $this->walk($transport)) {
+        // What the tree waits on comes alone; a retry due is one more, not a reason to leave the rest —
+        // nor to walk with it out: a walk the transport declines asks the round again, once nothing is.
+        if ([] !== \array_diff($wanted, $retried) || ([] === $wanted && $this->walk($transport))) {
             return;
         }
         $dirs = [];
