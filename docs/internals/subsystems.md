@@ -336,6 +336,8 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   wrote all of it — no name it, or the walk since, failed to write — and no
   file in it is a placeholder or behind: a newer copy a listing found, on
   its way, refused or not written (the mark moves with a rename).
+  A copy is refused so too, in the project as well — it would arrive empty
+  or older there — but for a placeholder, which is copied from the server's.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change
