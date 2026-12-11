@@ -499,6 +499,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      *
      * Directories the tree asked for before any plugin could reach the server
      * come first, all of them, and alone: they are what the tree is waiting on.
+     * A refused one's retry, due, is listed too, but leaves the round to go on
+     * (not the walk: that is asked by a poll that listed nothing).
      */
     public function poll(): void
     {
@@ -556,8 +558,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // Nor one the server refused: asked again RETRY_POLLS later, open or not.
         $due = fn (string $dir): bool => !$onItsWay($dir) && !\array_key_exists($dir, $this->retry) && !\in_array($dir, $wanted, strict: true); // nor what this poll asked
         // Nor an open file's folder gone from here: back once its parent's listing says so.
-        $open = \array_values(\array_filter($this->here(\array_values(\array_unique($dirs))), $due));
-        foreach ($this->order->poll($open, \array_values(\array_filter(RemotePaths::paths($this->listed), $due)), self::POLL_BATCH) as $dir) {
+        $dirs = \array_values(\array_unique($dirs));
+        $here = $this->here($dirs);
+        $open = \array_values(\array_filter($here, $due));
+        // Nor in the rotation: an open file's folder gone from here is not polled by any turn.
+        $rest = \array_values(\array_diff(\array_filter(RemotePaths::paths($this->listed), $due), \array_diff($dirs, $here)));
+        foreach ($this->order->poll($open, $rest, self::POLL_BATCH) as $dir) {
             $this->list($transport, $dir);
         }
     }

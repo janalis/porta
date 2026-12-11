@@ -577,10 +577,11 @@ final class RemoteFilesystemTest extends TestCase
      * @param list<string> $open
      * @param list<string> $expected
      * @param list<string> $refused
+     * @param list<string> $removed
      */
     #[TestWith([['', 'a', 'b'], ['README.md', 'empty.txt'], 1, ['list ', 'list a']], 'open in one folder')]
     #[TestWith([['', 'a', 'b', 'c', 'd'], ['a/x', 'b/x', 'c/x'], 3, ['list a', 'list ', 'list b', 'list c', 'list a', 'list d']], 'open in more than a poll lists')]
-    #[TestWith([['', 'a'], ['gone/x.md'], 1, ['list ', 'list a']], 'open in a folder gone from here')]
+    #[TestWith([['', '0gone', 'a'], ['0gone/x.md'], 1, ['list ', 'list a'], [], ['0gone']], 'open in a folder gone from here')]
     #[TestWith([
         ['', 'docs'],
         ['docs/a.md'],
@@ -588,7 +589,7 @@ final class RemoteFilesystemTest extends TestCase
         ['list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list ', 'list docs', 'list ', 'list docs', 'list '],
         ['docs'],
     ], 'open in a folder refused')]
-    public function testAPollListsTwoDirectoriesEachOnceStarvingNone(array $listed, array $open, int $polls, array $expected, array $refused = []): void
+    public function testAPollListsTwoDirectoriesEachOnceStarvingNone(array $listed, array $open, int $polls, array $expected, array $refused = [], array $removed = []): void
     {
         $files = $this->files();
         $this->transport->fail = \array_fill_keys($refused, 'permission denied');
@@ -601,6 +602,7 @@ final class RemoteFilesystemTest extends TestCase
         foreach ($open as $path) {
             $this->buffers->open($this->cache->path($path), content: '');
         }
+        \array_map(fn (string $dir) => new Filesystem()->remove($this->cache->path($dir)), $removed); // outside Porta
         $this->transport->calls = [];
 
         for ($i = 0; $i < $polls; ++$i) {
