@@ -71,6 +71,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private const array WALK_SKIP = ['.git', 'node_modules', 'vendor', '.idea', '.vscode', '.porta'];
     /** How many polls — half a minute — before a directory the server refused is asked again. */
     private const int RETRY_POLLS = 10;
+
+    /** How many times a folder refused again and again waits twice as long as before, at most: sixteen times RETRY_POLLS, some eight minutes. */
+    private const int RETRY_DOUBLINGS = 4;
     /** How many walked entries land per loop turn: the loop renders between them. */
     private const int WALK_CHUNK = 500;
 
@@ -747,11 +750,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         $this->wanted += \array_fill_keys($now, value: true); // the first poll once the link is back
                     },
                     function () use ($relative, $answer, $asked): void {
-                        // Refused: asked again half a minute from now, shown or not.
+                        // Refused: asked again half a minute from now, shown or not — twice as long each time it is
+                        // refused again so, and said the first time only.
                         $where = $this->where($relative, $asked);
                         $now = $this->here($where); // one gone from here meanwhile: nothing to say of it, nor held back once back
-                        $this->retry = \array_replace(\array_diff_key($this->retry, \array_flip($where)), \array_fill_keys($now, $this->polls + self::RETRY_POLLS));
-                        \array_map(fn (string $at) => $this->cannotRead($at, $answer), $now);
+                        $this->retry = \array_diff_key($this->retry, \array_flip($where));
+                        \array_map(fn (string $at) => $this->refusedAgain($at, $answer), $now);
                     },
                 );
 
@@ -760,6 +764,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             /** @var list<RemoteEntry> $answer */
             $this->troubled(null);
             unset($this->retry[$relative]);
+            $this->order->readable($relative);
             $this->listed[$relative] = true; // landed — unless reconcile() finds some of it not here
             $this->order->landed($relative, $ask);
             $this->reconcile($relative, $answer);
@@ -1822,6 +1827,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function cellChanged(): void
     {
         $this->events->dispatch(new StatusCellsChanged());
+    }
+
+    /** $dir's listing refused with $error: asked again later — the more so the more it was so in a row — said once. */
+    private function refusedAgain(string $dir, string $error): void
+    {
+        $times = $this->order->refused($dir, $error);
+        $this->retry[$dir] = $this->polls + (self::RETRY_POLLS << \min($times - 1, self::RETRY_DOUBLINGS));
+        \array_map(fn () => $this->cannotRead($dir, $error), \array_filter([1 === $times]));
     }
 
     private function cannotRead(string $relative, string $error): void

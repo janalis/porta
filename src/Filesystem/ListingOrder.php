@@ -49,6 +49,9 @@ final class ListingOrder
     /** @var array<array-key, int> files a listing found newer there => how many fetches still to write till what is here is the latest found: their folder is not all here */
     private array $behind = [];
 
+    /** @var array<array-key, array{int, string}> folders the server refused to list => how many times in a row, and why the last */
+    private array $refused = [];
+
     /** @var array<array-key, true> folders the server no longer has, kept here for what the user put in them: not asked for, till a listing of their folder names them again */
     private array $goneThere = [];
 
@@ -260,11 +263,30 @@ final class ListingOrder
         $this->behind = RemotePaths::movedKeys($this->behind, $from, $to); // the server's newer copy is moved there too
     }
 
+    /**
+     * The server refused to list $dir, saying $error: how many times in a
+     * row it did so — the count started again when it says something else.
+     */
+    public function refused(string $dir, string $error): int
+    {
+        [$times, $said] = $this->refused[$dir] ?? [0, $error];
+        $this->refused[$dir] = [$said === $error ? $times + 1 : 1, $error];
+
+        return $this->refused[$dir][0];
+    }
+
+    /** $dir listed: a refusal of it after this is the first again. */
+    public function readable(string $dir): void
+    {
+        unset($this->refused[$dir]);
+    }
+
     /** $relative, and all under it, gone or moved over here: what the walk could not write there is over. */
     public function forget(string $relative): void
     {
         $this->failing = RemotePaths::without($this->failing, $relative);
         $this->behind = RemotePaths::without($this->behind, $relative); // what stands there now is ours
+        $this->refused = RemotePaths::without($this->refused, $relative); // made again, its refusal is said again
     }
 
     /**
