@@ -36,18 +36,19 @@ final class ListingOrder
     /** The last number asked as the walk's answer came: a listing asked after was served after it. */
     private int $answered = 0;
 
-    /** Where the poll's rotation through the folders listed goes on from. */
-    private int $cursor = 0;
+    /** The folder the poll's rotation through the folders listed listed last: it goes on after it, by name — what opens or goes skips none. */
+    private ?string $rotated = null;
 
-    /** Where its turn through the folders of what is open goes on from. */
-    private int $openCursor = 0;
+    /** The same, for its turn through the folders of what is open. */
+    private ?string $opened = null;
 
     /**
      * What each poll lists, $batch at most: the folders of what is open
      * first — each in turn when there are more of them than one slot short
-     * of the batch — and that last slot, at least, to the rotation through
-     * the rest of $listed, each poll on from where the last left off: every
-     * folder in turn, neither starving the other.
+     * of the batch — and that last slot, at least, when there is any, to the
+     * rotation through the rest of $listed, each poll on from where the last
+     * left off: every folder in turn, neither starving the other. Neither
+     * holds what has a change of ours on its way: its slot goes on.
      *
      * @param list<string> $open
      * @param list<string> $listed
@@ -56,12 +57,11 @@ final class ListingOrder
      */
     public function poll(array $open, array $listed, int $batch): array
     {
-        $opened = \min(\count($open), $batch - 1);
-        $next = self::turn($open, $opened, $this->openCursor);
-        $this->openCursor += $opened;
-        $rest = $batch - $opened;
-        $rotated = self::turn(\array_values(\array_diff($listed, $open)), $rest, $this->cursor);
-        $this->cursor += $rest;
+        $rest = \array_values(\array_diff($listed, $open));
+        $next = self::turn($open, \max(0, \min(\count($open), $batch - \min(\count($rest), 1))), $this->opened);
+        $this->opened = \array_last($next) ?? $this->opened;
+        $rotated = self::turn($rest, $batch - \count($next), $this->rotated);
+        $this->rotated = \array_last($rotated) ?? $this->rotated;
 
         return [...$next, ...$rotated];
     }
@@ -223,21 +223,19 @@ final class ListingOrder
     }
 
     /**
-     * The next $batch of $folders on from $cursor, round the list, each once.
+     * The next $batch of $folders, by name, after $last, round the list, each once.
      *
      * @param list<string> $folders
      *
      * @return list<string>
      */
-    private static function turn(array $folders, int $batch, int $cursor): array
+    private static function turn(array $folders, int $batch, ?string $last): array
     {
-        $count = \count($folders);
-        $next = [];
-        for ($i = 0; $i < \min($count, $batch); ++$i) {
-            $next[] = $folders[($cursor + $i) % $count];
-        }
+        \sort($folders, \SORT_STRING);
+        $after = \array_filter($folders, static fn (string $folder): bool => null !== $last && \strcmp($folder, $last) > 0);
+        $round = [...$after, ...\array_diff($folders, $after)];
 
-        return $next;
+        return \array_slice($round, offset: 0, length: \max(0, $batch));
     }
 
     /** Whether a listing of $dir asked after $ask has landed. */

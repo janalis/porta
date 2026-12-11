@@ -540,9 +540,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $dirs[] = RemotePaths::parent($relative);
             }
         }
-        $dirs = $this->order->poll(\array_values(\array_unique($dirs)), RemotePaths::paths($this->listed), self::POLL_BATCH);
         // Nor here: once its change is answered, it is in the rotation again.
-        foreach (\array_unique(\array_filter($dirs, static fn (string $dir): bool => !$onItsWay($dir))) as $dir) {
+        $due = static fn (string $dir): bool => !$onItsWay($dir);
+        $open = \array_values(\array_filter(\array_unique($dirs), $due));
+        foreach ($this->order->poll($open, \array_values(\array_filter(RemotePaths::paths($this->listed), $due)), self::POLL_BATCH) as $dir) {
             $this->list($transport, $dir);
         }
     }

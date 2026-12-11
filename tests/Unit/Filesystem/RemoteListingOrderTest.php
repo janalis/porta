@@ -60,6 +60,21 @@ final class RemoteListingOrderTest extends TestCase
         $this->assertContains('list made', $this->transport->calls, 'made, it is in the rotation');
     }
 
+    public function testAFolderWithAChangeOnItsWayLeavesItsSlotOfThePollToTheNext(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $this->transport->hold = true;
+        $files->mkdir($this->cache->path('a-made')); // listed, first in turn after the root — its make on its way
+        $this->transport->calls = [];
+
+        $files->poll();
+
+        $this->assertSame(['list ', 'list docs'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'list '))), 'two a poll still');
+        $this->transport->release();
+    }
+
     public function testWhatIsInAFolderMovedHereIsNotListedBeforeTheServerMovedIt(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);

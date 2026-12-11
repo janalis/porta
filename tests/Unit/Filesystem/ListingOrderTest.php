@@ -96,7 +96,12 @@ final class ListingOrderTest extends TestCase
         $this->assertSame([], $order->poll([], [], batch: 2));
         $fewer = new ListingOrder();
         $this->assertSame(['a', 'b', 'c'], $fewer->poll([], ['a', 'b', 'c'], batch: 5), 'fewer than a batch: each once');
-        $this->assertSame(['c', 'a', 'b'], $fewer->poll([], ['a', 'b', 'c'], batch: 5), 'on by the batch, round the list');
+        $this->assertSame(['a', 'b', 'c'], $fewer->poll([], ['a', 'b', 'c'], batch: 5), 'on after c: round the list');
+        $named = new ListingOrder();
+        $this->assertSame(['a', 'b'], $named->poll([], ['a', 'b', 'c', 'd', 'e'], batch: 2));
+        $this->assertSame(['a', 'c'], $named->poll(['a'], ['a', 'b', 'c', 'd', 'e'], batch: 2), 'on after b by name: a file opened in a skips none');
+        $named->poll(['a', 'b', 'c', 'd', 'e'], ['a', 'b', 'c', 'd', 'e'], batch: 2); // all open: nothing rotated
+        $this->assertSame(['d', 'e'], $named->poll([], ['a', 'b', 'c', 'd', 'e'], batch: 2), 'a poll that rotated nothing keeps its place');
     }
 
     public function testWhatIsOpenTakesAllButOneSlotOfAPollInTurnAndTheRotationTheRest(): void
@@ -112,6 +117,10 @@ final class ListingOrderTest extends TestCase
         $this->assertSame(['x', 'a'], $one->poll(['x'], ['a', 'b', 'c'], batch: 2));
         $this->assertSame(['x', 'b'], $one->poll(['x'], ['a', 'b', 'c'], batch: 2), 'the rotation on by its own share: b is not skipped');
         $this->assertSame(['x'], new ListingOrder()->poll(['x'], [], batch: 2));
+        $this->assertSame(['', 'src'], new ListingOrder()->poll(['', 'src'], ['', 'src'], batch: 2), 'all listed open: nothing else to rotate, no slot kept');
+        $more = new ListingOrder();
+        $this->assertSame(['w', 'x', 'a'], $more->poll(['x', 'w', 'z', 'y'], ['a'], batch: 3));
+        $this->assertSame(['y', 'z', 'a'], $more->poll(['x', 'w', 'z', 'y'], ['a'], batch: 3), 'on after the last of them');
         $this->assertSame(['a'], new ListingOrder()->poll([], ['a'], batch: 1), 'a batch of one: the rotation\'s');
     }
 }
