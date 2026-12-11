@@ -1386,13 +1386,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function anew(?string $relative, \Closure $make): void
     {
         $absent = \array_filter(RemotePaths::toMake($this->realRoot, $relative), fn (string $folder): bool => !RemotePaths::present($this->absolute($folder)));
+        // What the walk could not write there, not here before: written by this make if it stands after it.
+        $absent = [...$absent, ...\array_filter($this->order->failingUnder($relative), fn (string $path): bool => !RemotePaths::present($this->absolute($path)))];
         try {
             $make();
         } finally {
             $made = \array_filter($absent, fn (string $folder): bool => RemotePaths::present($this->absolute($folder)));
-            // Ours, here — the folders made for it, and what it wrote in one that stood: not what the walk could not write.
-            \array_map($this->order->wrote(...), $made);
-            $this->order->madeUnder($relative, fn (string $path): bool => RemotePaths::present($this->absolute($path)));
+            \array_map($this->order->wrote(...), $made); // ours, here: not what the walk could not write
             $cleared = \array_filter(\array_map($this->index->madeAnew(...), $made));
             \array_map($this->index->save(...), \array_filter([[] !== $cleared]));
         }

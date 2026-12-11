@@ -82,7 +82,7 @@ final class ListingOrder
         $this->again = false;
     }
 
-    /** The walk was lost with the link: asked again once it is back. */
+    /** The walk was lost with the link: asked again once it is back. Lost before its answer came, it failed nothing. */
     public function walkAgain(): void
     {
         $this->walked = false;
@@ -155,24 +155,27 @@ final class ListingOrder
     }
 
     /**
-     * What stands at or under $relative of what we just made there — nothing
-     * for null, made out of the project: the walk's failure of it is over.
+     * What the walk could not write at or under $relative — none for null,
+     * out of the project: a make there is to say which it wrote.
      *
-     * @param \Closure(string): bool $stands
+     * @return list<string>
      */
-    public function madeUnder(?string $relative, \Closure $stands): void
+    public function failingUnder(?string $relative): array
     {
-        $this->failing = \array_filter(
-            $this->failing,
-            static fn (int|string $path): bool => null === $relative || null === RemoteIndex::moved((string) $path, $relative, $relative) || !$stands((string) $path),
-            \ARRAY_FILTER_USE_KEY,
-        );
+        return \array_values(\array_filter(
+            RemotePaths::paths($this->failing),
+            static fn (string $path): bool => null !== $relative && null !== RemoteIndex::moved($path, $relative, $relative),
+        ));
     }
 
-    /** $from moved here to $to: what the walk could not write under it, it could not write there. */
+    /**
+     * $from moved here to $to: what the walk could not write under it, it
+     * could not write there — but what a listing of its folder since said, or
+     * no longer has, is over first: that listing is of the old name.
+     */
     public function moved(string $from, string $to): void
     {
-        $this->failing = RemotePaths::movedKeys($this->failing, $from, $to);
+        $this->failing = RemotePaths::movedKeys(\array_intersect_key($this->failing, \array_flip($this->stillFailing())), $from, $to);
     }
 
     /** $relative, and all under it, gone or moved over here: what the walk could not write there is over. */
@@ -191,10 +194,16 @@ final class ListingOrder
      */
     public function takeFailing(): array
     {
-        $failing = \array_filter($this->failing, fn (int|string $relative): bool => !$this->newerThan(RemotePaths::parent((string) $relative), $this->answered), \ARRAY_FILTER_USE_KEY);
+        $failing = $this->stillFailing();
         $this->failing = [];
 
-        return RemotePaths::paths($failing);
+        return $failing;
+    }
+
+    /** @return list<string> */
+    private function stillFailing(): array
+    {
+        return \array_values(\array_filter(RemotePaths::paths($this->failing), fn (string $relative): bool => !$this->newerThan(RemotePaths::parent($relative), $this->answered)));
     }
 
     /** Whether a listing of $dir asked after $ask has landed. */

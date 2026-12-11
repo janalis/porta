@@ -530,6 +530,31 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertStringStartsWith('Could not write docs/b.md, dst/keep.md', $said, 'not by the copy: said');
     }
 
+    public function testAWalkSaysWhatStoodOfTheUsersBeforeAMakeOfOursThere(): void
+    {
+        [$files, , $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
+        \mkdir($this->cache->path('dst/keep.md')); // the user's folder where the server has a file: refused
+        \file_put_contents($this->cache->path('dst/keep.md/mine.txt'), 'mine');
+        $files->poll(); // the walk: its first chunk refuses dst/keep.md
+
+        $files->mkdir($this->cache->path('dst')); // a make of ours where it stands: not its
+        $this->walkLanded();
+
+        $this->assertStringContainsString('dst/keep.md', (string) \array_last(self::notWritten($log)), 'the user\'s there before the make: said');
+    }
+
+    public function testWhatAListingOfAFolderSaidBeforeItMovedIsNotSaidWhereItIsNow(): void
+    {
+        [$files, , $log] = $this->walkingOntoAFullDisk(); // many/0.dat among what it could not write
+        \unlink($this->server->path('many/0.dat')); // the server's, gone
+        $files->listed($this->cache->path('many')); // asked after the walk's answer: without it, saying the rest
+
+        $files->rename($this->cache->path('many'), $this->cache->path('moved'));
+        $this->walkLanded();
+
+        $this->assertSame([], \array_filter(self::notWritten($log), static fn (string $card): bool => \str_contains($card, 'moved/')), 'said, or gone, before it moved');
+    }
+
     public function testWhatAWalkCouldNotWriteInAFolderMovedHereIsSaidWhereItIsNow(): void
     {
         [$files, , $log] = $this->walkingOntoAFullDisk(); // many/0.dat among what it could not write
