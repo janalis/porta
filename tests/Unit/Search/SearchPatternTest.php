@@ -84,16 +84,16 @@ final class SearchPatternTest extends TestCase
         $this->assertDoesNotMatchRegularExpression($bracket, 'a?b', 'in brackets, no `?` joins');
         $this->assertMatchesRegularExpression($files("[[:alpha:]\n]+"), "a\r\n");
         $this->assertDoesNotMatchRegularExpression($files("[[:alpha:]\n]"), '?', 'a POSIX class does not close the brackets');
-        $this->assertSpelled('/a\nb/u', $files('a\nb'), "a regex's own \\n");
+        $this->assertSame('/a\nb/u', $files('a\nb'), "a regex's own \\n");
 
         $layout = $files("(?x)a\n{2}");
         $this->assertTrue(SearchPattern::compiles($layout), 'under (?x) a typed break is layout');
         $this->assertMatchesRegularExpression($layout, 'aa');
         $this->assertMatchesRegularExpression($files("(?x)foo # c\nbar", word: WordMode::WholeWord), 'a foobar b', 'a break ends the comment');
         $this->assertMatchesRegularExpression($files("\\(?x\nb"), "x\r\nb", 'an escaped `(?x` is text, no mode');
-        $this->assertSpelled("/(*ANY)(?x)^a#Å(?-x)\nb/u", $files("(*ANY)(?x)^a#Å(?-x)\nb"), "under /u, Å's \\x85 byte ends no (*ANY) comment");
-        $this->assertSpelled("/(*CRLF)(?x)a#b\n(?-x)\r\n\nc/u", $files("(*CRLF)(?x)a#b\n(?-x)\r\n\nc"), 'under (*CRLF) a lone LF ends no comment');
-        $this->assertSpelled('/(*pla:(?:a)(?:\r?\n))b/u', $files("(*pla:(?:a)\n)b"), 'a lookahead is no lookbehind');
+        $this->assertSame("/(*ANY)(?x)^a#Å(?-x)\nb/u", $files("(*ANY)(?x)^a#Å(?-x)\nb"), "under /u, Å's \\x85 byte ends no (*ANY) comment");
+        $this->assertSame("/(*CRLF)(?x)a#b\n(?-x)\r\n\nc/u", $files("(*CRLF)(?x)a#b\n(?-x)\r\n\nc"), 'under (*CRLF) a lone LF ends no comment');
+        $this->assertSame('/(*pla:(?:a)(?:\r?\n))b/u', $files("(*pla:(?:a)\n)b"), 'a lookahead is no lookbehind');
     }
 
     /** A typed break in a lookbehind: `\n` in one branch, `(?:\r\n)` in another. */
@@ -107,38 +107,38 @@ final class SearchPatternTest extends TestCase
         $crlf = '(?:\r\n)';
         $twoLengths = SearchPattern::compiles('/(?<=a(?:\r?\n))b/u');
         $anywhere = '(?:\r?\n)';
-        $this->assertSpelled("/(?<=a\n|a{$crlf})b/u", $files("(?<=a\n)b"));
+        $this->assertSame("/(?<=a\n|a{$crlf})b/u", $files("(?<=a\n)b"));
         $this->assertMatchesRegularExpression($files("(?<=a\n)b"), "a\r\nb");
         $this->assertMatchesRegularExpression($files("(?<=a\n)b"), "a\nb");
-        $this->assertSpelled("/(?<!x(?:a\n)|x(?:a{$crlf}))b/u", $files("(?<!x(?:a\n))b"));
-        $this->assertSpelled("/(?<=a{300}\n|a{300}{$crlf})".'(?:\r?\n)b/u', $files("(?<=a{300}\n)\nb"), 'past 255 characters, and the break after it as anywhere');
-        $this->assertSpelled('/(?<=a)(?:\r?\n)b/u', $files("(?<=a)\nb"));
-        $this->assertSpelled('/(?<n>a(?:\r?\n))b/u', $files("(?<n>a\n)b"), 'a named group is no lookbehind');
-        $this->assertSpelled("/(*plb:(?:a)\n|(?:a){$crlf})b/u", $files("(*plb:(?:a)\n)b"), 'nor is one spelled out');
-        $this->assertSpelled("/(*negative_lookbehind:a\n|a{$crlf})b/u", $files("(*negative_lookbehind:a\n)b"));
-        $this->assertSpelled("/(?<*a\n|a{$crlf})b/u", $files("(?<*a\n)b"), 'a non-atomic lookbehind is one');
-        $this->assertSpelled("/(?<=a\n|c\n|a\n|c{$crlf}|a{$crlf}|c\n|a{$crlf}|c{$crlf})b/u", $files("(?<=a\n|c\n)b"), 'every way the breaks fall');
-        $this->assertSpelled("/(?<=(?:a)\n|(?:a){$crlf})b(?<=c\n|c{$crlf})/u", $files("(?<=(?:a)\n)b(?<=c\n)"), 'each lookbehind its own');
-        $this->assertSame('/(?x)(?<=a(?<!\r)\n'."|a{$crlf})b/u", $files("(?x)(?<=a\\\n)b"), 'escaped, under (?x) too: both ways as escapes, not layout');
-        $this->assertSpelled("/(?x)(?<=a\n b)c/u", $files("(?x)(?<=a\n b)c"), 'under (?x) a break is layout');
-        $this->assertSpelled(
+        $this->assertSame("/(?<!x(?:a\n)|x(?:a{$crlf}))b/u", $files("(?<!x(?:a\n))b"));
+        $this->assertSame("/(?<=a{300}\n|a{300}{$crlf})".'(?:\r?\n)b/u', $files("(?<=a{300}\n)\nb"), 'past 255 characters, and the break after it as anywhere');
+        $this->assertSame('/(?<=a)(?:\r?\n)b/u', $files("(?<=a)\nb"));
+        $this->assertSame('/(?<n>a(?:\r?\n))b/u', $files("(?<n>a\n)b"), 'a named group is no lookbehind');
+        $this->assertSame("/(*plb:(?:a)\n|(?:a){$crlf})b/u", $files("(*plb:(?:a)\n)b"), 'nor is one spelled out');
+        $this->assertSame("/(*negative_lookbehind:a\n|a{$crlf})b/u", $files("(*negative_lookbehind:a\n)b"));
+        $this->assertSame("/(?<*a\n|a{$crlf})b/u", $files("(?<*a\n)b"), 'a non-atomic lookbehind is one');
+        $this->assertSame("/(?<=a\n|c\n|a\n|c{$crlf}|a{$crlf}|c\n|a{$crlf}|c{$crlf})b/u", $files("(?<=a\n|c\n)b"), 'every way the breaks fall');
+        $this->assertSame("/(?<=(?:a)\n|(?:a){$crlf})b(?<=c\n|c{$crlf})/u", $files("(?<=(?:a)\n)b(?<=c\n)"), 'each lookbehind its own');
+        $this->assertSame("/(?x)(?<=a\\\n|a{$crlf})b/u", $files("(?x)(?<=a\\\n)b"), 'escaped, under (?x) too: the CRLF as escapes, not layout');
+        $this->assertSame("/(?x)(?<=a\n b)c/u", $files("(?x)(?<=a\n b)c"), 'under (?x) a break is layout');
+        $this->assertSame(
             $twoLengths ? "/(?<=(a){$anywhere})b/u" : "/(?<=(a)\n)b/u",
             $files("(?<=(a)\n)b"),
             'a copy of a capture would renumber the groups: as anywhere where this PCRE takes it, else as typed',
         );
-        $this->assertSpelled($twoLengths ? "/(?<=(?<n>a){$anywhere})b/u" : "/(?<=(?<n>a)\n)b/u", $files("(?<=(?<n>a)\n)b"));
-        $this->assertSpelled($twoLengths ? "/(?<=(?'n'a){$anywhere})b/u" : "/(?<=(?'n'a)\n)b/u", $files("(?<=(?'n'a)\n)b"));
-        $this->assertSpelled($twoLengths ? "/(?<=(?P<n>a){$anywhere})b/u" : "/(?<=(?P<n>a)\n)b/u", $files("(?<=(?P<n>a)\n)b"));
-        $this->assertSpelled($twoLengths ? "/(?<=(a?){$anywhere})b/u" : "/(?<=(a?)\n)b/u", $files("(?<=(a?)\n)b"), 'a `?` inside the group is no `(?`');
-        $this->assertSpelled('/(?<=a/u', $files('(?<=a'), 'a lookbehind left open: kept, a bad regex as typed');
-        $this->assertSpelled(
+        $this->assertSame($twoLengths ? "/(?<=(?<n>a){$anywhere})b/u" : "/(?<=(?<n>a)\n)b/u", $files("(?<=(?<n>a)\n)b"));
+        $this->assertSame($twoLengths ? "/(?<=(?'n'a){$anywhere})b/u" : "/(?<=(?'n'a)\n)b/u", $files("(?<=(?'n'a)\n)b"));
+        $this->assertSame($twoLengths ? "/(?<=(?P<n>a){$anywhere})b/u" : "/(?<=(?P<n>a)\n)b/u", $files("(?<=(?P<n>a)\n)b"));
+        $this->assertSame($twoLengths ? "/(?<=(a?){$anywhere})b/u" : "/(?<=(a?)\n)b/u", $files("(?<=(a?)\n)b"), 'a `?` inside the group is no `(?`');
+        $this->assertSame('/(?<=a/u', $files('(?<=a'), 'a lookbehind left open: kept, a bad regex as typed');
+        $this->assertSame(
             $twoLengths ? '/(?<=a'.\str_repeat($anywhere, times: 5).')b/u' : "/(?<=a\n\n\n\n\n)b/u",
             $files("(?<=a\n\n\n\n\n)b"),
             'thirty-two branches: as anywhere where this PCRE takes it',
         );
-        $this->assertSpelled(15, \substr_count(self::spelledBefore($files("(?<=a\n\n\n\nb)c")), '|'), 'sixteen are not');
-        $this->assertSame('/(?<=\Qa\E(?<!\r)\n\Q\E|\Qa\E(?:\r\n)\Q\E)b/u', $files("(?<=\\Qa\n\\E)b"), 'a quoted break: the quote closed around it, either way');
-        $this->assertSpelled("/(?<=a\n{2}|a{$crlf}{2})b/u", $files("(?<=a\n{2})b"), 'a quantifier repeats the whole break');
+        $this->assertSame(15, \substr_count($files("(?<=a\n\n\n\nb)c"), '|'), 'sixteen are not');
+        $this->assertSame("/(?<=\\Qa\n\\E|\\Qa\\E{$crlf}\\Q\\E)b/u", $files("(?<=\\Qa\n\\E)b"), 'a quoted break: the quote closed around it');
+        $this->assertSame("/(?<=a\n{2}|a{$crlf}{2})b/u", $files("(?<=a\n{2})b"), 'a quantifier repeats the whole break');
         $this->assertMatchesRegularExpression($files("(?<=a\n{2})b"), "a\r\n\r\nb");
     }
 
@@ -151,77 +151,77 @@ final class SearchPatternTest extends TestCase
         $anywhere = '(?:\r?\n)';
 
         $this->assertDoesNotMatchRegularExpression($files("(?<=a\n{2})b"), "a\r\n\nb");
-        $this->assertSpelled('/(?<=(?:(?!\r)[^'."\n]))".$anywhere.'z/u', $files("(?<=[^\n])\nz"), 'a class wrapped as anywhere');
-        $this->assertSpelled($twoLengths ? "/(?<=x(?i)y{$anywhere})b/u" : "/(?<=x(?i)y\n)b/u", $files("(?<=x(?i)y\n)b"), 'an option for the rest would carry into the next branch');
-        $this->assertSpelled($twoLengths ? "/(?<=#{$anywhere}(?x))b/u" : "/(?<=#\n(?x))b/u", $files("(?<=#\n(?x))b"));
-        $this->assertSpelled("/(?<=(?i:y)\n|(?i:y){$crlf})b/u", $files("(?<=(?i:y)\n)b"), 'one for a group ends with it');
-        $this->assertSpelled($twoLengths ? "/(?<=(?^i)y{$anywhere})b/u" : "/(?<=(?^i)y\n)b/u", $files("(?<=(?^i)y\n)b"));
-        $this->assertSpelled($twoLengths ? "/(?<=(?-i)y{$anywhere})b/u" : "/(?<=(?-i)y\n)b/u", $files("(?<=(?-i)y\n)b"));
-        $this->assertSpelled("/(?<=[(?i)]\n|[(?i)]{$crlf})b/u", $files("(?<=[(?i)]\n)b"), 'in a class it is no option');
-        $this->assertSpelled("/(?<=(a)a{254}\n)b/u", $files("(?<=(a)a{254}\n)b"), 'past 255 characters on any PCRE: as typed');
-        $this->assertSpelled("/(?<=a\n|a{$crlf})b(?<=(a)a{254}\n)/u", $files("(?<=a\n)b(?<=(a)a{254}\n)"), 'and only it');
-        $this->assertSpelled($twoLengths ? "/(?<=(a){$anywhere})b(?<=(c)c{254}\n)/u" : "/(?<=(a)\n)b(?<=(c)c{254}\n)/u", $files("(?<=(a)\n)b(?<=(c)c{254}\n)"), 'each lookbehind decided in turn');
+        $this->assertSame('/(?<=(?:(?!\r)[^'."\n]))".$anywhere.'z/u', $files("(?<=[^\n])\nz"), 'a class wrapped as anywhere');
+        $this->assertSame($twoLengths ? "/(?<=x(?i)y{$anywhere})b/u" : "/(?<=x(?i)y\n)b/u", $files("(?<=x(?i)y\n)b"), 'an option for the rest would carry into the next branch');
+        $this->assertSame($twoLengths ? "/(?<=#{$anywhere}(?x))b/u" : "/(?<=#\n(?x))b/u", $files("(?<=#\n(?x))b"));
+        $this->assertSame("/(?<=(?i:y)\n|(?i:y){$crlf})b/u", $files("(?<=(?i:y)\n)b"), 'one for a group ends with it');
+        $this->assertSame($twoLengths ? "/(?<=(?^i)y{$anywhere})b/u" : "/(?<=(?^i)y\n)b/u", $files("(?<=(?^i)y\n)b"));
+        $this->assertSame($twoLengths ? "/(?<=(?-i)y{$anywhere})b/u" : "/(?<=(?-i)y\n)b/u", $files("(?<=(?-i)y\n)b"));
+        $this->assertSame("/(?<=[(?i)]\n|[(?i)]{$crlf})b/u", $files("(?<=[(?i)]\n)b"), 'in a class it is no option');
+        $this->assertSame("/(?<=(a)a{254}\n)b/u", $files("(?<=(a)a{254}\n)b"), 'past 255 characters on any PCRE: as typed');
+        $this->assertSame("/(?<=a\n|a{$crlf})b(?<=(a)a{254}\n)/u", $files("(?<=a\n)b(?<=(a)a{254}\n)"), 'and only it');
+        $this->assertSame($twoLengths ? "/(?<=(a){$anywhere})b(?<=(c)c{254}\n)/u" : "/(?<=(a)\n)b(?<=(c)c{254}\n)/u", $files("(?<=(a)\n)b(?<=(c)c{254}\n)"), 'each lookbehind decided in turn');
         $accents = '(?<!(a)'.\str_repeat('é', times: 130)."\n)b";
-        $this->assertSpelled('/'.$accents.'/u', $files($accents), 'read as anywhere, a Latin-1 line refuses it byte for byte where as typed it compiles: as typed');
+        $this->assertSame('/'.$accents.'/u', $files($accents), 'read as anywhere, a Latin-1 line refuses it byte for byte where as typed it compiles: as typed');
         $this->assertMatchesRegularExpression(SearchPattern::fit($files($accents), "caf\xe9\nabc"), "caf\xe9\nabc");
         $branched = "/(?<=(?:a\n|bc)|(?:a{$crlf}|bc))d/u";
-        $this->assertSpelled(
+        $this->assertSame(
             SearchPattern::compiles($branched) ? $branched : "/(?<=(?:a\n|bc))d/u",
             $files("(?<=(?:a\n|bc))d"),
             'branched only where this PCRE takes the copy: 10.42 refuses its inner lengths',
         );
-        $this->assertSpelled("/(?<=(?:(?i)a)\n|(?:(?i)a){$crlf})b/u", $files("(?<=(?:(?i)a)\n)b"), 'an option in a group ends with it');
-        $this->assertSpelled($twoLengths ? "/(?<=(?:a)(?i)b{$anywhere})c/u" : "/(?<=(?:a)(?i)b\n)c/u", $files("(?<=(?:a)(?i)b\n)c"), 'one after a group is at the top again');
-        $this->assertSpelled("/(?<=(a)a{254}\n)b\\x{263A}/u", $files("(?<=(a)a{254}\n)b\\x{263A}"), 'refused under /u where as typed compiles: as typed, though byte for byte neither does');
+        $this->assertSame("/(?<=(?:(?i)a)\n|(?:(?i)a){$crlf})b/u", $files("(?<=(?:(?i)a)\n)b"), 'an option in a group ends with it');
+        $this->assertSame($twoLengths ? "/(?<=(?:a)(?i)b{$anywhere})c/u" : "/(?<=(?:a)(?i)b\n)c/u", $files("(?<=(?:a)(?i)b\n)c"), 'one after a group is at the top again');
+        $this->assertSame("/(?<=(a)a{254}\n)b\\x{263A}/u", $files("(?<=(a)a{254}\n)b\\x{263A}"), 'refused under /u where as typed compiles: as typed, though byte for byte neither does');
         $this->assertMatchesRegularExpression($files("(?<=\\Qa\n\n\\E)b"), "a\r\n\nb", 'each break in a quote a branch point');
-        $this->assertSpelled(3, \substr_count(self::spelledBefore($files("(?<=\\Qa\n\n\\E)b")), '|'));
-        $this->assertSpelled(
+        $this->assertSame(3, \substr_count($files("(?<=\\Qa\n\n\\E)b"), '|'));
+        $this->assertSame(
             1,
-            \substr_count(self::spelledBefore($files('(?<=\\Qa'.\str_repeat("\n", times: 70).'\\E)b')), '|'),
+            \substr_count($files('(?<=\\Qa'.\str_repeat("\n", times: 70).'\\E)b'), '|'),
             'a quote of seventy breaks is not split at each (2^70 branches, past an int): all one way or the other',
         );
         $lines = \str_repeat(\str_repeat('x', times: 60)."\n", times: 5);
         $this->assertMatchesRegularExpression($files('(?<=\\Q'.$lines.'\\E)b'), \str_replace("\n", "\r\n", $lines).'b', 'past 255 characters, five breaks branched all one way');
-        $this->assertSpelled(15, \substr_count(self::spelledBefore($files("(?<=\\Qa\n\n\\E\n\n)b")), '|'), 'its breaks and the others, sixteen');
-        $this->assertSpelled(15, \substr_count(self::spelledBefore($files("(?<=\\Qa\n\n\n\n\\E)b")), '|'), 'four in a quote, sixteen: each its own');
-        $this->assertSpelled(7, \substr_count(self::spelledBefore($files("(?<=a\n\n\\Qb\n\n\n\\E)c")), '|'), 'a quote past what is left: all one way or the other, eight');
-        $this->assertSpelled(0, \substr_count(self::spelledBefore($files("(?<=\\Qa\n\n\\E\n\n\n)b")), '|'));
+        $this->assertSame(15, \substr_count($files("(?<=\\Qa\n\n\\E\n\n)b"), '|'), 'its breaks and the others, sixteen');
+        $this->assertSame(15, \substr_count($files("(?<=\\Qa\n\n\n\n\\E)b"), '|'), 'four in a quote, sixteen: each its own');
+        $this->assertSame(7, \substr_count($files("(?<=a\n\n\\Qb\n\n\n\\E)c"), '|'), 'a quote past what is left: all one way or the other, eight');
+        $this->assertSame(0, \substr_count($files("(?<=\\Qa\n\n\\E\n\n\n)b"), '|'));
         $many = '(?<!'.\str_repeat('é', times: 130)."\n)b";
         $this->assertMatchesRegularExpression(SearchPattern::fit($files($many), "caf\xe9\nabc"), "caf\xe9\nabc", 'byte for byte, as a Latin-1 file is matched, it compiles');
         $this->assertDoesNotMatchRegularExpression($files($many), \str_repeat('é', times: 130)."\r\nb");
         $this->assertMatchesRegularExpression($files("(?<=a\n)b\x{263A}"), "a\r\nb☺");
-        $this->assertSpelled("/(?<=a(*COMMIT)x\n)y|c/u", $files("(?<=a(*COMMIT)x\n)y|c"), 'a backtracking verb: as typed, a second way would abort the match');
+        $this->assertSame("/(?<=a(*COMMIT)x\n)y|c/u", $files("(?<=a(*COMMIT)x\n)y|c"), 'a backtracking verb: as typed, a second way would abort the match');
         $this->assertMatchesRegularExpression($files("(?<=a(*COMMIT)x\n)y|c"), 'aqqqc');
         $this->assertMatchesRegularExpression($files("(?<=(?=a(*COMMIT)b)a.\n)c|z"), "aqx\ncz", 'one in a nested lookahead too: the CRLF branch, a character earlier, would abort the match');
         foreach (['(*PRUNE)', '(*SKIP)', '(*PRUNE:n)'] as $verb) {
-            $this->assertSpelled("/(?<=a{$verb}\n)b/u", $files("(?<=a{$verb}\n)b"));
+            $this->assertSame("/(?<=a{$verb}\n)b/u", $files("(?<=a{$verb}\n)b"));
         }
-        $this->assertSpelled("/(?<=a(*MARK:n)\n|a(*MARK:n){$crlf})b/u", $files("(?<=a(*MARK:n)\n)b"), 'a mark backtracks into nothing');
-        $this->assertSpelled("/(?<=a(*THEN)\n|a(*THEN){$crlf})b/u", $files("(?<=a(*THEN)\n)b"), '(*THEN) moves on to the next branch: the CRLF one');
+        $this->assertSame("/(?<=a(*MARK:n)\n|a(*MARK:n){$crlf})b/u", $files("(?<=a(*MARK:n)\n)b"), 'a mark backtracks into nothing');
+        $this->assertSame("/(?<=a(*THEN)\n|a(*THEN){$crlf})b/u", $files("(?<=a(*THEN)\n)b"), '(*THEN) moves on to the next branch: the CRLF one');
         // A guard only where the anywhere form compiles (10.43+; mutation-checked on 10.49).
-        $this->assertSpelled("/(?<=(a)(*THEN)\n)b/u", $files("(?<=(a)(*THEN)\n)b"), 'read as anywhere it would fail the lookbehind before its other length: as typed');
-        $this->assertSpelled("/(?<=a(*THEN:SKIP)\n|a(*THEN:SKIP){$crlf})b/u", $files("(?<=a(*THEN:SKIP)\n)b"), 'a mark named SKIP is no (*SKIP)');
-        $this->assertSpelled($twoLengths ? "/(?<=(a)(*MARK:THEN){$anywhere})b/u" : "/(?<=(a)(*MARK:THEN)\n)b/u", $files("(?<=(a)(*MARK:THEN)\n)b"), 'nor one named THEN a (*THEN)');
-        $this->assertSpelled($twoLengths ? "/(?<=(a)(*MARK:(*THEN){$anywhere})b/u" : "/(?<=(a)(*MARK:(*THEN)\n)b/u", $files("(?<=(a)(*MARK:(*THEN)\n)b"));
-        $this->assertSpelled("/(?<=(a)(*THEN:n)\n)b/u", $files("(?<=(a)(*THEN:n)\n)b"), 'a named (*THEN) is one');
+        $this->assertSame("/(?<=(a)(*THEN)\n)b/u", $files("(?<=(a)(*THEN)\n)b"), 'read as anywhere it would fail the lookbehind before its other length: as typed');
+        $this->assertSame("/(?<=a(*THEN:SKIP)\n|a(*THEN:SKIP){$crlf})b/u", $files("(?<=a(*THEN:SKIP)\n)b"), 'a mark named SKIP is no (*SKIP)');
+        $this->assertSame($twoLengths ? "/(?<=(a)(*MARK:THEN){$anywhere})b/u" : "/(?<=(a)(*MARK:THEN)\n)b/u", $files("(?<=(a)(*MARK:THEN)\n)b"), 'nor one named THEN a (*THEN)');
+        $this->assertSame($twoLengths ? "/(?<=(a)(*MARK:(*THEN){$anywhere})b/u" : "/(?<=(a)(*MARK:(*THEN)\n)b/u", $files("(?<=(a)(*MARK:(*THEN)\n)b"));
+        $this->assertSame("/(?<=(a)(*THEN:n)\n)b/u", $files("(?<=(a)(*THEN:n)\n)b"), 'a named (*THEN) is one');
         foreach (['(?:x(*THEN)y|z)', '(?:x(*THEN)a?|z)', '(?|x(*THEN)|y)', '(?>x(*THEN)|y)', '(?:x(?:y(*THEN)|z))'] as $held) { // a group of its own branches holds it: the other length is still tried
-            $this->assertSpelled($twoLengths ? "/(?<=(a){$held}{$anywhere})b/u" : "/(?<=(a){$held}\n)b/u", $files("(?<=(a){$held}\n)b"), $held);
+            $this->assertSame($twoLengths ? "/(?<=(a){$held}{$anywhere})b/u" : "/(?<=(a){$held}\n)b/u", $files("(?<=(a){$held}\n)b"), $held);
         }
-        $this->assertSpelled($twoLengths ? "/(?<=(a)x(*THEN){$anywhere}|y)b/u" : "/(?<=(a)x(*THEN)\n|y)b/u", $files("(?<=(a)x(*THEN)\n|y)b"), "held by the lookbehind's own branches");
+        $this->assertSame($twoLengths ? "/(?<=(a)x(*THEN){$anywhere}|y)b/u" : "/(?<=(a)x(*THEN)\n|y)b/u", $files("(?<=(a)x(*THEN)\n|y)b"), "held by the lookbehind's own branches");
         foreach (['(?(1)x(*THEN)|z)', '(?|x(*THEN))', '(?:x|y)(*THEN)', '(?:x(*THEN)(?:y|z))'] as $loose) { // a condition's `|` is no branch, nor the `|` of `(?|`
-            $this->assertSpelled("/(?<=(a){$loose}\n)b/u", $files("(?<=(a){$loose}\n)b"), $loose);
+            $this->assertSame("/(?<=(a){$loose}\n)b/u", $files("(?<=(a){$loose}\n)b"), $loose);
         }
         $this->assertMatchesRegularExpression($files("(?<=(a)(*THEN)\n)b"), "aa\nb");
         $this->assertDoesNotMatchRegularExpression($files("(?<!(a)(*THEN)\n)b"), "aa\nb");
-        $this->assertSpelled("/(?<=\\Q(*SKIP)\\E\n|\\Q(*SKIP)\\E{$crlf})b/u", $files("(?<=\\Q(*SKIP)\\E\n)b"), 'quoted, a verb is text');
-        $this->assertSpelled("/(?<=[(*SKIP)]\n|[(*SKIP)]{$crlf})b/u", $files("(?<=[(*SKIP)]\n)b"), 'as in a class');
-        $this->assertSpelled("/(?<=(*MARK:(*SKIP)a\n|(*MARK:(*SKIP)a{$crlf})b/u", $files("(?<=(*MARK:(*SKIP)a\n)b"), 'or a name');
-        $this->assertSpelled("/(?<=(?<*a)\n|(?<*a){$crlf})b/u", $files("(?<=(?<*a)\n)b"), 'a lookbehind in it captures nothing');
-        $this->assertSpelled($twoLengths ? "/(?J)(?<=(?<é>a){$anywhere})b(c)/u" : "/(?J)(?<=(?<é>a)\n)b(c)/u", $files("(?J)(?<=(?<é>a)\n)b(c)"), 'a name /u takes is a capture too');
-        $this->assertSpelled("/(x)?(?<=(?(1)a|b)\n|(?(1)a|b){$crlf})c/u", $files("(x)?(?<=(?(1)a|b)\n)c"), "a condition's `(?(` captures nothing");
-        $this->assertSpelled("/(?<=(?C1)a\n|(?C1)a{$crlf})c/u", $files("(?<=(?C1)a\n)c"), 'a callout sets no option');
-        $this->assertSpelled("/(?<=(?C)a\n|(?C)a{$crlf})c/u", $files("(?<=(?C)a\n)c"));
-        $this->assertSpelled($twoLengths ? "/(?<=a{2}?(b){$anywhere})c/u" : "/(?<=a{2}?(b)\n)c/u", $files("(?<=a{2}?(b)\n)c"), 'after a lazy `?` it is a capture');
+        $this->assertSame("/(?<=\\Q(*SKIP)\\E\n|\\Q(*SKIP)\\E{$crlf})b/u", $files("(?<=\\Q(*SKIP)\\E\n)b"), 'quoted, a verb is text');
+        $this->assertSame("/(?<=[(*SKIP)]\n|[(*SKIP)]{$crlf})b/u", $files("(?<=[(*SKIP)]\n)b"), 'as in a class');
+        $this->assertSame("/(?<=(*MARK:(*SKIP)a\n|(*MARK:(*SKIP)a{$crlf})b/u", $files("(?<=(*MARK:(*SKIP)a\n)b"), 'or a name');
+        $this->assertSame("/(?<=(?<*a)\n|(?<*a){$crlf})b/u", $files("(?<=(?<*a)\n)b"), 'a lookbehind in it captures nothing');
+        $this->assertSame($twoLengths ? "/(?J)(?<=(?<é>a){$anywhere})b(c)/u" : "/(?J)(?<=(?<é>a)\n)b(c)/u", $files("(?J)(?<=(?<é>a)\n)b(c)"), 'a name /u takes is a capture too');
+        $this->assertSame("/(x)?(?<=(?(1)a|b)\n|(?(1)a|b){$crlf})c/u", $files("(x)?(?<=(?(1)a|b)\n)c"), "a condition's `(?(` captures nothing");
+        $this->assertSame("/(?<=(?C1)a\n|(?C1)a{$crlf})c/u", $files("(?<=(?C1)a\n)c"), 'a callout sets no option');
+        $this->assertSame("/(?<=(?C)a\n|(?C)a{$crlf})c/u", $files("(?<=(?C)a\n)c"));
+        $this->assertSame($twoLengths ? "/(?<=a{2}?(b){$anywhere})c/u" : "/(?<=a{2}?(b)\n)c/u", $files("(?<=a{2}?(b)\n)c"), 'after a lazy `?` it is a capture');
     }
 
     /**
@@ -255,8 +255,8 @@ final class SearchPatternTest extends TestCase
         ] as $atomic) { // a branch failing in the CRLF copy, an atomic group takes another
             $this->assertStringNotContainsString($crlf, $files($atomic), $atomic);
         }
-        $this->assertSpelled("/(?<=(?=(?<=b\n)x)x|(?=(?<=b{$crlf})x)x)y/u", $files("(?<=(?=(?<=b\n)x)x)y"), 'a nested lookbehind failing in one copy only: fewer matches, none new');
-        $this->assertSpelled("/(?<=(?>a)\n|(?>a){$crlf})b/u", $files("(?<=(?>a)\n)b"), 'a break outside an atomic group');
+        $this->assertSame("/(?<=(?=(?<=b\n)x)x|(?=(?<=b{$crlf})x)x)y/u", $files("(?<=(?=(?<=b\n)x)x)y"), 'a nested lookbehind failing in one copy only: fewer matches, none new');
+        $this->assertSame("/(?<=(?>a)\n|(?>a){$crlf})b/u", $files("(?<=(?>a)\n)b"), 'a break outside an atomic group');
         foreach ([
             "(?<=a(?=(?>\n|x))\n)b" => "/(?<=a(?=(?>{$anywhere}|x))\n|a(?=(?>{$anywhere}|x)){$crlf})b/u", // in a lookahead, alike in every copy
             "(?<=a(?=\n?+)\n)b" => "/(?<=a(?={$anywhere}?+)\n|a(?={$anywhere}?+){$crlf})b/u",
@@ -281,10 +281,10 @@ final class SearchPatternTest extends TestCase
             "(?<=(?>a\n)(?=b))b" => "/(?<=(?>a\n)(?=b)|(?>a{$crlf})(?=b))b/u", // no choice in it
             "(?<=(?=(?<=c\n)x)(?=a?(?:b))x)z" => "/(?<=(?=(?<=c\n)x)(?=a?(?:b))x|(?=(?<=c{$crlf})x)(?=a?(?:b))x)z/u", // a group after a `?` is no condition
         ] as $typed => $made) {
-            $this->assertSpelled($made, $files($typed), $typed);
+            $this->assertSame($made, $files($typed), $typed);
         }
         foreach (["(?<=(?:x(*ACCEPT))\n)b", "(?<=(?:x(*ACCEPT:n))\n)b"] as $accept) { // a copy accepted before its break is of another length
-            $this->assertSpelled('/'.$accept.'/u', $files($accept), $accept);
+            $this->assertSame('/'.$accept.'/u', $files($accept), $accept);
         }
     }
 
@@ -314,7 +314,7 @@ final class SearchPatternTest extends TestCase
         ] as $possessive) {
             $files = self::rewritten($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
             $typed = SearchPattern::build($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
-            $this->assertSpelled(\preg_match($typed, "a\nb"), \preg_match($files, "a\nb"), $possessive);
+            $this->assertSame(\preg_match($typed, "a\nb"), \preg_match($files, "a\nb"), $possessive);
         }
     }
 
@@ -344,7 +344,7 @@ final class SearchPatternTest extends TestCase
             $this->assertMatchesRegularExpression($bar, $line, $query);
             $this->assertMatchesRegularExpression(SearchPattern::forFiles($query, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), $line, $query);
         }
-        $this->assertSpelled(
+        $this->assertSame(
             '/(*NO_AUTO_POSSESS)(?:(?<!\w)|(?!\w))(?:a?+\E)(?:(?<!\w)|(?!\w))/u',
             SearchPattern::build('a?+', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive),
             'first, before a whole word\'s edges',
@@ -369,10 +369,10 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression(SearchPattern::build('(*UTF8)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b', 'one whose name holds a digit');
         // A control verb stays in its branch (only what fails to compile unhoisted is hoisted): before the edge, `(*COMMIT)` gave up at `xfoo`, `(*ACCEPT)` took inside a word.
         $this->assertMatchesRegularExpression(SearchPattern::build('(*COMMIT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'xfoo foo', 'a control verb stays');
-        $this->assertSpelled(6, \preg_match_all(SearchPattern::build('(*ACCEPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b'), 'accepted only at an edge');
+        $this->assertSame(6, \preg_match_all(SearchPattern::build('(*ACCEPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b'), 'accepted only at an edge');
         $this->assertMatchesRegularExpression(SearchPattern::build('.+\R', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), "xa\f", '`\R` is an atomic group');
         $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', SearchPattern::build('a\X', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), '`\X` is one too');
-        $this->assertSpelled(
+        $this->assertSame(
             1,
             \substr_count(SearchPattern::build('(*UTF)(*NO_AUTO_POSSESS)x?\n?+xa', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'NO_AUTO_POSSESS'),
             'asked for already, among the leading verbs',
@@ -382,7 +382,7 @@ final class SearchPatternTest extends TestCase
             SearchPattern::build("(?x)a?\x85+", MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive),
             'Latin-1: NEL a byte, layout, the `?+` possessive',
         );
-        $this->assertSpelled('/x\(\?\:y\)\?\+xa/u', SearchPattern::build('x(?:y)?+xa', MatchMode::Literal, WordMode::Anywhere, CaseMode::Sensitive), 'a literal holds no group');
+        $this->assertSame('/x\(\?\:y\)\?\+xa/u', SearchPattern::build('x(?:y)?+xa', MatchMode::Literal, WordMode::Anywhere, CaseMode::Sensitive), 'a literal holds no group');
     }
 
     /**
@@ -416,7 +416,7 @@ final class SearchPatternTest extends TestCase
             "(?<=(?:x\\Q\n\\E|yz)$)b",
             "(?<=(?:(?:x\n)|yz)(?=b))b",
         ] as $ahead) { // what reads past a lookbehind of two lengths sees its end as the subject's
-            $this->assertSpelled('/'.$ahead.'/u', $files($ahead), $ahead);
+            $this->assertSame('/'.$ahead.'/u', $files($ahead), $ahead);
         }
         $this->assertMatchesRegularExpression($files("(?<=(a)\n(?=b))b"), "a\nb");
         $this->assertMatchesRegularExpression($files("(?<=(a)\n\\b)b"), "a\nb");
@@ -425,14 +425,14 @@ final class SearchPatternTest extends TestCase
         $crlf = '(?:\r\n)';
         foreach (['(?=b)', '$', '(?:a|b)'] as $after) { // where a break in branches has one length, as typed, or nothing reads past it
             foreach (["(?<=a\n{$after})b" => "(?<=a\n{$after}|a{$crlf}{$after})b", "(?<=(?:a\n){2}{$after})b" => "(?<=(?:a\n){2}{$after}|(?:a{$crlf}){2}{$after})b"] as $query => $branched) {
-                $this->assertSpelled('/'.$branched.'/u', $files($query), $query);
+                $this->assertSame('/'.$branched.'/u', $files($query), $query);
             }
         }
-        $this->assertSpelled("/(?<=(?:x\n|yz)c|(?:x{$crlf}|yz)c)b/u", $files("(?<=(?:x\n|yz)c)b"), 'nothing reads past it: branched');
-        $this->assertSpelled("/(?<=(?:x|yz)\n(?=b))b/u", $files("(?<=(?:x|yz)\n(?=b))b"), 'branches of their own lengths: it may vary as typed');
-        $this->assertSpelled("/(?<=(?:a\n){2}(?=b)|(?:a{$crlf}){2}(?=b))b/u", $files("(?<=(?:a\n){2}(?=b))b"), 'a `{2}` repeats a fixed count');
-        $this->assertSpelled("/(?<=(?|x\n)\\b|(?|x{$crlf})\\b)b/u", $files("(?<=(?|x\n)\\b)b"), 'the `|` of `(?|` opens a group: no branch');
-        $this->assertSpelled(
+        $this->assertSame("/(?<=(?:x\n|yz)c|(?:x{$crlf}|yz)c)b/u", $files("(?<=(?:x\n|yz)c)b"), 'nothing reads past it: branched');
+        $this->assertSame("/(?<=(?:x|yz)\n(?=b))b/u", $files("(?<=(?:x|yz)\n(?=b))b"), 'branches of their own lengths: it may vary as typed');
+        $this->assertSame("/(?<=(?:a\n){2}(?=b)|(?:a{$crlf}){2}(?=b))b/u", $files("(?<=(?:a\n){2}(?=b))b"), 'a `{2}` repeats a fixed count');
+        $this->assertSame("/(?<=(?|x\n)\\b|(?|x{$crlf})\\b)b/u", $files("(?<=(?|x\n)\\b)b"), 'the `|` of `(?|` opens a group: no branch');
+        $this->assertSame(
             "/(?<=a\n(?=b{$anywhere}|c)|a{$crlf}(?=b{$anywhere}|c))b/u",
             $files("(?<=a\n(?=b\n|c))b"),
             "an assertion's branches are of no length; in a lookahead a break is read as anywhere",
@@ -456,15 +456,15 @@ final class SearchPatternTest extends TestCase
             $this->assertStringNotContainsString($crlf, $files($then), $then);
         }
         foreach (["(?<=(a)\n[[:<:]])b", "(?<=(a)\n[[:>:]])b"] as $perl) { // Perl's word boundaries read past the end
-            $this->assertSpelled('/'.$perl.'/u', $files($perl), $perl);
+            $this->assertSame('/'.$perl.'/u', $files($perl), $perl);
         }
-        $this->assertSpelled("/(?<=^(?:a\n|bc)|^(?:a{$crlf}|bc))x/u", $files("(?<=^(?:a\n|bc))x"), 'with no (?m), `^` reads no character after it');
-        $this->assertSpelled($twoLengths ? "/(?<=^(a){$anywhere})x/u" : "/(?<=^(a)\n)x/u", $files("(?<=^(a)\n)x"));
-        $this->assertSpelled("/(?<=^(?:a\n|bc))x(?m)/u", $files("(?<=^(?:a\n|bc))x(?m)"), 'with one anywhere, it may');
+        $this->assertSame("/(?<=^(?:a\n|bc)|^(?:a{$crlf}|bc))x/u", $files("(?<=^(?:a\n|bc))x"), 'with no (?m), `^` reads no character after it');
+        $this->assertSame($twoLengths ? "/(?<=^(a){$anywhere})x/u" : "/(?<=^(a)\n)x/u", $files("(?<=^(a)\n)x"));
+        $this->assertSame("/(?<=^(?:a\n|bc))x(?m)/u", $files("(?<=^(?:a\n|bc))x(?m)"), 'with one anywhere, it may');
         foreach (["(*CRLF)(?<=(a)\n.)c", "(*CRLF)(?<=(a)\n\\N)c", "(*CRLF)(?<=(?:x\n|yz).)c"] as $crlfDot) { // under (*CRLF) a `.` at a CR reads on
-            $this->assertSpelled('/'.$crlfDot.'/u', $files($crlfDot), $crlfDot);
+            $this->assertSame('/'.$crlfDot.'/u', $files($crlfDot), $crlfDot);
         }
-        $this->assertSpelled(
+        $this->assertSame(
             $twoLengths ? "/(*ANYCRLF)(?<=(a){$anywhere}.)c/u" : "/(*ANYCRLF)(?<=(a)\n.)c/u",
             $files("(*ANYCRLF)(?<=(a)\n.)c"),
             'under (*ANYCRLF) it takes no CR, reading nothing past it',
@@ -487,12 +487,12 @@ final class SearchPatternTest extends TestCase
             "(?<=(*THEN)\n\\g<1>)b(a|bc)",
             "(a)?(?<!(*THEN)\n(?(1)a))b",
         ] as $varies) { // a loose (*THEN) the copies' `|` would hold, the lookbehind of more than one length as typed
-            $this->assertSpelled('/'.$varies.'/u', $files($varies), $varies);
+            $this->assertSame('/'.$varies.'/u', $files($varies), $varies);
         }
-        $this->assertSpelled("/(?<=(*THEN)(?>a)\n|(*THEN)(?>a){$crlf})b/u", $files("(?<=(*THEN)(?>a)\n)b"), 'the `?` of `(?>` is no quantifier');
-        $this->assertSpelled("/(?<=(*THEN)\\x41\\d\n|(*THEN)\\x41\\d{$crlf})b/u", $files("(?<=(*THEN)\\x41\\d\n)b"), 'an escape of one character is of one length');
+        $this->assertSame("/(?<=(*THEN)(?>a)\n|(*THEN)(?>a){$crlf})b/u", $files("(?<=(*THEN)(?>a)\n)b"), 'the `?` of `(?>` is no quantifier');
+        $this->assertSame("/(?<=(*THEN)\\x41\\d\n|(*THEN)\\x41\\d{$crlf})b/u", $files("(?<=(*THEN)\\x41\\d\n)b"), 'an escape of one character is of one length');
         foreach (["(*CRLF)(?s)(?<=(x)\n.)c", "(*CRLF)(?is)(?<=(x)\n.)c", "(*CRLF)(*UTF8)(?s)(?<=(x)\n.)c"] as $dotAll) { // a `(?s)` on throughout: a `.` takes a CR, reading nothing past it
-            $this->assertSpelled($twoLengths ? '/'.\str_replace("\n", $anywhere, $dotAll).'/u' : '/'.$dotAll.'/u', $files($dotAll), $dotAll);
+            $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $dotAll).'/u' : '/'.$dotAll.'/u', $files($dotAll), $dotAll);
         }
         foreach ([
             "(*CRLF)(?-s)(?<=(x)\n.)c",
@@ -503,27 +503,27 @@ final class SearchPatternTest extends TestCase
             "(*CRLF)a(?s)(?<=(x)\n.)c",
             "(*CRLF)(?s)(?<=(x)\n\\N)c",
         ] as $dotReads) { // elsewhere, not followed: a `.` reads on
-            $this->assertSpelled('/'.$dotReads.'/u', $files($dotReads), $dotReads);
+            $this->assertSame('/'.$dotReads.'/u', $files($dotReads), $dotReads);
         }
-        $this->assertSpelled("/(?<=(*THEN)\n(?|a)|(*THEN){$crlf}(?|a))b/u", $files("(?<=(*THEN)\n(?|a))b"), 'the `|` of `(?|` opens a group: of one length');
-        $this->assertSpelled("/(?<=(?:x(?=y{$anywhere}))c)b/u", $files("(?<=(?:x(?=y\n))c)b"), 'a break in an assertion is of no length either: one form, in every PCRE');
-        $this->assertSpelled("/(?<=(?:x(?=y\n)|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a `|` counts as varying, its branches of one length or not: not measured');
-        $this->assertSpelled("/(?<=(?<=b\n|c)x(?=y)|(?<=b{$crlf}|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'nor in a lookbehind');
+        $this->assertSame("/(?<=(*THEN)\n(?|a)|(*THEN){$crlf}(?|a))b/u", $files("(?<=(*THEN)\n(?|a))b"), 'the `|` of `(?|` opens a group: of one length');
+        $this->assertSame("/(?<=(?:x(?=y{$anywhere}))c)b/u", $files("(?<=(?:x(?=y\n))c)b"), 'a break in an assertion is of no length either: one form, in every PCRE');
+        $this->assertSame("/(?<=(?:x(?=y\n)|z)c)b/u", $files("(?<=(?:x(?=y\n)|z)c)b"), 'a `|` counts as varying, its branches of one length or not: not measured');
+        $this->assertSame("/(?<=(?<=b\n|c)x(?=y)|(?<=b{$crlf}|c)x(?=y))y/u", $files("(?<=(?<=b\n|c)x(?=y))y"), 'nor in a lookbehind');
         $this->assertMatchesRegularExpression($files("(?<=(?=(?:x\n|yz))x\n)b"), "x\r\nb", "nor a group's in an assertion");
         foreach (["(?<=(?:\n|a)(*THEN)c|z)b", "(?<=a|(?:x\n|yz)(*THEN)c)b"] as $then) { // a break in branches before a held (*THEN): in the CRLF copy its branch fails early, and another is tried
             $this->assertStringNotContainsString($crlf, $files($then), $then);
         }
-        $this->assertSpelled("/(?<=(*THEN)\n(?(*pla:a)bc))x/u", $files("(?<=(*THEN)\n(?(*pla:a)bc))x"), 'a condition spelled alpha varies too');
+        $this->assertSame("/(?<=(*THEN)\n(?(*pla:a)bc))x/u", $files("(?<=(*THEN)\n(?(*pla:a)bc))x"), 'a condition spelled alpha varies too');
         foreach (["(?<=(?(?=a)a\n)(?=b))z", "(?<=ca?(?!\\b\n)\n|(?=b))z", "(?<=(?(?=a)a\n)(?=(?:b\n|a)))z"] as $varies) { // what reads past the end of one that may vary as typed: its copies would read it otherwise
-            $this->assertSpelled('/'.$varies.'/u', $files($varies), $varies);
+            $this->assertSame('/'.$varies.'/u', $files($varies), $varies);
         }
         $this->assertDoesNotMatchRegularExpression($files("(?<=(?(?=a)a\n)(?=(?:b\n|a)))z"), "\ncb\nbzzz");
-        $this->assertSpelled("/(?<=a\n|yz(?:c)(?=b)|a{$crlf}|yz(?:c)(?=b))b/u", $files("(?<=a\n|yz(?:c)(?=b))b"), "the lookbehind's own branches");
+        $this->assertSame("/(?<=a\n|yz(?:c)(?=b)|a{$crlf}|yz(?:c)(?=b))b/u", $files("(?<=a\n|yz(?:c)(?=b))b"), "the lookbehind's own branches");
         foreach (["(?=(?<=(a)\n)b)", "(?<=(a)\n\\G)b", "(?<=(a)\n[$])b", "(?<=(a)\n\\\\b)b", "(?<=(a)\n\\g{1})b", "(?<=(a)\n\\Q$\\E)b", "(?<=(a)\nx?-)b"] as $inside) { // in a lookahead, or reading nothing past it
-            $this->assertSpelled($twoLengths ? '/'.\str_replace("\n", $anywhere, $inside).'/u' : '/'.$inside.'/u', $files($inside), $inside);
+            $this->assertSame($twoLengths ? '/'.\str_replace("\n", $anywhere, $inside).'/u' : '/'.$inside.'/u', $files($inside), $inside);
         }
-        $this->assertSpelled($twoLengths ? "/(?<=(a){$anywhere}x?+)b/u" : "/(?<=(a)\nx?+)b/u", $files("(?<=(a)\nx?+)b"), 'a possessive on an atom of its own: no (*NO_AUTO_POSSESS)');
-        $this->assertSpelled($twoLengths ? "/(?<=(a)\n(?=b))b(?<=(b){$anywhere})c/u" : "/(?<=(a)\n(?=b))b(?<=(b)\n)c/u", $files("(?<=(a)\n(?=b))b(?<=(b)\n)c"), 'each lookbehind its own');
+        $this->assertSame($twoLengths ? "/(?<=(a){$anywhere}x?+)b/u" : "/(?<=(a)\nx?+)b/u", $files("(?<=(a)\nx?+)b"), 'a possessive on an atom of its own: no (*NO_AUTO_POSSESS)');
+        $this->assertSame($twoLengths ? "/(?<=(a)\n(?=b))b(?<=(b){$anywhere})c/u" : "/(?<=(a)\n(?=b))b(?<=(b)\n)c/u", $files("(?<=(a)\n(?=b))b(?<=(b)\n)c"), 'each lookbehind its own');
     }
 
     /**
@@ -538,73 +538,64 @@ final class SearchPatternTest extends TestCase
     public static function typedBreaks(): iterable
     {
         foreach ([
-            ["(?x:a)\nb",                     "a\r\nb",           true],
-            ["((?x)a)\nb",                    "a\r\nb",           true],
-            ["(?x)(?-x)a\nb",                 "a\r\nb",           true],
-            ["(?x)(?^)a\nb",                  "a\r\nb",           true],
-            ["(?x)(?^x)a\nb",                 'ab',               true],
-            ["(?x-i)a\nb",                    'ab',               true],
-            ["(?i)(?x)a\nb",                  'AB',               true],
-            ["(?i)a\nb",                      "A\r\nB",           true],
-            ["[(?x)]a\nb",                    "xa\r\nb",          true],
-            ["\\\\(?x)a\n{2}",                '\aa',              true],
-            ["(?x)a # (\nb",                  'ab',               true],
-            ["(?#c)a\nb",                     "a\r\nb",           true],
-            ["(?#x)a\nb",                     "a\r\nb",           true],
-            ["(?x)((?-x)a#)\nb",              'a#b',              true],
-            ['[ab]x',                         "\rx",              false],
-            ["(*ANY)(?x)^a#c\x85(?-x)\nb",    "a\r\nb",           true], // not UTF-8: NEL is the byte, and ends the comment
-            ["(*ANY)(?x)^a#Å(?-x)\nb",        'ab',               true], // UTF-8: Å's \x85 is no NEL
-            ["^(?C\"x\")a\nb",                "a\r\nb",           true],
-            ["^(?C{x})a\nb",                  "a\r\nb",           true],
-            ["^(?x)(?C\"-x\")a\nb",           'ab',               true],
-            ["^(?x)(?C\"\n#\")(?-x)a\nb",     "a\r\nb",           true],
-            ["^(?C{a}}b})c\nd",               "c\r\nd",           true],
-            ["^(?x)(?C{}}#})(?-x)a\nb",       "a\r\nb",           true],
-            ["(*CRLF)(?x)a#b\n(?-x)\r\n\nc",  'ac',               true],
-            ["(*CR)(?x)a#b\r(?-x)\nc",        "a\r\nc",           true],
-            ["(*ANYCRLF)(?x)a#b\r(?-x)\nc",   "a\r\nc",           true],
-            ["(*CRLF)(?x)a#b\nc\r\n(?-x)\nd", "a\r\nd",           true],
-            ["(*CRLF)(*LF)(?x)a#b\n(?-x)\nc", "a\r\nc",           true],
-            ["(*ANY)(?x)a#b\x0b(?-x)\nc",     "a\r\nc",           true],
-            ["(*NUL)(?x)a#b\x00(?-x)\nc",     "a\r\nc",           true],
-            ["^(?x:(?C\"#\"))\nb",            "\r\nb",            true],
-            ["^(?x:(?C{#}))\nb",              "\r\nb",            true],
-            ["^(?x:(?C\"\"\"#\"))\nb",        "\r\nb",            true],
-            ["(*atomic:a\nb)",                "a\r\nb",           true],
-            ["(?x:(*atomic:(a))\nb)",         'ab',               true],
-            ["(*MARK:a\nb)x",                 'x',                true],
-            ["[\\Q]\\E\n]",                   '?',                false],
-            ["[\\Q]\\E\n]",                   ']',                true],
-            ["[\n-]x",                        '-x',               true],
-            ["[\n-]x",                        "\x0bx",            false],
-            ["[\na-]x",                       '-x',               true],
-            ["^[^\n]+$",                      "ab\r",             false],
-            ["^[^\n]+$",                      'ab',               true],
-            ["a\\\nb",                        "a\r\nb",           true],
-            ["(?x)a\\\nb",                    "a\r\nb",           true],
-            ["(?x:\\c()\nb",                  "h\r\nb",           true],
-            ["^[[:]a\nb[:]c]$",               "[a\r\nb:c]",       true],
-            ["(?xx)[a\n]b",                   "\rb",              true], // (?xx) lays out space and tab in brackets, never a break
-            ["(?xx)[a\n]b",                   'ab',               true],
-            ["(?xx)(?x)[a\n]b",               "\rb",              true],
-            ["(?xx)(?i)[a\n]b",               "\rb",              true],
-            ["(?xx)(?-x)[a\n]b",              "\rb",              true],
-            ["(?x:(?#()a)\nb",                "a\r\nb",           true],
-            ["(?x:a # )\nb)",                 'ab',               true],
-            ["a\n+b",                         "a\r\n\r\nb",       true],
-            ["[\t-\n]x",                      "\x0bx",            false],
-            ["[\t-\n]x",                      "\rx",              true],
-            ["[\t-\n]x",                      "\tx",              true],
-            // The CR of a CRLF is the break's, never what stands before it: each as its LF line answers.
-            ["x.\n",                          "x\r\n",            false],
-            ["x\\B\n",                        "x\r\n",            false],
-            ["(?<=\\B\n)b",                   "yy\r\nb",          false],
-            ["(?<!\\B\n)b",                   "xy\r\nb",          true],
-            ["(?<!.\n)b",                     "\r\nbax",          true],
-            ["(?<!\\Qx\n\\E.\n)b",            "x\r\n\r\nb",       true],
-            ["x.\\Q\nb",                      "x\r\nb",           false],
-            ["(?<=a\n\n\nz.\\Q\nq\n\\E)b",    "a\n\n\nz\r\nq\nb", false], // mixed endings: a quote past its budget, all one way
+            ["(?x:a)\nb",                     "a\r\nb",     true],
+            ["((?x)a)\nb",                    "a\r\nb",     true],
+            ["(?x)(?-x)a\nb",                 "a\r\nb",     true],
+            ["(?x)(?^)a\nb",                  "a\r\nb",     true],
+            ["(?x)(?^x)a\nb",                 'ab',         true],
+            ["(?x-i)a\nb",                    'ab',         true],
+            ["(?i)(?x)a\nb",                  'AB',         true],
+            ["(?i)a\nb",                      "A\r\nB",     true],
+            ["[(?x)]a\nb",                    "xa\r\nb",    true],
+            ["\\\\(?x)a\n{2}",                '\aa',        true],
+            ["(?x)a # (\nb",                  'ab',         true],
+            ["(?#c)a\nb",                     "a\r\nb",     true],
+            ["(?#x)a\nb",                     "a\r\nb",     true],
+            ["(?x)((?-x)a#)\nb",              'a#b',        true],
+            ['[ab]x',                         "\rx",        false],
+            ["(*ANY)(?x)^a#c\x85(?-x)\nb",    "a\r\nb",     true], // not UTF-8: NEL is the byte, and ends the comment
+            ["(*ANY)(?x)^a#Å(?-x)\nb",        'ab',         true], // UTF-8: Å's \x85 is no NEL
+            ["^(?C\"x\")a\nb",                "a\r\nb",     true],
+            ["^(?C{x})a\nb",                  "a\r\nb",     true],
+            ["^(?x)(?C\"-x\")a\nb",           'ab',         true],
+            ["^(?x)(?C\"\n#\")(?-x)a\nb",     "a\r\nb",     true],
+            ["^(?C{a}}b})c\nd",               "c\r\nd",     true],
+            ["^(?x)(?C{}}#})(?-x)a\nb",       "a\r\nb",     true],
+            ["(*CRLF)(?x)a#b\n(?-x)\r\n\nc",  'ac',         true],
+            ["(*CR)(?x)a#b\r(?-x)\nc",        "a\r\nc",     true],
+            ["(*ANYCRLF)(?x)a#b\r(?-x)\nc",   "a\r\nc",     true],
+            ["(*CRLF)(?x)a#b\nc\r\n(?-x)\nd", "a\r\nd",     true],
+            ["(*CRLF)(*LF)(?x)a#b\n(?-x)\nc", "a\r\nc",     true],
+            ["(*ANY)(?x)a#b\x0b(?-x)\nc",     "a\r\nc",     true],
+            ["(*NUL)(?x)a#b\x00(?-x)\nc",     "a\r\nc",     true],
+            ["^(?x:(?C\"#\"))\nb",            "\r\nb",      true],
+            ["^(?x:(?C{#}))\nb",              "\r\nb",      true],
+            ["^(?x:(?C\"\"\"#\"))\nb",        "\r\nb",      true],
+            ["(*atomic:a\nb)",                "a\r\nb",     true],
+            ["(?x:(*atomic:(a))\nb)",         'ab',         true],
+            ["(*MARK:a\nb)x",                 'x',          true],
+            ["[\\Q]\\E\n]",                   '?',          false],
+            ["[\\Q]\\E\n]",                   ']',          true],
+            ["[\n-]x",                        '-x',         true],
+            ["[\n-]x",                        "\x0bx",      false],
+            ["[\na-]x",                       '-x',         true],
+            ["^[^\n]+$",                      "ab\r",       false],
+            ["^[^\n]+$",                      'ab',         true],
+            ["a\\\nb",                        "a\r\nb",     true],
+            ["(?x)a\\\nb",                    "a\r\nb",     true],
+            ["(?x:\\c()\nb",                  "h\r\nb",     true],
+            ["^[[:]a\nb[:]c]$",               "[a\r\nb:c]", true],
+            ["(?xx)[a\n]b",                   "\rb",        true], // (?xx) lays out space and tab in brackets, never a break
+            ["(?xx)[a\n]b",                   'ab',         true],
+            ["(?xx)(?x)[a\n]b",               "\rb",        true],
+            ["(?xx)(?i)[a\n]b",               "\rb",        true],
+            ["(?xx)(?-x)[a\n]b",              "\rb",        true],
+            ["(?x:(?#()a)\nb",                "a\r\nb",     true],
+            ["(?x:a # )\nb)",                 'ab',         true],
+            ["a\n+b",                         "a\r\n\r\nb", true],
+            ["[\t-\n]x",                      "\x0bx",      false],
+            ["[\t-\n]x",                      "\rx",        true],
+            ["[\t-\n]x",                      "\tx",        true],
         ] as [$query, $line, $matches]) {
             yield \json_encode([$query, $line], \JSON_THROW_ON_ERROR | \JSON_INVALID_UTF8_SUBSTITUTE) => [$query, $line, $matches];
         }
@@ -674,23 +665,6 @@ final class SearchPatternTest extends TestCase
             'a Latin-1 line is matched byte for byte',
         );
         $this->assertSame($pattern, SearchPattern::fit($pattern, subject: 'café'), 'a UTF-8 line keeps the Unicode pattern');
-    }
-
-    /**
-     * assertSame, a pattern read as spelled before a lone LF was told from a
-     * CRLF's: these tests pin which form each typed break takes — copied into
-     * branches, as anywhere, as typed — and {@see typedBreaks()}' seam rows
-     * what a lone LF is spelled ({@see TypedLineBreaks}: `(?<!\r)\n`).
-     */
-    private function assertSpelled(mixed $expected, mixed $actual, string $message = ''): void
-    {
-        $this->assertSame($expected, \is_string($actual) ? self::spelledBefore($actual) : $actual, $message);
-    }
-
-    /** $pattern as spelled before a lone LF was told from a CRLF's ({@see assertSpelled()}): its `|` the branches' alone. */
-    private static function spelledBefore(string $pattern): string
-    {
-        return \str_replace(['(?:\r\n|(?<!\r)\n)', '(?<!\r)\n'], ['(?:\r?\n)', "\n"], $pattern);
     }
 
     /** Find in Files' pattern for $query, without the `(*NO_AUTO_POSSESS)` a possessive regex leads with: what the rewrite made. */
