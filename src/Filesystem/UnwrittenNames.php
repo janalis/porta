@@ -26,7 +26,7 @@ final class UnwrittenNames
      */
     public function say(array $named, ?string $dir): array
     {
-        $new = \array_values(\array_filter($named, fn (string $relative): bool => !$this->said($relative)));
+        $new = \array_values(\array_filter($named, fn (string $relative): bool => null === ($this->said[RemotePaths::parent($relative)][$relative] ?? null)));
         if (null !== $dir) {
             unset($this->said[$dir]); // what failed in it this time — one of ours in between wrote it here
         }
@@ -35,12 +35,6 @@ final class UnwrittenNames
         }
 
         return $new;
-    }
-
-    /** Whether $relative was said not written, and is not over. */
-    public function said(string $relative): bool
-    {
-        return null !== ($this->said[RemotePaths::parent($relative)][$relative] ?? null);
     }
 
     /** $relative alone, written here: no longer said — an entry it leaves empty goes with it. */
@@ -53,20 +47,7 @@ final class UnwrittenNames
         }
     }
 
-    /** $from moved here to $to — on the server too: what was said of it and under it is said there. */
-    public function moved(string $from, string $to): void
-    {
-        $moved = [];
-        foreach ($this->said as $names) {
-            foreach (RemotePaths::paths($names) as $name) {
-                $now = RemoteIndex::moved($name, $from, $to) ?? $name;
-                $moved[RemotePaths::parent($now)][$now] = true;
-            }
-        }
-        $this->said = $moved;
-    }
-
-    /** $relative, and all under it, gone, moved over or removed here: said again once it is back and fails. */
+    /** $relative, and all under it, gone, moved or removed here: said again once it is back and fails. */
     public function forget(string $relative): void
     {
         $this->said = RemotePaths::without($this->said, $relative);
