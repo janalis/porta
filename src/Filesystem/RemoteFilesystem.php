@@ -1650,14 +1650,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function copyRemote(string $source, string $target): void
     {
-        $read = false;
+        $wrote = false; // by any try: a retry that cannot read the original again leaves what one wrote here
         $queuedAt = $this->marks->count(); // moved or removed before it lands, the copy follows it here
         $savedAt = $this->saved; // saved there since, it lands under that save
         $this->change(
             $target,
-            function (RemoteTransport $transport, \Closure $answered) use ($source, $target, &$read, $queuedAt, $savedAt): void {
-                $transport->fetch($source, function (RemoteFile|string $answer) use ($transport, $target, $answered, &$read, $queuedAt, $savedAt): void {
-                    $read = !\is_string($answer);
+            function (RemoteTransport $transport, \Closure $answered) use ($source, $target, &$wrote, $queuedAt, $savedAt): void {
+                $transport->fetch($source, function (RemoteFile|string $answer) use ($transport, $target, $answered, &$wrote, $queuedAt, $savedAt): void {
                     if (\is_string($answer)) {
                         $answered($answer);
 
@@ -1672,6 +1671,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         return;
                     }
                     $this->stubsNoMore($target, $queuedAt); // written
+                    $wrote = true;
                     // Sent with no stamp to check, so never refused as a conflict.
                     $transport->put($target, $answer->bytes, expected: null, done: function (RemoteStamp|string|null $stamp) use ($target, $answered, $queuedAt, $savedAt): void {
                         if (\is_string($stamp)) {
@@ -1688,13 +1688,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     });
                 });
             },
-            function (string $why, ?string $now) use ($target, &$read, $queuedAt, $savedAt): void {
-                $at = $now ?? $target; // gone since: still said, by the name it had
-                match (true) {
-                    !$read => $this->notRead($at, $why, $target, $queuedAt, $savedAt),
-                    null === $now => $this->cannotChange($at, $why),
-                    default => $this->refused($at, $why), // written here, not there: only here, as a refused save
-                };
+            function (string $why, ?string $now) use ($target, &$wrote, $queuedAt, $savedAt): void {
+                // Written here, not there: only here, as a refused save. Else never written: undone, and said
+                // — gone since, by the name it had.
+                $wrote ? $this->keep($target, $now, $why) : $this->notRead($now ?? $target, $why, $target, $queuedAt, $savedAt);
             },
         );
     }

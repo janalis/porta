@@ -326,7 +326,8 @@ final class RemoteRefusalsTest extends TestCase
 
     public function testACopyOverAFileTheServerRefusesToWriteIsOnlyHereAndSaysSo(): void
     {
-        $files = $this->transport->filesystem($this->cache->dir);
+        $status = new StatusBarWidget();
+        $files = $this->transport->filesystem($this->cache->dir, $status);
         $files->listed($this->cache->dir);
         $files->available($this->cache->path('README.md'), static fn (): null => null);
         $theirs = \file_get_contents($this->server->path('README.md'));
@@ -336,7 +337,23 @@ final class RemoteRefusalsTest extends TestCase
 
         $this->assertSame('other', \file_get_contents($this->cache->path('README.md')), 'written here');
         $this->assertSame($theirs, \file_get_contents($this->server->path('README.md')), 'not there');
-        $this->assertNotSame('⇅ example.org', $files->statusCells()[0]->text, 'only here: counted, as a refused save is');
+        $this->assertSame(1, $files->pending(), 'only here: counted, as a refused save is');
+        $this->assertSame('Cannot change README.md on the server: permission denied', $this->flashText($status), 'and said');
+    }
+
+    public function testACopyWrittenHereWhoseRetryCannotReadItsOriginalIsOnlyHere(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->fail = ['copy.txt' => 'Broken pipe', '' => 'Broken pipe']; // its put, then the root: the link lost
+
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('copy.txt')); // read, written here
+        \unlink($this->server->path('other.txt')); // meanwhile
+        $files->reconnect(); // the retry reads it again: refused
+
+        $this->assertSame('other', \file_get_contents($this->cache->path('copy.txt')), 'written here');
+        $this->assertFileDoesNotExist($this->server->path('copy.txt'));
+        $this->assertSame(1, $files->pending(), 'only here: counted');
     }
 
     public function testACopyRefusedOnceRemovedHereIsNotCountedAsOnlyHere(): void
