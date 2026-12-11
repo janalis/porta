@@ -134,4 +134,53 @@ final class RemoteFolderKeptHereTest extends TestCase
 
         $this->assertNotContains('list c/dst', $this->transport->calls);
     }
+
+    public function testAFolderGoneThereHoldingARefusedSaveIsNotAskedAgainOnceItsRetryIsDue(): void
+    {
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $buffers = new BufferManager();
+        $files = $this->transport->filesystem($this->cache->dir, log: $log, buffers: $buffers);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->poll(); // the session's first round
+        $buffers->open($this->cache->path('dst/sub/notes.txt'), content: '');
+        $this->transport->fail['dst/sub/notes.txt'] = 'Permission denied';
+        $files->dumpFile($this->cache->path('dst/sub/notes.txt'), content: 'the user\'s'); // refused: kept here, unsent
+        new Filesystem()->remove($this->server->path('dst/sub'));
+        $this->transport->calls = [];
+        while (!\in_array('list dst', $this->transport->calls, strict: true)) {
+            $files->poll(); // dst/sub, the tab's, first: refused, held back — then dst: gone there, kept here
+        }
+        $said = \count($log->entries());
+        $this->transport->calls = [];
+
+        foreach (\range(1, 24) as $round) {
+            $files->poll();
+        }
+
+        $this->assertNotContains('list dst/sub', $this->transport->calls, 'its retry, due, not asked');
+        $this->assertCount($said, $log->entries(), 'nor said again');
+    }
+
+    public function testAFolderGoneThereMadeAgainHereIsAskedFor(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'the user\'s');
+        new Filesystem()->remove($this->server->path('dst'));
+        $this->transport->calls = [];
+        while (!\in_array('list ', $this->transport->calls, strict: true)) {
+            $files->poll(); // the root: dst gone there, kept here
+        }
+        $files->remove($this->cache->path('dst'));
+        $files->mkdir($this->cache->path('dst')); // made again, there too
+        $this->transport->calls = [];
+
+        $files->poll();
+
+        $this->assertContains('list dst', $this->transport->calls, 'asked for as soon as it is made');
+    }
 }

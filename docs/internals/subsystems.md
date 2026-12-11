@@ -332,9 +332,10 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   late is not written over a save made there since; that save is checked
   against the copy's stamp.
 - A folder moved out of the project goes from the server too, so it is
-  refused "not fetched yet" unless a listing of it landed this session
-  with all of it here: none of its names failed to write, and no newer copy
-  of a file in it is still to come.
+  refused "not fetched yet" unless a listing of it landed this session and
+  wrote all of it — no name it, or the walk since, failed to write — and no
+  file in it is a placeholder or behind: a newer copy a listing found, on
+  its way, refused or not written (the mark moves with a rename).
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

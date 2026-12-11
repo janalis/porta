@@ -96,7 +96,7 @@ final class RemoteNotWrittenTest extends TestCase
             $files->rename($this->cache->path('docs'), $outside->path('docs'));
             $this->fail('moved out');
         } catch (IOException $e) {
-            $this->assertSame($this->cache->path('docs'), $e->getPath());
+            $this->assertSame($this->cache->path('docs/a.md'), $e->getPath(), 'its newer copy not here');
         }
 
         $this->assertSame('newer, there', \file_get_contents($this->server->path('docs/a.md')), 'not removed there');
@@ -157,6 +157,63 @@ final class RemoteNotWrittenTest extends TestCase
         $this->server->write('docs/a.md/x.md', content: 'x');
 
         return 'docs/a.md/x.md';
+    }
+
+    public function testAFileWhoseNewerCopyIsNotHereMovedIntoAFolderAllHereKeepsItFromMovingOut(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->listed($this->cache->path('dst'));
+        $files->listed($this->cache->path('dst/sub'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        \array_map(fn (string $at): bool => $files->available($this->cache->path($at), static fn (): null => null), ['dst/keep.md', 'dst/sub/s.md']);
+        $this->server->write('docs/a.md', content: 'newer, there');
+        \touch($this->server->path('docs/a.md'), \time() + 60);
+        $this->transport->fail = ['docs/a.md' => 'Permission denied'];
+        $this->transport->calls = [];
+        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
+            $files->poll(); // docs listed again: its newer a.md refused
+        }
+        $files->rename($this->cache->path('docs/a.md'), $this->cache->path('dst/a.md')); // into a folder all here
+        $outside = new TempProject();
+
+        try {
+            $files->rename($this->cache->path('dst'), $outside->path('dst'));
+            $this->fail('moved out');
+        } catch (IOException $e) {
+            $this->assertSame($this->cache->path('dst/a.md'), $e->getPath(), 'its newer copy, moved with it there, not here');
+        }
+
+        $this->assertSame('newer, there', \file_get_contents($this->server->path('dst/a.md')), 'not removed there');
+    }
+
+    public function testAFolderHoldingANameTheWalkCouldNotWriteIsNotMovedOutOfTheProject(): void
+    {
+        $this->transport->walks = true;
+        $disk = new FailingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $this->server->write('zz/last.md', content: 'the walk\'s last');
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs')); // all of it here: landed before the walk is asked
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $this->server->write('docs/new.md', content: 'only there');
+        $disk->fail = ['docs/new.md'];
+        while (!\is_file($this->cache->path('zz/last.md'))) {
+            $files->poll(); // the walk, once asked, lands
+            $this->pump(0.05);
+        }
+        $disk->fail = [];
+        $outside = new TempProject();
+
+        try {
+            $files->rename($this->cache->path('docs'), $outside->path('docs'));
+            $this->fail('moved out');
+        } catch (IOException $e) {
+            $this->assertSame($this->cache->path('docs'), $e->getPath(), 'what the walk could not write in it is not here');
+        }
+
+        $this->assertSame('only there', \file_get_contents($this->server->path('docs/new.md')));
     }
 
     public function testAFolderWhoseListingNeverMatchesTheFetchedStampMovesOutOnceItCame(): void

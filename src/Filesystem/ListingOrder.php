@@ -112,6 +112,12 @@ final class ListingOrder
         return \array_key_exists($relative, $this->behind);
     }
 
+    /** $relative made here where nothing stood: on its way there, not gone there. */
+    public function madeHere(string $relative): void
+    {
+        $this->goneThere = RemotePaths::without($this->goneThere, $relative);
+    }
+
     /** Whether $relative is at or under a folder the server no longer has, kept here: never asked for. */
     public function goneThere(string $relative): bool
     {
@@ -245,6 +251,7 @@ final class ListingOrder
         $this->failing = RemotePaths::movedKeys(\array_intersect_key($this->failing, \array_flip($this->stillFailing())), $from, $to);
         $this->landed = RemotePaths::without($this->landed, $to);
         $this->goneThere = RemotePaths::movedKeys($this->goneThere, $from, $to);
+        $this->behind = RemotePaths::movedKeys($this->behind, $from, $to); // the server's newer copy is moved there too
     }
 
     /** $relative, and all under it, gone or moved over here: what the walk could not write there is over. */
