@@ -20,6 +20,7 @@ use Porta\Support\ProjectPaths;
 use Porta\Support\Scheduler;
 use Porta\Ui\ShortcutFormatter;
 use Porta\Workbench\Menu\EditorCommandTarget;
+use Porta\Workbench\Notifier;
 use Porta\Workbench\View\ViewCommandGate;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Tui\Input\Keybindings;
@@ -62,6 +63,8 @@ final readonly class SearchEverywhereFactory
         // application map.
         private EditorCommandTarget $editor,
         private Keybindings $ideKeys,
+        // What the text search did not search is said, as Find in Files says it.
+        private Notifier $notifier,
         // A command picked here reaches past an open view window as a menu
         // item does: one that acts on the editor closes the window first.
         private ?ViewCommandGate $gate = null,
@@ -220,7 +223,7 @@ final readonly class SearchEverywhereFactory
             [
                 new WorkspaceSymbolSource($searchSymbols, SearchCategory::Classes, [5, 10, 11, 23], $this->paths, $openFile, $jumpTo, $this->noServer(...)),
                 new WorkspaceSymbolSource($searchSymbols, SearchCategory::Symbols, [], $this->paths, $openFile, $jumpTo, $this->noServer(...)),
-                new TextSource(new ProjectSearch($this->paths->root(), $this->remote), $this->paths, $openFile, $jumpTo),
+                new TextSource(new ProjectSearch($this->paths->root(), $this->remote), $this->paths, $openFile, $jumpTo, $this->translator, $this->notifier->warn(...)),
             ],
             $this->buffers,
             $this->tui,

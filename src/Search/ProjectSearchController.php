@@ -752,24 +752,9 @@ final class ProjectSearchController
                 // from) comments/strings before they reach whichever surface is live.
                 $results = $this->languageFilter->apply($results, $query, $this->searchOptions);
                 $this->lastSearchResults = $results;
-                // PCRE reports "I gave up" the same way it reports "nothing
-                // here". Without this the user reads a short result list as the
-                // answer, and a handful of skipped files among thousands is
-                // invisible.
-                if ($this->projectSearch->gaveUp()) {
-                    $this->notifier->warn($this->translator->trans('pattern too complex'));
-                }
-                $large = $this->projectSearch->largeFilesPassed();
-                if ($large > 0) {
-                    $this->notifier->warn($this->translator->trans('%count% file over 1 MiB was not searched|%count% files over 1 MiB were not searched', ['%count%' => $large]));
-                }
-                if ($this->projectSearch->searchedLocalCopyOnly()) {
-                    $this->notifier->warn($this->translator->trans('The server could not be searched: only the files opened here were'));
-                }
-                if ($this->projectSearch->serverSearchFailed()) {
-                    $this->notifier->warn($this->translator->trans(
-                        'The search on the server may not have read everything (a file or folder it could not open, or an early stop): some results may be missing',
-                    ));
+                // A handful of skipped files among thousands is invisible: said, the list is not read as the answer.
+                foreach (SearchWarnings::of($this->projectSearch, $this->translator) as $warning) {
+                    $this->notifier->warn($warning);
                 }
                 $modal = $this->editor->findModal;
                 if ($modal->isOpen()) {

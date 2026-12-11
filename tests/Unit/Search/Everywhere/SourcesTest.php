@@ -7,6 +7,7 @@ namespace Porta\Tests\Unit\Search\Everywhere;
 use PHPUnit\Framework\TestCase;
 use Porta\Config\CommandRegistry;
 use Porta\Editor\OpenFocus;
+use Porta\I18n\Translator;
 use Porta\Search\Everywhere\ActionsSource;
 use Porta\Search\Everywhere\FilesSource;
 use Porta\Search\Everywhere\SearchCategory;
@@ -16,6 +17,7 @@ use Porta\Search\Everywhere\WorkspaceSymbolSource;
 use Porta\Search\FileIndex;
 use Porta\Search\ProjectSearch;
 use Porta\Support\ProjectPaths;
+use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\PreservesPath;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\TempProject;
@@ -271,6 +273,10 @@ final class SourcesTest extends TestCase
             static function (int $l, int $c) use (&$jumped): void {
                 $jumped = [$l, $c];
             },
+            new Translator('en'),
+            static function (string $warning): never {
+                self::fail('a search that searched everything warns of nothing: '.$warning);
+            },
         );
 
         $this->assertSame(SearchCategory::Text, $source->category());
@@ -289,6 +295,36 @@ final class SourcesTest extends TestCase
         // result in the list.
         $this->assertSame('a.php:2', $hits[0]->detail, 'project-relative path, and the line as a reader counts it');
         $source->cancel(); // idempotent; delegates to ProjectSearch::cancel
+    }
+
+    /** What the text search did not search is said, as Find in Files says it: a short list is not read as the answer. */
+    public function testTextSourceSaysWhatItDidNotSearch(): void
+    {
+        $server = new TempProject(['a.php' => "<?php\n// needle\n"]);
+        $cache = new TempProject(['big.php' => "<?php\n// needle\n".\str_repeat('x', times: 1_100_000)]); // opened here, too large for the built-in engine
+        $remote = new FakeRemoteTransport($server->dir)->filesystem($cache->dir);
+        $remote->listed($cache->dir);
+        $warned = [];
+        $source = new TextSource(
+            new ProjectSearch($cache->dir, $remote),
+            new ProjectPaths($cache->dir),
+            static function (): void {},
+            static function (): void {},
+            new Translator('en'),
+            static function (string $warning) use (&$warned): void {
+                $warned[] = $warning;
+            },
+        );
+
+        $this->collect(static fn (\Closure $emit) => $source->query("<?php\n// needle", $emit)); // across lines: not the server's grep
+
+        $this->assertSame(
+            [
+                '1 file over 1 MiB was not searched',
+                'The server could not be searched: only the files opened here were',
+            ],
+            $warned,
+        );
     }
 
     /** With no server to ask, the source asks nothing and answers with why, not an empty "no results". */

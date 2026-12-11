@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Porta\Search\Everywhere;
 
 use Porta\Editor\OpenFocus;
+use Porta\I18n\Translator;
 use Porta\Search\ProjectSearch;
+use Porta\Search\SearchWarnings;
 use Porta\Support\ProjectPaths;
 
 /**
@@ -18,12 +20,15 @@ final readonly class TextSource implements SearchSource
     /**
      * @param \Closure(string, OpenFocus): void $openFile fn(absolutePath, focus)
      * @param \Closure(int, int): void     $jumpTo   fn(line, col)
+     * @param \Closure(string): void       $warn     what the search did not search, said as Find in Files says it
      */
     public function __construct(
         private ProjectSearch $search,
         private ProjectPaths $paths,
         private \Closure $openFile,
         private \Closure $jumpTo,
+        private Translator $translator,
+        private \Closure $warn,
     ) {}
 
     #[\Override]
@@ -52,6 +57,7 @@ final readonly class TextSource implements SearchSource
                 );
             }
             $emit($hits);
+            \array_map($this->warn, SearchWarnings::of($this->search, $this->translator));
         });
     }
 
