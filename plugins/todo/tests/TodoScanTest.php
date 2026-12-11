@@ -157,7 +157,11 @@ final class TodoScanTest extends TestCase
         $transport->dropsGrep = true;
         $scan();
         $this->await(fn (): bool => !\str_contains($this->results->statusText(), 'searching'), what: 'the scan to finish');
-        $this->assertSame('The search on the server may have stopped early: some results may be missing', $this->flashText($this->status), 'a list that may not be whole says so');
+        $this->assertSame(
+            'The search on the server did not read everything — a folder it could not open, or it stopped early: some results may be missing',
+            $this->flashText($this->status),
+            'a list that may not be whole says so',
+        );
 
         $transport->dropsGrep = false;
         $transport->env = ['PATH=/nonexistent']; // a server with no grep

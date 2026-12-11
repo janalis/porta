@@ -4067,8 +4067,8 @@
         <target>(bleibt wie gespeichert)</target>
       </trans-unit>
       <trans-unit id="1357">
-        <source>The search on the server may have stopped early: some results may be missing</source>
-        <target>Die Suche auf dem Server wurde womöglich vorzeitig beendet: Es können Ergebnisse fehlen</target>
+        <source>The search on the server did not read everything — a folder it could not open, or it stopped early: some results may be missing</source>
+        <target>Die Suche auf dem Server hat nicht alles gelesen – ein Ordner, den sie nicht öffnen konnte, oder sie wurde vorzeitig beendet: Es können Ergebnisse fehlen</target>
       </trans-unit>
       <trans-unit id="1358">
         <source>%count% file over 1 MiB was not searched|%count% files over 1 MiB were not searched</source>

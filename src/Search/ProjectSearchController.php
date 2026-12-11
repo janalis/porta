@@ -767,7 +767,7 @@ final class ProjectSearchController
                     $this->notifier->warn($this->translator->trans('The server could not be searched: only the files opened here were'));
                 }
                 if ($this->projectSearch->serverSearchFailed()) {
-                    $this->notifier->warn($this->translator->trans('The search on the server may have stopped early: some results may be missing'));
+                    $this->notifier->warn($this->translator->trans('The search on the server did not read everything — a folder it could not open, or it stopped early: some results may be missing'));
                 }
                 $modal = $this->editor->findModal;
                 if ($modal->isOpen()) {
