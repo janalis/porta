@@ -353,6 +353,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->written = RemotePaths::movedKeys($this->written, $source, $target);
             $this->saves = RemotePaths::movedKeys($this->saves, $source, $target);
             $this->stubs = RemotePaths::movedKeys($this->stubs, $source, $target);
+            $this->order->moved($source, $target); // what the walk could not write in it: said where it is now
             $this->forgetSaid($source); // a listing's to say, where it is now
             // Not $newer: a fetch of it this move overtakes is asked for again under the new name, and a
             // name moved onto later forgets what was asked there, as any target does.
@@ -1389,7 +1390,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $make();
         } finally {
             $made = \array_filter($absent, fn (string $folder): bool => RemotePaths::present($this->absolute($folder)));
-            \array_map($this->order->wrote(...), $made); // ours, here: not what the walk could not write
+            // Ours, here — the folders made for it, and what it wrote in one that stood: not what the walk could not write.
+            \array_map($this->order->wrote(...), $made);
+            $this->order->madeUnder($relative, fn (string $path): bool => RemotePaths::present($this->absolute($path)));
             $cleared = \array_filter(\array_map($this->index->madeAnew(...), $made));
             \array_map($this->index->save(...), \array_filter([[] !== $cleared]));
         }

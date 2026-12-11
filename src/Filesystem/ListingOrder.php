@@ -86,7 +86,6 @@ final class ListingOrder
     public function walkAgain(): void
     {
         $this->walked = false;
-        $this->failing = [];
         $this->held = [];
         $this->saves = [];
     }
@@ -155,7 +154,28 @@ final class ListingOrder
         unset($this->failing[$relative]);
     }
 
-    /** $relative, and all under it, gone or moved here: what the walk could not write there is over. */
+    /**
+     * What stands at or under $relative of what we just made there — nothing
+     * for null, made out of the project: the walk's failure of it is over.
+     *
+     * @param \Closure(string): bool $stands
+     */
+    public function madeUnder(?string $relative, \Closure $stands): void
+    {
+        $this->failing = \array_filter(
+            $this->failing,
+            static fn (int|string $path): bool => null === $relative || null === RemoteIndex::moved((string) $path, $relative, $relative) || !$stands((string) $path),
+            \ARRAY_FILTER_USE_KEY,
+        );
+    }
+
+    /** $from moved here to $to: what the walk could not write under it, it could not write there. */
+    public function moved(string $from, string $to): void
+    {
+        $this->failing = RemotePaths::movedKeys($this->failing, $from, $to);
+    }
+
+    /** $relative, and all under it, gone or moved over here: what the walk could not write there is over. */
     public function forget(string $relative): void
     {
         $this->failing = RemotePaths::without($this->failing, $relative);

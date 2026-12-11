@@ -464,10 +464,15 @@ final class RemoteNotWrittenTest extends TestCase
         \unlink($this->server->path('many/99.dat')); // in its second chunk: the server's, gone
         $files->listed($this->cache->path('many')); // asked after the walk's answer: without it
 
-        EventLoop::defer(fn () => $this->transport->held[3]()); // after the second chunk, before the third
+        $between = [];
+        EventLoop::defer(function () use (&$between): void { // after the second chunk, before the third
+            $between = [\is_file($this->cache->path('more/0.txt')), \is_file($this->cache->path('zz/last.md'))];
+            $this->transport->held[3]();
+        });
         $this->transport->hold = false;
         $this->walkLanded();
 
+        $this->assertSame([true, false], $between, 'the listing landed after the second chunk tried many/99.dat, before the walk landed');
         $this->assertSame([], \array_filter(self::notWritten($log), static fn (string $said): bool => \str_contains($said, 'many/99.dat')), 'gone from the server: nothing to say of it');
     }
 
@@ -496,6 +501,43 @@ final class RemoteNotWrittenTest extends TestCase
         $this->walkLanded();
 
         $this->assertSame([], \array_filter(self::notWritten($log), static fn (string $card): bool => \str_contains($card, 'docs/a.md')), 'moved over: nothing of it to say');
+    }
+
+    public function testAWalkSaysNothingOfWhatACopyIntoAFolderThatStoodWroteSince(): void
+    {
+        $this->server->write('docs/b.md', content: 'b');
+        [$files, $disk, $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
+        $disk->fail = ['.dat', 'docs/a.md', 'docs/b.md'];
+        \mkdir($this->cache->path('dst/keep.md')); // the user's folder where the server has a file: refused
+        \file_put_contents($this->cache->path('dst/keep.md/mine.txt'), 'mine');
+        $files->poll(); // the walk: its first chunk fails docs/a.md, docs/b.md, dst/keep.md
+        \mkdir($this->cache->path('mine'));
+        \file_put_contents($this->cache->path('mine/a.md'), 'mine');
+
+        $disk->fail = ['.dat']; // room for it
+        $files->copy($this->cache->path('mine'), $this->cache->path('docs')); // into docs, which stands
+        $out = $this->server->dir.'-out'; // out of the project: nothing made in it
+        try {
+            $files->copy($this->cache->path('mine'), $out);
+            $this->walkLanded();
+        } finally {
+            new Disk()->remove($out);
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('docs/a.md')));
+        $said = (string) \array_last(self::notWritten($log));
+        $this->assertStringNotContainsString('docs/a.md', $said, 'written by the copy: nothing to say of it');
+        $this->assertStringStartsWith('Could not write docs/b.md, dst/keep.md', $said, 'not by the copy: said');
+    }
+
+    public function testWhatAWalkCouldNotWriteInAFolderMovedHereIsSaidWhereItIsNow(): void
+    {
+        [$files, , $log] = $this->walkingOntoAFullDisk(); // many/0.dat among what it could not write
+
+        $files->rename($this->cache->path('many'), $this->cache->path('moved'));
+        $this->walkLanded();
+
+        $this->assertStringStartsWith('Could not write moved/', (string) \array_last(self::notWritten($log)));
     }
 
     /**
