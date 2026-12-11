@@ -10,8 +10,10 @@ namespace Porta\Search;
  * The pattern is read ({@see PcreReading}), not replaced blindly — what a
  * break means depends on where it was typed:
  *
- * - as an atom, or escaped (`\` then a break), it is `(?:\r?\n)`: a group,
- *   so `+` after it repeats the whole break;
+ * - as an atom, or escaped (`\` then a break), it is `(?:\r\n|(?<!\r)\n)`:
+ *   a group, so `+` after it repeats the whole break — and its LF never
+ *   the one of a CRLF, so what is typed before the break never takes the
+ *   CR (`x.` break, `(?<!\B` break `)`: as on an LF line);
  * - in `\Q…\E`, the quote is closed around that group, or it would be text;
  * - in brackets, the class is wrapped to take a `\r` too — `(?:[…]|\r)`, or
  *   `(?:(?!\r)[^…])` for one that leaves the break out — never edited
@@ -23,9 +25,10 @@ namespace Porta\Search;
  *   the verb;
  * - in a lookbehind, which takes no `(?:\r?\n)` on PCRE2 before 10.43
  *   (Ubuntu 24.04's PHP links 10.42) nor past 255 characters on any, each
- *   is `\n` in a branch and `(?:\r\n)` in another: `(?<=a` break `)` is
- *   `(?<=a` break `|a(?:\r\n))` — a group, so `{2}` repeats the whole
- *   break; each in a quote is `\E(?:\r\n)\Q`; a class is wrapped as
+ *   is `(?<!\r)\n` in a branch and `(?:\r\n)` in another, of one length
+ *   each: `(?<=a` break `)` is `(?<=a(?<!\r)\n|a(?:\r\n))` — a group, so
+ *   `{2}` repeats the whole break; each in a quote is the quote closed
+ *   around either; a class is wrapped as
  *   anywhere, as is a break in a lookahead, of no length, in every branch:
  *   one that mixed `\n` outside with `(?:\r\n)` in a `(?!` would find on
  *   an LF line what as typed is refused (fuzzed, 10.49). One holding an
@@ -71,6 +74,11 @@ namespace Porta\Search;
  */
 final class TypedLineBreaks
 {
+    /** A break as an LF file has it: an LF no CR stands before — that CR, a CRLF's, is never what is typed before the break. */
+    private const string LF = '(?<!\r)\n';
+
+    /** A break as either file has it, wherever it may stand: one way of one length or the other ({@see LF}). */
+    private const string EITHER = '(?:\r\n|'.self::LF.')';
     /** A group of {@see looseThen()}'s is a condition: its `|` is no branch. */
     private const int CONDITION = 1;
 
@@ -470,10 +478,10 @@ final class TypedLineBreaks
     private static function ways(string $piece, int $layout, int $budget): array
     {
         return match (true) {
-            self::typedBreak($piece, $layout) => [$piece, '(?:\r\n)'],
+            self::typedBreak($piece, $layout) => [self::LF, '(?:\r\n)'],
             !\str_starts_with($piece, '\\Q') => [self::spelled($piece, $layout)],
             (2 ** \substr_count($piece, needle: "\n")) <= $budget => self::quoted($piece),
-            default => [$piece, \str_replace("\n", replace: '\E(?:\r\n)\Q', subject: $piece)],
+            default => [\str_replace("\n", replace: '\E'.self::LF.'\Q', subject: $piece), \str_replace("\n", replace: '\E(?:\r\n)\Q', subject: $piece)],
         };
     }
 
@@ -500,7 +508,7 @@ final class TypedLineBreaks
         $parts = \explode("\n", $quote);
         $ways = [\array_shift($parts)];
         foreach ($parts as $part) {
-            $ways = self::crossed($ways, ["\n".$part, '\E(?:\r\n)\Q'.$part]);
+            $ways = self::crossed($ways, ['\E'.self::LF.'\Q'.$part, '\E(?:\r\n)\Q'.$part]);
         }
 
         return $ways;
@@ -549,8 +557,8 @@ final class TypedLineBreaks
     private static function spelled(string $piece, int $layout): string
     {
         return match (true) {
-            self::typedBreak($piece, $layout) => '(?:\r?\n)',
-            \str_starts_with($piece, '\\Q') => \str_replace("\n", replace: '\E(?:\r?\n)\Q', subject: $piece),
+            self::typedBreak($piece, $layout) => self::EITHER,
+            \str_starts_with($piece, '\\Q') => \str_replace("\n", replace: '\E'.self::EITHER.'\Q', subject: $piece),
             !\str_starts_with($piece, '[') || !\str_contains($piece, "\n") => $piece,
             \str_starts_with($piece, '[^') => '(?:(?!\r)'.$piece.')',
             default => '(?:'.$piece.'|\r)',
