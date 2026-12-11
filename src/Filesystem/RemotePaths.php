@@ -110,6 +110,25 @@ final class RemotePaths
     }
 
     /**
+     * $keyed without what is at or under any of $relatives.
+     *
+     * @template T
+     *
+     * @param array<array-key, T> $keyed
+     * @param list<string>        $relatives
+     *
+     * @return array<array-key, T>
+     */
+    public static function withoutEach(array $keyed, array $relatives): array
+    {
+        foreach ($relatives as $relative) {
+            $keyed = self::without($keyed, $relative);
+        }
+
+        return $keyed;
+    }
+
+    /**
      * @template T
      *
      * @param array<array-key, T> $keys keyed by paths, a path of digits an int

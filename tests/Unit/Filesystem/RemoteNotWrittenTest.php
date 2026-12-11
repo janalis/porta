@@ -241,6 +241,47 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame(['Could not write README.md'], self::notWritten($log), 'what the root\'s listing said, the walk forgets not');
     }
 
+    public function testANameAWalkWroteIsSaidAgainWhenItFailsOnceMore(): void
+    {
+        $this->transport->walks = true;
+        $disk = new FailingDisk();
+        $disk->fail = ['README.md'];
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $files->listed($this->cache->dir); // said
+        $disk->fail = []; // room again
+        $files->poll(); // the walk: it writes it
+        $this->await(fn (): bool => \is_file($this->cache->path('README.md')), what: 'the walk wrote it');
+        \unlink($this->cache->path('README.md')); // gone here, unseen
+        $disk->fail = ['README.md']; // full again
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root listed again: failing it once more
+        }
+
+        $this->assertSame(['Could not write README.md', 'Could not write README.md'], self::notWritten($log));
+    }
+
+    public function testARefusedNameRemovedHereIsSaidAgainWhenItIsBackAndFails(): void
+    {
+        $disk = new FailingDisk();
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $files->listed($this->cache->dir);
+        \mkdir($this->cache->path('docs/a.md')); // the user's folder where the server has a file
+        \file_put_contents($this->cache->path('docs/a.md/mine.txt'), 'mine');
+        $files->listed($this->cache->path('docs')); // refused: said
+        $files->remove($this->cache->path('docs/a.md'));
+        $this->server->write('docs/a.md', content: 'back');
+        $disk->fail = ['docs/a.md']; // full
+
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // docs listed: failing it
+        }
+
+        $this->assertSame(['Could not write docs/a.md', 'Could not write docs/a.md'], self::notWritten($log));
+    }
+
     public function testAWalkSaysNothingOfWhatWentBetweenItsChunks(): void
     {
         [$files, , $log] = $this->walkingOntoAFullDisk();
@@ -262,6 +303,42 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame([], self::notWritten($log), 'written before the walk landed: nothing of it to say');
     }
 
+    public function testWhatStandsOfTheUsersAtAServersNameIsSaidOnceNotByEveryPoll(): void
+    {
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, log: $log);
+        \file_put_contents($this->cache->path('docs'), 'mine'); // the server's folder, the user's file here
+
+        $files->listed($this->cache->dir);
+        foreach (\range(1, 4) as $round) {
+            $files->poll(); // the root listed again, docs refused again
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->cache->path('docs')));
+        $this->assertSame(['Could not write docs'], self::notWritten($log));
+    }
+
+    public function testAWalkSaysNothingOfWhatAListingAskedBeforeItWroteBetweenItsChunks(): void
+    {
+        [$files, $disk, $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
+        $from = \count($this->transport->calls);
+        $this->transport->hold = true;
+        $files->poll(); // the walk's prelude: composer.json
+        $files->listed($this->cache->path('many')); // asked before the walk, landing after its first chunk
+        $this->assertSame(['fetch composer.json', 'list many'], \array_slice($this->transport->calls, $from));
+        $answer = fn (string $call) => $this->transport->held[\array_search($call, \array_slice($this->transport->calls, $from), strict: true)]();
+        $answer('fetch composer.json');
+        $answer('list '); // no composer.json, the link is up: the walk asked
+        $answer('walk '); // its first chunk fails
+
+        $disk->fail = []; // room again
+        $answer('list many'); // all of it written
+        $this->transport->hold = false;
+        $this->walkLanded();
+
+        $this->assertSame([], self::notWritten($log), 'written before the walk landed: nothing of it to say');
+    }
+
     /**
      * A tree of more than a chunk, none of it written here, walked: its first
      * chunk landed, the rest a loop turn each.
@@ -269,6 +346,20 @@ final class RemoteNotWrittenTest extends TestCase
      * @return array{RemoteFilesystem, FailingDisk, NotificationLog}
      */
     private function walkingOntoAFullDisk(): array
+    {
+        [$files, $disk, $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
+        $files->poll();
+
+        return [$files, $disk, $log];
+    }
+
+    /**
+     * A tree of more than a chunk on the server, none of it to be written
+     * here, the root listed: the walk not asked yet.
+     *
+     * @return array{RemoteFilesystem, FailingDisk, NotificationLog}
+     */
+    private function aTreeOfMoreThanAChunkOnAFullDisk(): array
     {
         $this->server->write('many/0.dat', content: '');
         foreach (\range(1, 600) as $i) {
@@ -281,7 +372,6 @@ final class RemoteNotWrittenTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
         $this->server->write('zz/last.md', content: 'the walk\'s last'); // after many/ as it walks: its landing
         $files->listed($this->cache->dir); // zz here: what is in it the walk's
-        $files->poll();
 
         return [$files, $disk, $log];
     }

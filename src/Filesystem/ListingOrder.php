@@ -28,6 +28,12 @@ final class ListingOrder
     /** @var array<array-key, int> folder => the number of its listing that landed last */
     private array $landed = [];
 
+    /** How many listings have landed: what landed after a moment is told by it. */
+    private int $landings = 0;
+
+    /** @var array<array-key, int> folder => {@see $landings} as its listing landed last */
+    private array $landedAt = [];
+
     /** Where the poll's rotation through the folders listed goes on from. */
     private int $cursor = 0;
 
@@ -126,6 +132,19 @@ final class ListingOrder
     public function landed(string $dir, int $ask): void
     {
         $this->landed[$dir] = $ask;
+        $this->landedAt[$dir] = ++$this->landings;
+    }
+
+    /** Now, in landings: {@see landedSince()} tells what landed after it. */
+    public function landings(): int
+    {
+        return $this->landings;
+    }
+
+    /** Whether a listing of $dir — asked whenever — landed after $landing. */
+    public function landedSince(string $dir, int $landing): bool
+    {
+        return ($this->landedAt[$dir] ?? 0) > $landing;
     }
 
     /** Whether a listing of $dir asked after $ask has landed. */
