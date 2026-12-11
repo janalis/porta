@@ -57,7 +57,7 @@ final readonly class TextSource implements SearchSource
                 );
             }
             $emit($hits);
-            \array_map($this->warn, SearchWarnings::of($this->search, $this->translator));
+            \array_map($this->warn, SearchWarnings::of($this->search, $this->translator->trans(...)));
         });
     }
 

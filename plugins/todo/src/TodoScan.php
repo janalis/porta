@@ -8,6 +8,7 @@ use Porta\Overlay\State\ToastSeverity;
 use Porta\Plugin\Api\PluginApi;
 use Porta\Search\ProjectSearch;
 use Porta\Search\SearchOptions;
+use Porta\Search\SearchWarnings;
 use Porta\Workbench\Dock\ToolRun;
 
 /**
@@ -47,14 +48,8 @@ final readonly class TodoScan
                 $this->api->updateList(self::TOOL, $results);
                 // A list that may not be whole says so, in Find in Files' words
                 // (core's catalogs have them), which it says for the same causes.
-                if ($this->engine->searchedLocalCopyOnly()) {
-                    $this->api->notify($this->api->trans('The server could not be searched: only the files opened here were'), ToastSeverity::Warn);
-                }
-                if ($this->engine->serverSearchFailed()) {
-                    $this->api->notify(
-                        $this->api->trans('The search on the server may not have read everything (a file or folder it could not open, or an early stop): some results may be missing'),
-                        ToastSeverity::Warn,
-                    );
+                foreach (SearchWarnings::of($this->engine, $this->api->trans(...)) as $warning) {
+                    $this->api->notify($warning, ToastSeverity::Warn);
                 }
             },
             new SearchOptions(regex: true, caseSensitive: true),

@@ -753,7 +753,7 @@ final class ProjectSearchController
                 $results = $this->languageFilter->apply($results, $query, $this->searchOptions);
                 $this->lastSearchResults = $results;
                 // A handful of skipped files among thousands is invisible: said, the list is not read as the answer.
-                foreach (SearchWarnings::of($this->projectSearch, $this->translator) as $warning) {
+                foreach (SearchWarnings::of($this->projectSearch, $this->translator->trans(...)) as $warning) {
                     $this->notifier->warn($warning);
                 }
                 $modal = $this->editor->findModal;
