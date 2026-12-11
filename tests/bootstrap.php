@@ -89,6 +89,21 @@ register_shutdown_function(static function () use ($composerHome): void {
     new Filesystem()->remove($composerHome);
 });
 
+// Git configuration handed down through the environment: Composer 2.11.4 sets
+// GIT_CONFIG_COUNT=1, core.fsmonitor=false, for what its scripts run — so
+// under `composer verify`, and not under a bare phpunit, every git a test
+// runs read it, and a test of what git configuration Porta turns off saw it
+// turned off already (measured). Each test says what git reads; none of it
+// comes from what ran the suite. Symfony's Process passes $_SERVER and $_ENV
+// on as well as getenv(): all three are cleared.
+foreach (array_keys([...getenv(), ...$_SERVER, ...$_ENV]) as $name) {
+    if (1 !== preg_match('/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS)$/', $name)) {
+        continue;
+    }
+    putenv($name);
+    unset($_SERVER[$name], $_ENV[$name]);
+}
+
 // Every Ide boot in the suite shares one container dump here instead of each
 // recompiling (~124 ms) or touching the developer's real ~/.cache/porta.
 // putenv() deliberately, so exec()'d subprocess tests inherit the pin.
