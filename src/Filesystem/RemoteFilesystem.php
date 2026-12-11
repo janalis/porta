@@ -509,6 +509,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             return;
         }
         ++$this->polls;
+        // One gone from here, by whatever means, is not held back: back, it is asked.
+        $this->retry = \array_intersect_key($this->retry, \array_flip($this->here(RemotePaths::paths($this->retry))));
         foreach ($this->retry as $dir => $due) {
             if ($due > $this->polls) {
                 continue;
