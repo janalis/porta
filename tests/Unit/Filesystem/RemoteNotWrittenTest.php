@@ -17,7 +17,6 @@ use Porta\Widget\StatusBarWidget;
 use Porta\Workbench\NotificationLog;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
-use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * What a listing or the walk could not write here: said once, all still
@@ -71,26 +70,6 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertMatchesRegularExpression('/^Could not write [^,]+, [^,]+, [^,]+, …$/', $this->flashText($status), 'more: the first few');
     }
 
-    public function testANameNotWrittenThenWrittenIsSaidAgainWhenItFailsOnceMore(): void
-    {
-        $disk = new FailingDisk();
-        $status = new StatusBarWidget();
-        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk);
-        $disk->fail = ['README.md'];
-        $files->listed($this->cache->dir);
-        $disk->fail = [];
-        $files->poll(); // the session's first round
-        $files->poll(); // the root listed again: written now, over
-        $this->assertFileExists($this->cache->path('README.md'));
-        \unlink($this->cache->path('README.md')); // to be written again
-        $disk->fail = ['README.md'];
-        $status->flash('-');
-
-        $files->poll(); // the root listed again, in turn
-
-        $this->assertSame('Could not write README.md', $this->flashText($status));
-    }
-
     public function testAListingOfAnotherFolderDoesNotEndWhatWasSaid(): void
     {
         $disk = new FailingDisk();
@@ -109,7 +88,7 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame('-', $this->flashText($status), 'failing still in docs: the root\'s listing ends nothing of it');
     }
 
-    public function testWhatIsNotWrittenIsSaidOnceAndAllStillFailingNamed(): void
+    public function testWhatIsNotWrittenIsSaidOnceNotByEveryPoll(): void
     {
         $disk = new FailingDisk();
         $log = new NotificationLog(new MockClock(), new EventDispatcher());
@@ -125,33 +104,24 @@ final class RemoteNotWrittenTest extends TestCase
 
         $disk->fail = ['README.md', 'empty.txt', 'other.txt', 'docs/a.md'];
         $files->listed($this->cache->path('docs'));
-        $this->assertSame(
-            ['Could not write docs/a.md, README.md, empty.txt, …'],
-            \array_slice(self::notWritten($log), offset: 1),
-            'the new first, then the rest still failing: one card over the other hides none',
-        );
+        $this->assertSame(['Could not write docs/a.md'], \array_slice(self::notWritten($log), offset: 1), 'a name not said yet: said');
     }
 
-    public function testANameNotWrittenInAFolderThatWentIsSaidAgainWhenTheFolderIsBack(): void
+    public function testWhatStillCannotBeWrittenIsSaidAgainAfterAWhile(): void
     {
         $disk = new FailingDisk();
         $log = new NotificationLog(new MockClock(), new EventDispatcher());
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
+        $disk->fail = ['README.md'];
         $files->listed($this->cache->dir);
-        $disk->fail = ['docs/a.md'];
-        $files->listed($this->cache->path('docs'));
-        new Filesystem()->remove($this->server->path('docs'));
-        $files->poll(); // the session's first round
-        $files->poll(); // the root listed again: docs went
-        $this->assertDirectoryDoesNotExist($this->cache->path('docs'));
-        $this->server->write('docs/a.md', content: 'back');
 
-        foreach (\range(1, 4) as $round) {
-            $files->poll(); // the root, then docs, in turn
+        foreach (\range(1, 19) as $round) {
+            $files->poll(); // the root listed by each, failing it again
         }
-        $files->listed($this->cache->path('docs'));
+        $this->assertCount(1, self::notWritten($log), 'said once a minute, not by every poll');
+        $files->poll();
 
-        $this->assertSame(['Could not write docs/a.md', 'Could not write docs/a.md'], self::notWritten($log), 'a folder new again: what fails in it is new too');
+        $this->assertSame(['Could not write README.md', 'Could not write README.md'], self::notWritten($log), 'a card pushed out of sight is not lost');
     }
 
     /** @return list<string> what the log says could not be written, oldest first */

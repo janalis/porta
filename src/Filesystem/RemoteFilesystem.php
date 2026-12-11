@@ -71,6 +71,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private const array WALK_SKIP = ['.git', 'node_modules', 'vendor', '.idea', '.vscode', '.porta'];
     /** How many polls — half a minute — before a directory the server refused is asked again. */
     private const int RETRY_POLLS = 10;
+    /** How many polls — a minute — before what still cannot be written is said again: a card pushed out of sight is not lost. */
+    private const int REMIND_POLLS = 20;
     /** How many walked entries land per loop turn: the loop renders between them. */
     private const int WALK_CHUNK = 500;
 
@@ -84,7 +86,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, true> listings in flight */
     private array $listing = [];
 
-    /** @var array<array-key, true> what a listing or the walk could not write, said: not again each poll, until its folder's listing writes it */
+    /** @var array<array-key, int> what a listing or the walk could not write => the poll it was said in */
     private array $unwrittenSaid = [];
     /** @var array<array-key, array{then: \Closure(): void, failed: (\Closure(): void)|null}> fetches in flight: what runs when each lands, or will not */
     private array $fetching = [];
@@ -764,12 +766,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // Gone there and here: an answer about one, asked before and still on its way, lands nothing.
         $failed = [...$failed, ...$this->takeAwayKnown($gone, fn (array $went) => $this->markGone($gone, $went))];
         $this->index->save();
-        // What in this folder did not fail this time is over: said again if it fails once more.
-        $this->unwrittenSaid = \array_filter(
-            $this->unwrittenSaid,
-            static fn (int|string $path): bool => RemotePaths::parent((string) $path) !== $dir || \in_array((string) $path, $failed, strict: true),
-            \ARRAY_FILTER_USE_KEY,
-        );
         $this->notWritten($failed);
     }
 
@@ -785,11 +781,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * What a listing or a walk could not write here, said once — the first
-     * few named: a full disk fails them all. Not said again by every poll
-     * that fails it once more: only once a listing of its folder did not
-     * fail it in between, or the folder went. Its card is its own, and names
-     * all still failing: nothing said since hides one. Not queued again: a listing's
+     * What a listing or a walk could not write here, said — the first few
+     * named: a full disk fails them all. Not by every poll that fails it
+     * again: only for a name not said in the last {@see REMIND_POLLS}, its
+     * card its own, which nothing else said replaces. Not queued again: a listing's
      * are tried by that folder's next listing (open buffers', then the
      * rotation's); a walk's land when their folder is listed — a walk is
      * not taken again, and re-listing every folder it failed in would send
@@ -799,12 +794,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function notWritten(array $failed): void
     {
-        $named = \array_values(\array_filter(\array_filter($failed, \is_string(...)), fn (string $relative): bool => !\array_key_exists($relative, $this->unwrittenSaid)));
-        $this->unwrittenSaid += \array_fill_keys($named, value: true);
-        if ([] !== $named) {
-            // All still failing named, the new first: the card replaces the one before it.
-            $all = [...$named, ...\array_values(\array_diff(RemotePaths::paths($this->unwrittenSaid), $named))];
-            $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew($all)]), slot: self::UNWRITTEN_SLOT);
+        $named = \array_values(\array_filter($failed, \is_string(...)));
+        $due = \array_filter($named, fn (string $relative): bool => ($this->polls - ($this->unwrittenSaid[$relative] ?? -self::REMIND_POLLS)) >= self::REMIND_POLLS);
+        if ([] !== $due) {
+            // Said now, all of them: what was said longer ago is forgotten — said again if it fails again.
+            $recent = \array_filter($this->unwrittenSaid, fn (int $at): bool => ($this->polls - $at) < self::REMIND_POLLS);
+            $this->unwrittenSaid = \array_replace($recent, \array_fill_keys($named, $this->polls));
+            $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew($named)]), slot: self::UNWRITTEN_SLOT);
         }
     }
 
@@ -1072,7 +1068,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function wroteHere(string $relative, \Closure $write): bool
     {
-        return RemotePaths::wrote($write, fn () => $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => $relative]), slot: self::SLOT));
+        return RemotePaths::wrote($write, fn () => $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => $relative]), slot: self::UNWRITTEN_SLOT));
     }
 
     /**
@@ -1215,7 +1211,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->listed = RemotePaths::without($this->listed, $relative);
         $this->wanted = RemotePaths::without($this->wanted, $relative);
         $this->retry = RemotePaths::without($this->retry, $relative);
-        $this->unwrittenSaid = RemotePaths::without($this->unwrittenSaid, $relative); // made there again, said again
     }
 
     /**

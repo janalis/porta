@@ -93,7 +93,9 @@ final class ListingOrderTest extends TestCase
 
         $this->assertSame(['a', 'b'], $order->rotation(['a', 'b', 'c'], batch: 2));
         $this->assertSame(['c', 'a'], $order->rotation(['a', 'b', 'c'], batch: 2), 'on from c, round to a');
-        $this->assertSame(['a'], $order->rotation(['a'], batch: 2), 'fewer than a batch: each once');
         $this->assertSame([], $order->rotation([], batch: 2));
+        $fewer = new ListingOrder();
+        $this->assertSame(['a', 'b', 'c'], $fewer->rotation(['a', 'b', 'c'], batch: 5), 'fewer than a batch: each once');
+        $this->assertSame(['c', 'a', 'b'], $fewer->rotation(['a', 'b', 'c'], batch: 5), 'on by the batch, round the list');
     }
 }
