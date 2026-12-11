@@ -324,6 +324,35 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('Cannot change moved.txt on the server: quota exceeded', $this->flashText($status));
     }
 
+    public function testACopyOverAFileTheServerRefusesToWriteIsOnlyHereAndSaysSo(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $theirs = \file_get_contents($this->server->path('README.md'));
+        $this->transport->fail['README.md'] = 'permission denied'; // the put: other.txt is read
+
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('README.md'));
+
+        $this->assertSame('other', \file_get_contents($this->cache->path('README.md')), 'written here');
+        $this->assertSame($theirs, \file_get_contents($this->server->path('README.md')), 'not there');
+        $this->assertNotSame('⇅ example.org', $files->statusCells()[0]->text, 'only here: counted, as a refused save is');
+    }
+
+    public function testACopyRefusedOnceRemovedHereIsNotCountedAsOnlyHere(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->transport->hold = true;
+        $files->copy($this->cache->path('other.txt'), $this->cache->path('copy.txt'));
+        $files->remove($this->cache->path('copy.txt'));
+        $this->transport->fail['copy.txt'] = 'quota exceeded';
+
+        $this->transport->release();
+
+        $this->assertSame(0, $files->pending(), 'nothing here to send again');
+    }
+
     public function testACopyOverASavedFileLandsUnderTheSaveMadeSince(): void
     {
         $files = $this->transport->filesystem($this->cache->dir);

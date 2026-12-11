@@ -1650,10 +1650,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * A copy of a file never fetched: read the server's original, and write
-     * it at $target there and here. A refusal adds nothing unsent: there is
-     * no content here that the server lacks, only a copy it would not make —
-     * what was refused at $target before stays so ({@see copyOver()}). Not
-     * read, or not written here, it is undone: not sent, its stub taken away.
+     * it at $target there and here. Refused there once written here, it is
+     * only here: unsent, as a refused save — a listing would otherwise take
+     * the server's old stamp as this copy's. Not read, or not written here,
+     * it is undone: not sent, its stub taken away.
      */
     private function copyRemote(string $source, string $target): void
     {
@@ -1697,7 +1697,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             },
             function (string $why, ?string $now) use ($target, &$read, $queuedAt, $savedAt): void {
                 $at = $now ?? $target; // gone since: still said, by the name it had
-                $read ? $this->cannotChange($at, $why) : $this->notRead($at, $why, $target, $queuedAt, $savedAt);
+                match (true) {
+                    !$read => $this->notRead($at, $why, $target, $queuedAt, $savedAt),
+                    null === $now => $this->cannotChange($at, $why),
+                    default => $this->refused($at, $why), // written here, not there: only here, as a refused save
+                };
             },
         );
     }

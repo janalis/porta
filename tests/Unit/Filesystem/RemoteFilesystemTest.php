@@ -843,7 +843,7 @@ final class RemoteFilesystemTest extends TestCase
         $files->copy($this->cache->path('README.md'), $this->cache->path('COPY.md'));
 
         $this->assertSame('Cannot change COPY.md on the server: read-only', $this->flashText($this->status));
-        $this->assertSame(0, $files->pending(), 'and the queue moves on, with nothing of ours left unsent');
+        $this->assertSame(1, $files->pending(), 'the queue moves on; the copy, here and not there, is counted as a refused save is');
     }
 
     public function testAStructuralChangeThatFailsSaysSo(): void
