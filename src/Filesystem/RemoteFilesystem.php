@@ -670,7 +670,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             if (\in_array(true, $skipped, strict: true)) {
                 continue;
             }
-            \array_map($this->order->failed(...), \array_filter([$this->land($entry->name, $entry)], \is_string(...)));
+            \array_map(fn () => $this->order->failed($entry), \array_filter([$this->land($entry->name, $entry)], \is_string(...)));
         }
         $this->index->save();
         if ([] === $entries) {
@@ -1381,7 +1381,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * what is made in it since is the user's. Only what stands once it is
      * done, failed halfway too: a name a folder that cannot be searched hides
      * is not made by it. Not told before the make for that reason — a
-     * session killed in the middle of one leaves what it made stale.
+     * session killed in the middle of one leaves what it made stale. What the
+     * walk could not write there, absent before and standing after as the
+     * server has it — a file, a folder — it wrote: over.
      */
     private function anew(?string $relative, \Closure $make): void
     {
@@ -1392,7 +1394,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $make();
         } finally {
             $made = \array_filter($absent, fn (string $folder): bool => RemotePaths::present($this->absolute($folder)));
-            \array_map($this->order->wrote(...), $made); // ours, here: not what the walk could not write
+            // Ours, here: the walk's failure of it over — only made as the server has it, a folder over a file is not its.
+            \array_map($this->order->wrote(...), \array_filter($made, fn (string $path): bool => \in_array($this->order->failingFolder($path), [null, \is_dir($this->absolute($path))], strict: true)));
             $cleared = \array_filter(\array_map($this->index->madeAnew(...), $made));
             \array_map($this->index->save(...), \array_filter([[] !== $cleared]));
         }

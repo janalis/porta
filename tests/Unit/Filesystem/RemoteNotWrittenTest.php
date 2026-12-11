@@ -552,7 +552,33 @@ final class RemoteNotWrittenTest extends TestCase
         $files->rename($this->cache->path('many'), $this->cache->path('moved'));
         $this->walkLanded();
 
+        $this->assertNotSame([], self::notWritten($log), 'the listing said the rest');
         $this->assertSame([], \array_filter(self::notWritten($log), static fn (string $card): bool => \str_contains($card, 'moved/')), 'said, or gone, before it moved');
+    }
+
+    public function testAFolderOfOursWhereTheServerHasAFileDoesNotEndTheWalksFailure(): void
+    {
+        [$files, $disk, $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
+        $disk->fail = ['.dat', 'dst/keep.md'];
+        $files->poll(); // the walk: its first chunk fails the server's file dst/keep.md
+        $this->transport->hold = true; // the server's side of what follows: never answered
+
+        $files->mkdir($this->cache->path('dst/keep.md')); // a folder of ours there
+        $this->walkLanded();
+
+        $this->assertStringContainsString('dst/keep.md', (string) \array_last(self::notWritten($log)), 'not the server\'s kind: not written');
+    }
+
+    public function testWhatAWalkCouldNotWriteInAFolderMovedOntoAListedNameIsSaidThere(): void
+    {
+        [$files, , $log] = $this->walkingOntoAFullDisk(); // many/*.dat it could not write
+        $files->listed($this->cache->path('dst')); // asked after the walk's answer, landed: of what dst was
+        $this->transport->hold = true; // the server's side of the move: never answered
+
+        $files->rename($this->cache->path('many'), $this->cache->path('dst'), overwrite: true);
+        $this->walkLanded();
+
+        $this->assertStringStartsWith('Could not write dst/', (string) \array_last(self::notWritten($log)), 'that listing was of another folder');
     }
 
     public function testWhatAWalkCouldNotWriteInAFolderMovedHereIsSaidWhereItIsNow(): void

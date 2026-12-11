@@ -30,7 +30,7 @@ final class ListingOrder
     /** @var array<array-key, int> folder => the number of its listing that landed last */
     private array $landed = [];
 
-    /** @var array<array-key, true> what the walk could not write: said as it lands */
+    /** @var array<array-key, bool> what the walk could not write => whether the server's is a folder: said as it lands */
     private array $failing = [];
 
     /** The last number asked as the walk's answer came: a listing asked after was served after it. */
@@ -142,10 +142,16 @@ final class ListingOrder
         $this->answered = $this->asks;
     }
 
-    /** The walk could not write $relative. */
-    public function failed(string $relative): void
+    /** The walk could not write $entry. */
+    public function failed(RemoteEntry $entry): void
     {
-        $this->failing[$relative] = true;
+        $this->failing[$entry->name] = $entry->isDir;
+    }
+
+    /** Whether what the walk could not write at $relative is a folder on the server; null if it wrote it, or never tried. */
+    public function failingFolder(string $relative): ?bool
+    {
+        return $this->failing[$relative] ?? null;
     }
 
     /** $relative is written here, by whatever: the walk's failure of it is over. */
@@ -170,12 +176,15 @@ final class ListingOrder
 
     /**
      * $from moved here to $to: what the walk could not write under it, it
-     * could not write there — but what a listing of its folder since said, or
-     * no longer has, is over first: that listing is of the old name.
+     * could not write there — but what a listing since said, or no longer
+     * has, is over first (all of it, as {@see takeFailing()} would): that
+     * listing is of the old name. What was listed at $to is no longer what
+     * is there: its listings settle nothing of what moved there.
      */
     public function moved(string $from, string $to): void
     {
         $this->failing = RemotePaths::movedKeys(\array_intersect_key($this->failing, \array_flip($this->stillFailing())), $from, $to);
+        $this->landed = RemotePaths::without($this->landed, $to);
     }
 
     /** $relative, and all under it, gone or moved over here: what the walk could not write there is over. */
