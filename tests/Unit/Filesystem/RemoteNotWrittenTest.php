@@ -633,6 +633,37 @@ final class RemoteNotWrittenTest extends TestCase
         $this->await(fn (): bool => \is_file($this->cache->path('zz/last.md')), what: 'the walk\'s last chunk');
     }
 
+    public function testACopyIntoAFolderDoesNotSendTheUsersWhereTheServerHasItsOwn(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $this->cache->write('docs/a.md/mine.txt', content: 'mine'); // the user's folder where the server has a file
+        $files->listed($this->cache->path('docs')); // refused: said
+        $this->cache->write('docs/made.md', content: 'made'); // made here outside Porta, never on the server
+        $this->cache->write('src2/b.md', content: 'b');
+
+        $files->copy($this->cache->path('src2'), $this->cache->path('docs'));
+
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), 'the server\'s: not sent over');
+        $this->assertFileExists($this->server->path('docs/made.md'), 'what else only it held: sent');
+        $this->assertFileExists($this->server->path('docs/b.md'));
+    }
+
+    public function testACopyBringingANameSaidNotWrittenSendsIt(): void
+    {
+        $disk = new FailingDisk();
+        $disk->fail = ['docs/a.md'];
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs')); // full: said
+        $disk->fail = [];
+        $this->cache->write('src2/a.md', content: 'copied');
+
+        $files->copy($this->cache->path('src2'), $this->cache->path('docs'));
+
+        $this->assertSame('copied', \file_get_contents($this->server->path('docs/a.md')), 'the copy\'s: sent');
+    }
+
     /** @return list<string> what the log says could not be written, oldest first */
     private static function notWritten(NotificationLog $log): array
     {

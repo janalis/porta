@@ -94,6 +94,7 @@ and read-gate through. It has three implementations:
 The rest of this namespace:
 
 - **The remote engine:** `RemoteIndex`, `ChangeQueue`, `ChangeMarks`, `ListingOrder`,
+  `UnwrittenNames` (what could not be written here, said once),
   `RemotePaths` (the relative paths it keys by, and the per-path maps a move
   carries) and the `RemoteSpec`/`RemoteStamp`/`RemoteEntry`/`RemoteFile`
   value objects.

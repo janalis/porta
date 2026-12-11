@@ -79,19 +79,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<array-key, bool> directories listed (or being listed) this session: true once a listing of it landed, or it was made here new — all of what is in it is here */
     private array $listed = [];
     private readonly ListingOrder $order;
+
+    private readonly UnwrittenNames $unwritten;
     private readonly ChangeMarks $marks;
 
     /** @var array<array-key, true> listings in flight */
     private array $listing = [];
 
-    /**
-     * Folder => what the latest listing of it — or the walk — could not
-     * write in it, said: a listing that writes a name, or no longer lists
-     * it, ends it; so does the folder going, moving or removed here.
-     *
-     * @var array<array-key, array<array-key, true>>
-     */
-    private array $unwrittenSaid = [];
     /** @var array<array-key, array{then: \Closure(): void, failed: (\Closure(): void)|null}> fetches in flight: what runs when each lands, or will not */
     private array $fetching = [];
     /** Who else waits for a fetch, each told — {@see watch()}. */
@@ -152,6 +146,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->queue = new ChangeQueue();
         $this->marks = new ChangeMarks();
         $this->order = new ListingOrder();
+        $this->unwritten = new UnwrittenNames();
         $this->watchers = new FetchWatchers();
         $this->landing = new HitLanding($this->realRoot, $this->ours(...), $this->landDirectory(...), $this->landFile(...));
         $host = $location->remote->host ?? '';
@@ -811,14 +806,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function notWritten(array $failed, ?string $dir = null): void
     {
         $named = \array_values(\array_filter($failed, \is_string(...)));
-        $new = \array_values(\array_filter($named, fn (string $relative): bool => null === ($this->unwrittenSaid[RemotePaths::parent($relative)][$relative] ?? null)));
-        // A listing's folder is what failed in it this time — one of ours in between wrote it here; any other, the more.
-        if (null !== $dir) {
-            unset($this->unwrittenSaid[$dir]);
-        }
-        foreach ($named as $relative) {
-            $this->unwrittenSaid[RemotePaths::parent($relative)][$relative] = true;
-        }
+        $new = $this->unwritten->say($named, $dir);
         if ([] !== $new) {
             $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew([
                 ...$new,
@@ -830,19 +818,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** What was said not written at or under $relative: forgotten, said again once it is back and fails. */
     private function forgetSaid(string $relative): void
     {
-        $this->unwrittenSaid = RemotePaths::without($this->unwrittenSaid, $relative);
-        $this->unsay($relative);
+        $this->unwritten->forget($relative);
         $this->order->forget($relative);
     }
 
     /** $relative alone, no longer said not written: an entry it leaves empty goes with it. */
     private function unsay(string $relative): void
     {
-        $parent = RemotePaths::parent($relative);
-        unset($this->unwrittenSaid[$parent][$relative]);
-        if (\array_key_exists($parent, $this->unwrittenSaid) && [] === $this->unwrittenSaid[$parent]) {
-            unset($this->unwrittenSaid[$parent]); // no entry kept empty: no pass over all of them to prune
-        }
+        $this->unwritten->unsay($relative);
         $this->order->wrote($relative);
     }
 
@@ -918,9 +901,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $gone = RemotePaths::goneHere($this->realRoot, $known); // what went, even halfway, and what had gone unseen
             $this->index->forgetEach($gone);
             \array_map($this->forgetListings(...), $relatives); // not the server's to list any more
-            // What was said under them is not the server's any more. Not a name itself: one left standing
-            // fails again, and is not said again each listing — its folder's listing ends what it said.
-            $this->unwrittenSaid = RemotePaths::withoutEach($this->unwrittenSaid, $relatives);
+            $this->unwritten->forgetUnder($relatives); // what was said under them is not the server's any more
             $went($gone);
         }
 
@@ -1505,7 +1486,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function uploadTree(string $target, ?string $from): void
     {
         $path = $this->absolute($target);
-        if (\is_dir($path)) {
+        // Only the target held it, and it was said not written: the user's, where the server has another — not sent over it.
+        $theServers = null !== $from && !\file_exists($from) && $this->unwritten->said($target);
+        if (!$theServers && \is_dir($path)) {
             // A folder there already — copied over — is made again: its make may have been refused, the
             // server's removed since, or the index may hold a file there. Seen or not as it was ({@see mkdirs()}).
             $this->mkdirs($target);
@@ -1519,7 +1502,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        if ($this->leftAsItIs($target, $from)) {
+        if ($theServers || $this->leftAsItIs($target, $from)) {
             return;
         }
         // A copy of what was written here is of those bytes — refused or not —
