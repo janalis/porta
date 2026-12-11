@@ -542,9 +542,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             }
         }
         // Nor here: once its change is answered, it is in the rotation again.
-        $due = static fn (string $dir): bool => !$onItsWay($dir);
         // Nor one the server refused: asked again RETRY_POLLS later, open or not.
-        $open = \array_values(\array_filter(\array_unique($dirs), fn (string $dir): bool => $due($dir) && !\array_key_exists($dir, $this->retry)));
+        $due = fn (string $dir): bool => !$onItsWay($dir) && !\array_key_exists($dir, $this->retry);
+        $open = \array_values(\array_filter(\array_unique($dirs), $due));
         foreach ($this->order->poll($open, \array_values(\array_filter(RemotePaths::paths($this->listed), $due)), self::POLL_BATCH) as $dir) {
             $this->list($transport, $dir);
         }
@@ -711,7 +711,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     // Either answers later: about the folder where it is then — moved, its new name; gone, none.
                     function () use ($relative, $asked): void {
                         $now = $this->where($relative, $asked);
-                        $this->retry = \array_diff_key($this->retry, \array_flip($now)); // not refused: lost
+                        $this->retry = \array_diff_key($this->retry, \array_flip($now)); // not refused: lost — wanted once the link is back
                         $this->wanted += \array_fill_keys($now, value: true); // the first poll once the link is back
                     },
                     function () use ($relative, $answer, $asked): void {

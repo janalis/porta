@@ -50,8 +50,8 @@ final class ListingOrder
      * first, each in turn by name when there are more of them than slots —
      * but every other poll keeps one slot, when there is any other, for the
      * rotation through the rest of $listed, each on after the folder it
-     * listed last: every folder in turn, neither starving the other. Neither holds what has a change of ours on
-     * its way: its slot goes on.
+     * listed last: every folder in turn, neither starving the other. The caller
+     * hands it only what is due: what it leaves out, its slot goes on.
      *
      * @param list<string> $open
      * @param list<string> $listed
@@ -61,7 +61,7 @@ final class ListingOrder
     public function poll(array $open, array $listed, int $batch): array
     {
         $rest = \array_values(\array_diff($listed, $open));
-        $kept = [] !== $rest && 1 === (++$this->polls % 2) ? 1 : 0;
+        $kept = 1 === (++$this->polls % 2) && [] !== $rest ? 1 : 0;
         $next = self::turn($open, $batch - $kept, $this->opened);
         $this->opened = \array_last($next) ?? $this->opened;
         $rotated = self::turn($rest, $batch - \count($next), $this->rotated);
