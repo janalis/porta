@@ -391,9 +391,11 @@ final class RemoteNotWrittenTest extends TestCase
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
         $this->server->write('docs/new.md', content: 'only there');
         $disk->fail = ['docs/new.md'];
+        $round = 0;
         while (!\is_file($this->cache->path('zz/last.md'))) {
             $files->poll(); // the walk, once asked, lands
             $this->pump(0.05);
+            $this->assertLessThan(500, ++$round, 'never came');
         }
         $disk->fail = [];
         $outside = new TempProject();

@@ -164,6 +164,20 @@ final class RemoteFolderRefusedTest extends TestCase
         $this->assertCount(2, $this->log->entries(), 'said again');
     }
 
+    public function testAFolderRemovedOutsidePortaAndMadeAgainIsAFirstRefusalAgain(): void
+    {
+        $files = $this->refusing('Access denied');
+        $this->gaps($files, asks: 3);
+        new Filesystem()->remove($this->cache->path('docs')); // in a shell
+        $files->poll();
+        new Filesystem()->mkdir($this->cache->path('docs'));
+        $this->transport->fail['docs'] = 'Access denied';
+        $files->listed($this->cache->path('docs'));
+
+        $this->assertCount(2, $this->log->entries(), 'said again');
+        $this->assertSame([10], $this->gaps($files, asks: 1), 'asked again half a minute later');
+    }
+
     /** docs listed and refused with $error, every time it is asked from now. */
     private function refusing(string $error): RemoteFilesystem
     {

@@ -517,7 +517,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         ++$this->polls;
         // One gone from here, by whatever means, is not held back: back, it is asked.
-        $this->retry = \array_intersect_key($this->retry, \array_flip($this->here(RemotePaths::paths($this->retry))));
+        $standing = $this->here(RemotePaths::paths($this->retry));
+        \array_map($this->order->readable(...), \array_values(\array_diff(RemotePaths::paths($this->retry), $standing))); // nor its refusals: back, it is a first
+        $this->retry = \array_intersect_key($this->retry, \array_flip($standing));
         $retried = [];
         foreach ($this->retry as $dir => $due) {
             if ($due > $this->polls) {

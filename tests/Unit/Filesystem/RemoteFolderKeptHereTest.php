@@ -124,8 +124,10 @@ final class RemoteFolderKeptHereTest extends TestCase
         \file_put_contents($this->cache->path('a/dst/notes.txt'), 'the user\'s');
         new Filesystem()->remove($this->server->path('a/dst'));
         $this->transport->calls = [];
+        $round = 0;
         while (!\in_array('list a', $this->transport->calls, strict: true)) {
             $files->poll(); // a listed: dst gone there, kept here
+            $this->assertLessThan(500, ++$round, 'never came');
         }
         $files->rename($this->cache->path('a'), $this->cache->path('c'));
         $this->transport->calls = [];
@@ -149,8 +151,10 @@ final class RemoteFolderKeptHereTest extends TestCase
         $files->dumpFile($this->cache->path('dst/sub/notes.txt'), content: 'the user\'s'); // refused: kept here, unsent
         new Filesystem()->remove($this->server->path('dst/sub'));
         $this->transport->calls = [];
+        $round = 0;
         while (!\in_array('list dst', $this->transport->calls, strict: true)) {
             $files->poll(); // dst/sub, the tab's, first: refused, held back — then dst: gone there, kept here
+            $this->assertLessThan(500, ++$round, 'never came');
         }
         $said = \count($log->entries());
         $this->transport->calls = [];
@@ -172,8 +176,10 @@ final class RemoteFolderKeptHereTest extends TestCase
         \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'the user\'s');
         new Filesystem()->remove($this->server->path('dst'));
         $this->transport->calls = [];
+        $round = 0;
         while (!\in_array('list ', $this->transport->calls, strict: true)) {
             $files->poll(); // the root: dst gone there, kept here
+            $this->assertLessThan(500, ++$round, 'never came');
         }
         $files->remove($this->cache->path('dst'));
         $files->mkdir($this->cache->path('dst')); // made again, there too
