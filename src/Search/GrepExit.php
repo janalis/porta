@@ -32,6 +32,14 @@ final class GrepExit
      * its own name (`grep: warning: stray \ before -`) — a path may be
      * `warning`, its message no such warning.
      */
+    /**
+     * How grep says it died, whatever the reason ends with — one a passed
+     * file ends with too: BSD grep's walk failing (`err(2, "fts_read")`,
+     * `grep: fts_read: Operation not permitted`), GNU grep's output failing
+     * (`grep: write error: …`). Not a path: grep names those from `.`.
+     */
+    private const string DIED = '/^[^:]*: (?:fts_read|fts_open|write error): /';
+
     private const string WARNED = '/^[^:]*: warning: (?:stray \\\\ before|. at start of expression|\{\.\.\.\} at start of expression|GREP_)/';
 
     /**
@@ -94,7 +102,7 @@ final class GrepExit
         foreach (\explode("\n", $errors) as $line) {
             $said = \rtrim($line, characters: "\r");
             $warned = 1 === \preg_match(self::WARNED, $said);
-            $passed = \array_any(self::PASSED, static fn (string $end): bool => \str_ends_with($said, ': '.$end));
+            $passed = 1 !== \preg_match(self::DIED, $said) && \array_any(self::PASSED, static fn (string $end): bool => \str_ends_with($said, ': '.$end));
             if ('' !== $said && !$warned && !$passed) {
                 return true;
             }

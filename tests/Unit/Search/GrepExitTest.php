@@ -27,6 +27,9 @@ final class GrepExitTest extends TestCase
         yield 'a message not known' => [2, $line, "grep: stack overflow\n", true];
         yield 'a file it could not read, passed' => [2, $line, "grep: ./src/B.php: Permission denied\n", false];
         yield 'a folder macOS keeps from it, passed' => [2, $line, "grep: ./b: Operation not permitted\n", false];
+        yield 'no match, a folder macOS keeps from it, passed' => [2, '', "grep: ./b: Operation not permitted\n", false];
+        yield 'its walk died, as a passed file ends' => [2, $line, "grep: fts_read: Operation not permitted\n", true];
+        yield 'its output died' => [2, $line, "grep: write error: Permission denied\n", true];
         yield 'passed, and warned' => [
             2,
             $line,
