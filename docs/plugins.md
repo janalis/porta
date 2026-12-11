@@ -351,6 +351,15 @@ The transport extends `Porta\Filesystem\RemoteTransport`:
   moved) on the server. Without it, core drops them from `walk()`'s answer.
   `walks()` says whether the transport walks at all, which by default is
   whether it overrides `walk()` or `walkSkipping()`.
+- **Capabilities, opted into:** override `refusesOverwrite()` to return true
+  when `put()` refuses (answers null, writes nothing) whenever it is handed
+  `RemoteStamp::absent()` and anything is at the path. Core then sends a file
+  made in Porta against that stamp, so a file someone else made at that name
+  is not written over without a word. Override `replacesFolders()` to return
+  true when `rename()` replaces a folder at the target with the folder moved
+  onto it. Without it, core refuses that move before anything moves. Both
+  default to false. The SSH transport opts in to both; FTP opts in to the
+  first only.
 - **Processes:** a transport that drives a command-line tool extends
   `Porta\Filesystem\CommandTransport`. It gets `run()`, `failure()` and
   `close()`.

@@ -17,10 +17,25 @@ use Porta\Tests\Support\TempProject;
 /**
  * What RemoteTransport gives a transport plugin by default, for the optional
  * walk: a transport written before paths could be skipped keeps walking, and
- * one that overrides either half is taken to walk.
+ * one that overrides either half is taken to walk; for the capabilities, none.
  */
 final class RemoteTransportTest extends TestCase
 {
+    /**
+     * A transport written before it could be asked claims neither capability:
+     * handed {@see RemoteStamp::absent()}, it would read it as a stamp the
+     * file must have, and refuse every new file.
+     */
+    public function testATransportClaimsNoCapabilityItDoesNotSay(): void
+    {
+        $bare = new class extends RemoteTransport {
+            use NoOpTransportVerbs;
+        };
+
+        $this->assertFalse($bare->refusesOverwrite());
+        $this->assertFalse($bare->replacesFolders());
+    }
+
     /**
      * A transport written before paths could be skipped overrides walk() only:
      * it still walks, and what lies under a skipped path is dropped from its

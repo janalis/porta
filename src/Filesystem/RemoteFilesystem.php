@@ -101,7 +101,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /** @var array<int, true> queued uploads of a path moved over, gone, or copied over from here before they went: what they would send is no longer there */
     private array $dropped = [];
     private int $uploads = 0;
-    /** @var array<array-key, true> paths whose content here was written here, until an upload of it lands — refused, still */
+    /**
+     * @var array<array-key, bool> paths whose content here was written here, until an upload of it lands — refused,
+     *                             still; true while it is new: made here where nothing was, its server unasked — sent
+     *                             against nothing ({@see RemoteStamp::absent()}), so one someone made there meanwhile
+     *                             is not written over without a word
+     */
     private array $written = [];
     /** @var array<array-key, int> path => the number of the last save there, moved with it */
     private array $saves = [];
@@ -298,8 +303,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     public function dumpFile(string $path, string $content): void
     {
         $relative = $this->relative($path);
+        $new = !RemotePaths::present($path); // read before it is written: nothing of the server's here, not even a placeholder
         $this->anew($relative, fn () => $this->fs->dumpFile($path, $content));
         if (null !== $relative) {
+            $this->written[$relative] = RemotePaths::isNew($this->written, $relative, made: $new); // new until it lands
             $this->upload($relative, $content);
         }
     }
@@ -319,11 +326,19 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $source = $this->relative($from);
         $target = $this->relative($to);
         RemotePaths::refuseALinkIn($from, null === $source && null !== $target);
+        $new = !RemotePaths::present($to); // read before it is moved over: moved in from outside, all it holds is new
         // Out of the project, what is only the server's would be lost as its copy there is removed; into a
         // folder of the user's linked here, it would never be fetched. Only then is it walked. A move replaces
         // the name it lands at, link or not: the folder it lands in is what is asked.
         $walked = !\in_array(false, [\is_string($source), $this->nowhere($target, \dirname($this->absolute((string) $target)))], strict: true);
         \array_map(fn () => RemotePaths::refuseUnfetched($from, $this->unfetched(...)), \array_filter([$walked]));
+        // A folder onto the server's folder, which this server cannot replace by a move: refused before
+        // anything moves — moved here first, its refusal there left the two apart.
+        $unreplaced = !\in_array(false, [\is_string($source), \is_dir($from), $this->index->isFolder((string) $target), !RemotePaths::replacesFolders($this->transport())], strict: true);
+        \array_map(
+            static fn (): never => throw new IOException(\sprintf('"%s" is a folder on the server, and the server cannot replace a folder by moving one onto it.', $to), path: $to),
+            \array_filter([$unreplaced]),
+        );
         $this->anew($target, fn () => Moves::whole($this->fs, $from, $to, $overwrite));
         if ($source === $target) {
             return; // renamed to itself, or outside the project both: nothing moved here
@@ -375,7 +390,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if (null !== $target) {
             // What it replaced goes first: what the new one lacks is not put back by the next listing.
             null === $over ? null : $this->removeRemote($target, $over['dir']);
-            $this->uploadTree($target, from: null);
+            $this->uploadTree($target, from: null, new: $new);
         }
         if (null !== $source) {
             $this->removeRemote($source, \is_dir($to));
@@ -399,9 +414,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         RemotePaths::refuseIntoItself($source, $target);
         RemotePaths::refuseUncopyable($source, $this->whyNotCopied($source, $target));
         $relative = $this->relative($target);
+        $new = !RemotePaths::present($target); // read before it is made: all it holds is new
         $this->anew($relative, fn () => $this->copyHere($source, $target));
         if (null !== $relative) {
-            $this->uploadTree($relative, $source);
+            $this->uploadTree($relative, $source, $new);
         }
     }
 
@@ -1186,7 +1202,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      */
     private function upload(string $relative, string $bytes): void
     {
-        $this->written[$relative] = true;
+        $this->written += [$relative => false];
         unset($this->stubs[$relative]); // saved here, even empty: the user's, not a copy's stub
         $this->saves[$relative] = ++$this->saved;
         $queued = $this->uploading[$relative] ?? null;
@@ -1214,7 +1230,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 // and a try again after the link was lost sends the same bytes.
                 $this->uploading = self::withoutUpload($this->uploading, $id);
                 $bytes = $this->bytes[$id] ?? '';
-                $expected = $this->expected($relative, $queuedAt, $this->saveOf[$id] ?? 0);
+                $expected = $this->expected($transport, $relative, $queuedAt, $this->saveOf[$id] ?? 0);
                 $transport->put($relative, $bytes, $expected, function (RemoteStamp|string|null $answer) use ($relative, $id, $bytes, $answered, $transport, $queuedAt): void {
                     if (\is_string($answer)) {
                         $answered($answer);
@@ -1250,13 +1266,26 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * now — the index entry moves with it — or none to check when it is
      * gone, or when save number $save came after its conflict was said: it
      * is to overwrite. One made before it was said is checked still — the
-     * user had not seen it.
+     * user had not seen it. A file new here is sent against nothing, to a
+     * transport that refuses then ({@see RemoteTransport::refusesOverwrite()}).
      */
-    private function expected(string $relative, int $queuedAt, int $save): ?RemoteStamp
+    private function expected(RemoteTransport $transport, string $relative, int $queuedAt, int $save): ?RemoteStamp
     {
         $now = (string) $this->marks->whereNow($relative, $queuedAt); // gone: '', the root, which has no stamp
 
-        return $save > ($this->force[$now] ?? \PHP_INT_MAX) ? null : $this->index->stamp($now);
+        return $save > ($this->force[$now] ?? \PHP_INT_MAX) ? null : $this->againstNothing($transport, $relative, $queuedAt, $this->index->stamp($now));
+    }
+
+    /**
+     * {@see RemoteStamp::absent()} for $relative, queued at number $queuedAt,
+     * where it is now new here ({@see $written}) and $transport refuses then;
+     * else $otherwise.
+     */
+    private function againstNothing(RemoteTransport $transport, string $relative, int $queuedAt, ?RemoteStamp $otherwise = null): ?RemoteStamp
+    {
+        $now = (string) $this->marks->whereNow($relative, $queuedAt);
+
+        return RemotePaths::against(RemotePaths::isNew($this->written, $now), $transport, $otherwise);
     }
 
     /**
@@ -1582,7 +1611,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * placeholder at $from has no content here to send, so the copy's
      * content comes from the server's original.
      */
-    private function uploadTree(string $target, ?string $from): void
+    private function uploadTree(string $target, ?string $from, bool $new = false): void
     {
         $path = $this->absolute($target);
         if (\is_dir($path)) {
@@ -1594,7 +1623,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 // loop. One copied from the top is what it points to; one moved in is refused. Nor is
                 // what a link in the copy was left out over: it is as it was.
                 $was = null === $from ? null : $from.'/'.$name;
-                RemotePaths::linked($path.'/'.$name, $was) ? null : $this->uploadTree(RemotePaths::join($target, $name), $was);
+                RemotePaths::linked($path.'/'.$name, $was) ? null : $this->uploadTree(RemotePaths::join($target, $name), $was, $new);
             }
 
             return;
@@ -1602,6 +1631,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if ($this->leftAsItIs($target, $from)) {
             return;
         }
+        // New until it lands. Only a new one is marked: a copy over a placeholder leaves it one till its copy lands.
+        $this->written = \array_replace($this->written, \array_fill_keys(\array_keys(\array_filter([$target => $new])), value: true));
         // A copy of what was written here is of those bytes — refused or not —
         // never of the server's original (outside the project, or moved in: no placeholder).
         null !== $this->placeholder((string) $from) ? $this->copyOver((string) $this->relative((string) $from), $target) : $this->replace($target, (string) \file_get_contents($path));
@@ -1672,18 +1703,35 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     }
                     $this->stubsNoMore($target, $queuedAt); // written
                     $wrote = true;
-                    // Sent with no stamp to check, so never refused as a conflict.
-                    $transport->put($target, $answer->bytes, expected: null, done: function (RemoteStamp|string|null $stamp) use ($target, $answered, $queuedAt, $savedAt): void {
+                    // Over what is there — a copy over a file — with no stamp to check, so never refused as a
+                    // conflict; new here, against nothing: refused, it is checked as a refused save is.
+                    $bytes = $answer->bytes;
+                    $transport->put($target, $bytes, expected: $this->againstNothing($transport, $target, $queuedAt), done: function (RemoteStamp|string|null $stamp) use (
+                        $transport,
+                        $target,
+                        $bytes,
+                        $answered,
+                        $queuedAt,
+                        $savedAt,
+                    ): void {
                         if (\is_string($stamp)) {
                             $answered($stamp);
 
                             return;
                         }
-                        if (null !== $stamp) {
-                            // The server's stamp wherever it is — a save there since is checked against it — and landed where none was made.
-                            \array_map(fn (string $at) => $this->index->file($at, $stamp, fetched: true), $this->where($target, $queuedAt));
-                            \array_map(fn (string $at) => $this->landed($at, $stamp), $this->unwritten($target, $queuedAt, $savedAt));
+                        if (null === $stamp) {
+                            $this->check($transport, $target, $bytes, $answered, $queuedAt);
+
+                            return;
                         }
+                        // The server's stamp wherever it is — a save there since is checked against it, no longer new — and landed
+                        // where none was made.
+                        \array_map(fn (string $at) => $this->index->file($at, $stamp, fetched: true), $this->where($target, $queuedAt));
+                        $this->written = \array_replace(
+                            $this->written,
+                            \array_fill_keys(\array_keys(\array_intersect_key($this->written, \array_flip($this->where($target, $queuedAt)))), value: false),
+                        );
+                        \array_map(fn (string $at) => $this->landed($at, $stamp), $this->unwritten($target, $queuedAt, $savedAt));
                         $answered(null);
                     });
                 });

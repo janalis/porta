@@ -47,11 +47,37 @@ abstract class RemoteTransport
      * answer its new stamp. With $expected, the file must still have that
      * stamp, and when it does not, nothing is written and the answer is null:
      * it changed on the server since it was fetched. A null $expected writes
-     * whatever is there.
+     * whatever is there. {@see RemoteStamp::absent()} — sent only when
+     * {@see refusesOverwrite()} says so — means nothing may be there: a file
+     * at $path, or anything else, is answered null, nothing written.
      *
      * @param \Closure(RemoteStamp|string|null): void $done
      */
     abstract public function put(string $path, string $bytes, ?RemoteStamp $expected, \Closure $done): void;
+
+    /**
+     * Whether {@see put()} refuses — answers null, writes nothing — when sent
+     * against {@see RemoteStamp::absent()} and something is at the path. Core
+     * then sends a file made here that against it, so one someone else made
+     * at that name meanwhile is not written over without a word. Not by
+     * default: a transport written before this was asked would read that
+     * stamp as one the file must have, and refuse every new file.
+     */
+    public function refusesOverwrite(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Whether {@see rename()} replaces a folder at $to with the folder moved
+     * onto it. Not by default: core then refuses that move before anything
+     * is moved, here or there — moved here first, the server's refusal left
+     * the two apart.
+     */
+    public function replacesFolders(): bool
+    {
+        return false;
+    }
 
     /** @param \Closure(?string): void $done null on success */
     abstract public function mkdir(string $path, \Closure $done): void;
@@ -60,6 +86,7 @@ abstract class RemoteTransport
      * Move $from to $to, replacing whatever is at $to. A transport may
      * refuse what it cannot replace safely: FTP replaces only a file or a
      * link onto a file or a link, and refuses a folder onto anything there.
+     * A folder onto a folder is sent only when {@see replacesFolders()} says so.
      *
      * @param \Closure(?string): void $done null on success
      */

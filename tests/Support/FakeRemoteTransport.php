@@ -72,6 +72,12 @@ final class FakeRemoteTransport extends RemoteTransport
     /** While set, the server's grep exits 255 once it has searched — as an ssh that dropped. */
     public bool $dropsGrep = false;
 
+    /** {@see RemoteTransport::refusesOverwrite()}: as the ssh plugin's, unless a test says otherwise. */
+    public bool $refusesOverwrite = true;
+
+    /** {@see RemoteTransport::replacesFolders()}: as the ssh plugin's, unless a test says otherwise. */
+    public bool $replacesFolders = true;
+
     /** @var list<string> the server's own environment, as its login sets it: `NAME=value` each */
     public array $env = [];
 
@@ -111,7 +117,8 @@ final class FakeRemoteTransport extends RemoteTransport
     public function put(string $path, string $bytes, ?RemoteStamp $expected, \Closure $done): void
     {
         $this->answer('put', $path, $done, function () use ($path, $bytes, $expected): ?RemoteStamp {
-            if (null !== $expected && !$expected->equals($this->stamp($path))) {
+            $there = \file_exists($this->at($path)) || \is_link($this->at($path));
+            if (null !== $expected && ($expected->isAbsent() ? $there : !$expected->equals($this->stamp($path)))) {
                 return null;
             }
             if (!\is_dir(\dirname($this->at($path)))) {
@@ -138,7 +145,25 @@ final class FakeRemoteTransport extends RemoteTransport
     #[\Override]
     public function rename(string $from, string $to, \Closure $done): void
     {
-        $this->answer('rename', $from.' '.$to, $done, fn (): ?string => \file_exists($this->at($from)) && \rename($this->at($from), $this->at($to)) ? null : $from.': no such file');
+        $this->answer('rename', $from.' '.$to, $done, function () use ($from, $to): ?string {
+            if (\is_dir($this->at($from)) && \is_dir($this->at($to))) {
+                new Filesystem()->remove($this->at($to)); // a folder replaced, as ssh's set aside and removed
+            }
+
+            return \file_exists($this->at($from)) && \rename($this->at($from), $this->at($to)) ? null : $from.': no such file';
+        });
+    }
+
+    #[\Override]
+    public function refusesOverwrite(): bool
+    {
+        return $this->refusesOverwrite;
+    }
+
+    #[\Override]
+    public function replacesFolders(): bool
+    {
+        return $this->replacesFolders;
     }
 
     #[\Override]

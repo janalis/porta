@@ -344,6 +344,30 @@ final class RemotePaths
         return self::present($path) && (!\is_dir($path) || \is_link($path));
     }
 
+    /**
+     * Whether $relative is new in $written — made here where nothing was,
+     * its upload not landed — or is $made so now.
+     *
+     * @param array<array-key, bool> $written
+     */
+    public static function isNew(array $written, string $relative, bool $made = false): bool
+    {
+        return $made || true === ($written[$relative] ?? null);
+    }
+
+    /** {@see RemoteStamp::absent()} for a file $new here, to a $transport that refuses then; else $otherwise. */
+    // @mago-expect lint:no-boolean-flag-parameter -- whether the file is new is the one fact told
+    public static function against(bool $new, RemoteTransport $transport, ?RemoteStamp $otherwise): ?RemoteStamp
+    {
+        return $new && $transport->refusesOverwrite() ? RemoteStamp::absent() : $otherwise;
+    }
+
+    /** Whether $transport replaces a folder with one moved onto it; no transport moves nothing, and refuses nothing. */
+    public static function replacesFolders(?RemoteTransport $transport): bool
+    {
+        return $transport?->replacesFolders() ?? true;
+    }
+
     /** Whether anything is at $path: a dangling link is. */
     public static function present(string $path): bool
     {

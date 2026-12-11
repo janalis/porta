@@ -209,6 +209,34 @@ final class FtpTransportTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('gone.txt'));
     }
 
+    /** Against nothing, a write is refused over a file there and made where none is; a server not asked is a failure. */
+    public function testAWriteAgainstNothingIsRefusedOverAFileThere(): void
+    {
+        $this->assertTrue($this->transport->refusesOverwrite());
+        $this->assertFalse($this->transport->replacesFolders(), 'RNTO onto a folder is refused, its content kept');
+
+        $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->put('README.md', bytes: 'mine', expected: RemoteStamp::absent(), done: $done)));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')));
+        $this->assertInstanceOf(RemoteStamp::class, $this->answer(fn (\Closure $done) => $this->transport->put('deep/new.txt', bytes: "fresh\n", expected: RemoteStamp::absent(), done: $done)));
+        $this->assertSame("fresh\n", \file_get_contents($this->server->path('deep/new.txt')));
+
+        \putenv('FAKE_FTP_DOWN=1');
+        try {
+            $answer = $this->answer(fn (\Closure $done) => $this->transport->put('other.txt', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
+        } finally {
+            \putenv('FAKE_FTP_DOWN');
+        }
+        $this->assertSame('curl: (7) Failed to connect to example.org port 21', $answer);
+        \putenv('FAKE_FTP_HEAD_DENIED=1');
+        try {
+            $answer = $this->answer(fn (\Closure $done) => $this->transport->put('other.txt', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
+        } finally {
+            \putenv('FAKE_FTP_HEAD_DENIED');
+        }
+        $this->assertSame('curl: (9) Server denied you to change to the given directory', $answer, 'not told whether one is there: not written');
+        $this->assertFileDoesNotExist($this->server->path('other.txt'));
+    }
+
     public function testAFailedUploadSaysWhy(): void
     {
         $this->server->write('file', content: 'x');

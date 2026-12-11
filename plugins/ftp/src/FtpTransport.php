@@ -133,6 +133,11 @@ final class FtpTransport extends CommandTransport
 
             return;
         }
+        if ($expected->isAbsent()) {
+            $this->uploadNew($path, $bytes, $done);
+
+            return;
+        }
         $this->stamp($path, function (RemoteStamp|string|null $now) use ($path, $bytes, $expected, $done): void {
             // Not asked at all — the link, a 421 — is a failure to say, never
             // a conflict: that would have the next save overwrite blind.
@@ -149,6 +154,32 @@ final class FtpTransport extends CommandTransport
             }
             $this->upload($path, $bytes, $done);
         });
+    }
+
+    /**
+     * {@see put()} against nothing: written only where the server has
+     * nothing. Asked whether anything is there, not its stamp — a server that
+     * will not say a file's size and time still says it has one. Asked, then
+     * written: not one step on the server, as a stamped put is not either.
+     *
+     * @param \Closure(RemoteStamp|string|null): void $done
+     */
+    private function uploadNew(string $path, string $bytes, \Closure $done): void
+    {
+        $this->curl(['--head'], $this->url($path), function (int $code, string $out, string $err) use ($path, $bytes, $done): void {
+            match (true) {
+                \in_array($code, self::GONE, strict: true) => $this->upload($path, $bytes, $done),
+                0 === $code => $done(null), // something there: someone else's
+                default => $done(self::failure($code, $err)),
+            };
+        });
+    }
+
+    /** {@see uploadNew()}: a file there is refused, not written over. */
+    #[\Override]
+    public function refusesOverwrite(): bool
+    {
+        return true;
     }
 
     /**
