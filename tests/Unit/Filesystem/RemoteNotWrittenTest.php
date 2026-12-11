@@ -294,6 +294,25 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertDirectoryExists($this->cache->path('docs/a.md'), 'the folder stands');
     }
 
+    public function testAFetchAnsweredOnceItsNameIsALinkToAFolderHereSaysItCouldNotWrite(): void
+    {
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $files = $this->transport->filesystem($this->cache->dir, log: $log);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $this->transport->hold = true;
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $fetch = \array_pop($this->transport->held);
+        $this->transport->hold = false;
+        new Disk()->mkdir($this->cache->path('elsewhere'));
+        new Disk()->remove($this->cache->path('docs/a.md'));
+        \symlink($this->cache->path('elsewhere'), $this->cache->path('docs/a.md')); // the user's, meanwhile
+
+        $fetch();
+
+        $this->assertContains('✗ Could not write docs/a.md', \array_column($log->entries(), column_key: 'text'), 'not written through the link: said');
+    }
+
     public function testAFileBehindSavedOverMovesOutAsSoonAsTheSaveLands(): void
     {
         $files = $this->newerCopyRefused();

@@ -1060,7 +1060,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
                 return;
             }
-            if (\in_array(true, [$this->ours($relative), $this->marks->overtaken($relative, $asked), \is_dir($this->absolute($relative))], strict: true)) {
+            if (\in_array(true, [$this->ours($relative), $this->marks->overtaken($relative, $asked), $this->folderHere($relative)], strict: true)) {
                 // A change of ours is on its way, or made since it was asked — the file, or a folder above
                 // it, written, moved or removed — or a listing since landed a folder there: the server's
                 // copy is not the latest — ours, here, is (a
@@ -1311,6 +1311,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function unwritten(string $relative, int $asked, int $savedAt): array
     {
         return \array_values(\array_filter($this->where($relative, $asked), fn (string $at): bool => ($this->saves[$at] ?? 0) <= $savedAt));
+    }
+
+    /** Whether a folder of its own stands at $relative here — not a link to one, which nothing is written through. */
+    private function folderHere(string $relative): bool
+    {
+        $path = $this->absolute($relative);
+
+        return \is_dir($path) && !\is_link($path);
     }
 
     /** Whether $dir may be asked for: not one the server no longer has, kept here ({@see ListingOrder::goneThere()}). */
