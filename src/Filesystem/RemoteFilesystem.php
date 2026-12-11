@@ -328,7 +328,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         RemotePaths::refuseALinkIn($from, null === $source && null !== $target);
         // Read before it is moved over: moved in from outside, what it brings that is not here is new — and
         // over a new file not yet sent, what lands there is new still.
-        $fresh = [...RemotePaths::fresh($target, $from, $this->seen(...)), ...\array_filter([(string) $target], fn (string $at): bool => RemotePaths::isNew($this->written, $at))];
+        // Only then: within the project it is the server's own move, and its tree is not walked for nothing.
+        $fresh = [
+            ...RemotePaths::fresh(null === $source ? $target : null, $from, $this->seen(...)),
+            ...\array_filter([(string) $target], fn (string $at): bool => RemotePaths::isNew(
+                $this->written,
+                $at,
+            )),
+        ];
         // Out of the project, what is only the server's would be lost as its copy there is removed; into a
         // folder of the user's linked here, it would never be fetched. Only then is it walked. A move replaces
         // the name it lands at, link or not: the folder it lands in is what is asked.
@@ -1612,8 +1619,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * it — null for what moved in: then all of it is new there. A
      * placeholder at $from has no content here to send, so the copy's
      * content comes from the server's original.
+     *
+     * @param list<string> $fresh the paths new here, read before they were made: sent against nothing
      */
-    /** @param list<string> $fresh the paths new here, read before they were made: sent against nothing */
     private function uploadTree(string $target, ?string $from, array $fresh = []): void
     {
         $path = $this->absolute($target);
@@ -1919,16 +1927,16 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->notifier->error($this->translator->trans('Cannot change %file% on the server: %error%', RemotePaths::about($relative, $error)), slot: self::SLOT);
     }
 
-    /**
-     * The transport for this project, asked of the plugins until one answers:
-     * none may have activated yet, and one may be enabled later.
-     */
     /** Whether $relative is here, known to the index, or listed but not written here: the server's, maybe — not new. */
     private function seen(string $relative): bool
     {
         return \in_array(true, [RemotePaths::present($this->absolute($relative)), null !== $this->index->get($relative), $this->unwrittenNames->has($relative)], strict: true);
     }
 
+    /**
+     * The transport for this project, asked of the plugins until one answers:
+     * none may have activated yet, and one may be enabled later.
+     */
     private function transport(): ?RemoteTransport
     {
         $spec = $this->location->remote;
