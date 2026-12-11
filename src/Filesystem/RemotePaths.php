@@ -366,8 +366,11 @@ final class RemotePaths
      */
     public static function fresh(?string $target, string $from, \Closure $seen): array
     {
+        if (null === $target) {
+            return []; // asked first: the tree is not walked for nothing
+        }
         $under = \is_dir($from) ? self::tree($from) : []; // through a link nothing is sent: what is under it is never asked
-        $paths = null === $target ? [] : [$target, ...\array_map(static fn (string $relative): string => self::join($target, $relative), $under)];
+        $paths = [$target, ...\array_map(static fn (string $relative): string => self::join($target, $relative), $under)];
 
         return \array_values(\array_filter($paths, static fn (string $path): bool => !$seen($path)));
     }
