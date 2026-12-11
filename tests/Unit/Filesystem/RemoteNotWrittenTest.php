@@ -21,6 +21,7 @@ use Porta\Workbench\NotificationLog;
 use Revolt\EventLoop;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem as Disk;
 
 /**
@@ -42,6 +43,28 @@ final class RemoteNotWrittenTest extends TestCase
         $this->server = new TempProject(['README.md' => "# hi\n", 'empty.txt' => '', 'other.txt' => 'other', '0' => 'zero', 'docs/a.md' => 'a', 'dst/keep.md' => 'keep', 'dst/sub/s.md' => 'sub']);
         $this->cache = new TempProject();
         $this->transport = new FakeRemoteTransport($this->server->dir);
+    }
+
+    public function testAFolderWhoseListingCouldNotWriteAllOfItIsNotMovedOutOfTheProject(): void
+    {
+        $this->server->write('docs/b.md', content: 'only there');
+        $disk = new FailingDisk();
+        $files = $this->transport->filesystem($this->cache->dir, disk: $disk);
+        $files->listed($this->cache->dir);
+        $disk->fail = ['docs/b.md'];
+        $files->listed($this->cache->path('docs')); // b.md not here: said
+        $disk->fail = [];
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null); // fetched: nothing here a placeholder
+        $outside = new TempProject();
+
+        try {
+            $files->rename($this->cache->path('docs'), $outside->path('docs'));
+            $this->fail('moved out');
+        } catch (IOException $e) {
+            $this->assertStringContainsString('not fetched yet', $e->getMessage());
+        }
+
+        $this->assertSame('only there', \file_get_contents($this->server->path('docs/b.md')), 'not removed there: it never was here');
     }
 
     public function testAFolderHoldingARefusedSaveIsNotReplacedByTheServersFile(): void

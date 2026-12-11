@@ -781,6 +781,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $failed[] = $this->land($relative, $entry);
             }
         }
+        // One of the server's it could not write is not here: not all of it seen — moved out of the project, the
+        // server's would be removed with what never came. Landed once a listing writes all of it.
+        $this->listed[$dir] = true === ($this->listed[$dir] ?? null) && [] === \array_filter($failed, \is_string(...));
         $gone = [];
         // What stands here, and what the index knows here that went unseen: forgotten, or the user's own made
         // later at that name would be taken for the server's.
