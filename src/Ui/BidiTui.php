@@ -15,10 +15,14 @@ use Revolt\EventLoop;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Tui\Ansi\AnsiUtils;
 use Symfony\Component\Tui\Render\ArrayLineBuffer;
+use Symfony\Component\Tui\Render\PositionTracker;
 use Symfony\Component\Tui\Render\Renderer;
 use Symfony\Component\Tui\Render\ScreenWriter;
+use Symfony\Component\Tui\Render\WidgetRect;
 use Symfony\Component\Tui\Tui;
+use Symfony\Component\Tui\Widget\AbstractWidget;
 use Symfony\Component\Tui\Widget\ContainerWidget;
+use Symfony\Component\Tui\Widget\ParentInterface;
 
 /**
  * A {@see Tui} that can post-process each composed frame line before it reaches
@@ -57,6 +61,9 @@ final class BidiTui extends Tui implements FrameHooks
 
     /** @var list<callable(): void> fired before every frame renders (both render paths) */
     private array $onBeforeFrame = [];
+
+    /** @var list<AbstractWidget> subtrees a hook lays out before the frame, whose rects the frame keeps */
+    private array $keptRects = [];
 
     /** A same-iteration tick is already queued — a request burst queues exactly one. */
     private bool $immediateTickQueued = false;
@@ -261,6 +268,52 @@ final class BidiTui extends Tui implements FrameHooks
     public function onBeforeFrame(callable $hook): void
     {
         $this->onBeforeFrame[] = $hook;
+    }
+
+    #[\Override]
+    public function keepRectsOf(AbstractWidget $subtree): void
+    {
+        $this->keptRects[] = $subtree;
+    }
+
+    /**
+     * Where each widget of the kept subtrees was laid out, as the frame is
+     * about to forget it — nothing for one not laid out.
+     *
+     * @return list<array{AbstractWidget, WidgetRect}>
+     */
+    private function laidOut(Renderer $renderer): array
+    {
+        $laidOut = [];
+        $walk = static function (AbstractWidget $widget) use (&$walk, &$laidOut, $renderer): void {
+            $rect = $renderer->getWidgetRect($widget);
+            if (null !== $rect) {
+                $laidOut[] = [$widget, $rect];
+            }
+            \array_map($walk, $widget instanceof ParentInterface ? $widget->all() : []);
+        };
+        \array_map($walk, $this->keptRects);
+
+        return $laidOut;
+    }
+
+    /**
+     * Put back what the frame forgot: the tracker has no public setter, and the
+     * renderer's own only forgets — {@see FrameHooks::keepRectsOf()} says why.
+     *
+     * @param list<array{AbstractWidget, WidgetRect}> $laidOut
+     */
+    private static function putBack(Renderer $renderer, array $laidOut): void
+    {
+        if ([] === $laidOut) {
+            return;
+        }
+        // @mago-expect analysis:mixed-assignment -- a private read: narrowed on the next line
+        $tracker = new \ReflectionProperty(Renderer::class, 'positionTracker')->getValue($renderer);
+        \assert($tracker instanceof PositionTracker, description: 'the renderer tracks positions with its own tracker');
+        foreach ($laidOut as [$widget, $rect]) {
+            $tracker->setWidgetRect($widget, $rect);
+        }
     }
 
     /**
@@ -506,7 +559,9 @@ final class BidiTui extends Tui implements FrameHooks
         // every mutation of those guards escaped because nothing could tell.
         $clock = $this->clock;
         $t0 = null !== $clock ? Clocks::seconds($clock) : 0.0;
+        $laidOut = $this->laidOut($renderer);
         $frame = $renderer->renderFrame($root, $columns, $rows);
+        self::putBack($renderer, $laidOut);
         // A frame is never taller than the screen. The renderer does not clip:
         // a flex:0 child gets its intrinsic height whatever the terminal has, so
         // the real workbench composes THREE rows — menu bar, main, status bar —

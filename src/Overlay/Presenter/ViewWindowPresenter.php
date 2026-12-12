@@ -111,6 +111,7 @@ final class ViewWindowPresenter
         $this->frame = new WindowFrame();
         $this->closeButton = $controls->closeButton ?? CloseButton::Standard;
         $frameHooks?->onBeforeFrame($this->compose(...));
+        $frameHooks?->keepRectsOf($window->frame());
     }
 
     public function isOpen(): bool

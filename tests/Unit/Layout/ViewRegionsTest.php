@@ -146,6 +146,8 @@ final class ViewRegionsTest extends TestCase
             {
                 $this->hooks[] = $hook;
             }
+
+            public function keepRectsOf(AbstractWidget $subtree): void {}
         };
         $terminal = new VirtualTerminal(columns: 40, rows: 5);
         $renderer = new Renderer(new StyleSheet());

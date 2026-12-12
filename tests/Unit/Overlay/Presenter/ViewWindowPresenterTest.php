@@ -131,6 +131,7 @@ final class ViewWindowPresenterTest extends TestCase
             $this->renderer,
             $this->tui,
             $layout,
+            frameHooks: $this->tui,
         );
         $this->tui->requestRender(force: true);
         $this->tui->processRender();

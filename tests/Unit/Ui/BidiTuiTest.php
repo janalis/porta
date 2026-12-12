@@ -22,10 +22,13 @@ use Revolt\EventLoop;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Tui\Render\RenderContext;
 use Symfony\Component\Tui\Render\Renderer;
+use Symfony\Component\Tui\Render\WidgetRect;
+use Symfony\Component\Tui\Style\Style;
 use Symfony\Component\Tui\Style\StyleSheet;
 use Symfony\Component\Tui\Terminal\TerminalInterface;
 use Symfony\Component\Tui\Terminal\VirtualTerminal;
 use Symfony\Component\Tui\Widget\AbstractWidget;
+use Symfony\Component\Tui\Widget\ContainerWidget;
 
 /**
  * The bidi-aware Tui: with a per-pane reorder installed it maps every rendered
@@ -810,5 +813,46 @@ final class BidiTuiTest extends TestCase
         $out = $terminal->getOutput();
         $this->assertStringContainsString(self::SHALOM_VISUAL, $out, 'Porta still laid the row out');
         $this->assertStringContainsString(Bidi::LTR_OVERRIDE, $out, 'and told the terminal not to');
+    }
+
+    /**
+     * A subtree a hook lays out before the frame — a view window's live region,
+     * in a host the frame never draws — keeps the rects it recorded through the
+     * frame, which forgets those of everything under a hidden widget. One taken
+     * out of it meanwhile is not given its rect back.
+     */
+    public function testASubtreeLaidOutBeforeTheFrameKeepsItsRectsThroughIt(): void
+    {
+        $tui = $this->tuiWith(new VirtualTerminal(columns: 20, rows: 4));
+        $leaf = static fn (): AbstractWidget => new class extends AbstractWidget {
+            public function render(RenderContext $context): array
+            {
+                return ['x'];
+            }
+        };
+        $kept = $leaf();
+        $dropped = $leaf();
+        $region = new ContainerWidget()->add($kept)->add($dropped);
+        $tui->add(new ContainerWidget()->setStyle(new Style(hidden: true))->add($region));
+        $tui->keepRectsOf($region);
+        $framed = false;
+        $tui->onBeforeFrame(function () use ($region, &$framed): void {
+            if ($framed) { // as a presenter does: nothing to place it in before the first frame
+                $this->renderer->renderWidgetLines($region, new RenderContext(10, 2));
+            }
+        });
+        $tui->requestRender();
+        $tui->processRender();
+        $framed = true;
+        $tui->requestRender(force: true);
+
+        $tui->processRender();
+
+        $this->assertInstanceOf(WidgetRect::class, $this->renderer->getWidgetRect($kept), 'laid out before the frame: kept through it');
+        $region->remove($dropped);
+        $tui->requestRender(force: true);
+        $tui->processRender();
+        $this->assertNull($this->renderer->getWidgetRect($dropped), 'out of the subtree: forgotten');
+        $this->assertInstanceOf(WidgetRect::class, $this->renderer->getWidgetRect($kept));
     }
 }

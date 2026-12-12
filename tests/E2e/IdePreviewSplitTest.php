@@ -509,6 +509,8 @@ final class IdePreviewSplitTest extends TestCase
                     $this->assertSame('a.php', \basename((string) $buffers->active()?->path));
                     $this->assertSame('editor', $tui->getFocus()?->getId());
                     $service->openFile($project->path('README.md'));
+                    // Re-seated, the preview is laid out again by the next frame: the click lands on that.
+                    $this->await(static fn (): bool => \str_contains($grid(), '│ Project'), what: 'the page again');
                     $follow('Gone');
                     $this->awaitPainted($tui, $terminal, needle: 'Cannot read missing.md');
 

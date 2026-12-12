@@ -15,6 +15,7 @@ use Porta\Layout\LayoutController;
 use Porta\Layout\PreviewSplit;
 use Porta\Layout\ResizableSidebar;
 use Porta\Layout\ViewRegions;
+use Porta\Ui\BidiTui;
 use Porta\Ui\Theme\Styles;
 use Porta\Widget\DebugPanelWidget;
 use Porta\Widget\FileTreeWidget;
@@ -26,7 +27,6 @@ use Symfony\Component\Tui\Input\Keybindings;
 use Symfony\Component\Tui\Render\Renderer;
 use Symfony\Component\Tui\Style\StyleSheet;
 use Symfony\Component\Tui\Terminal\VirtualTerminal;
-use Symfony\Component\Tui\Tui;
 
 /**
  * A real LayoutController over a real widget tree, with the pieces a resize
@@ -47,7 +47,7 @@ trait BuildsLayoutController
     private GitSidebar $gitSidebar;
     private SettingsNavWidget $settingsSidebar;
     private VirtualTerminal $terminal;
-    private Tui $tui;
+    private BidiTui $tui;
     private Renderer $renderer;
     private ViewRegions $regions;
     private PreviewSplit $previewSplit;
@@ -57,7 +57,7 @@ trait BuildsLayoutController
         $this->project = new TempProject(['a.php' => "<?php\n"]);
         $this->renderer = new Renderer(new StyleSheet());
         $this->terminal = new VirtualTerminal(columns: $columns, rows: $rows);
-        $this->tui = new Tui(terminal: $this->terminal, keybindings: new Keybindings([]), renderer: $this->renderer);
+        $this->tui = new BidiTui(terminal: $this->terminal, keybindings: new Keybindings([]), renderer: $this->renderer);
         $this->tree = new FileTreeWidget($this->project->dir);
         $this->gitSidebar = new GitSidebar(
             new GitTabsWidget(new Translator('en')),
