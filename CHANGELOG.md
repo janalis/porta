@@ -15,6 +15,13 @@ versions follow [Semantic Versioning](https://semver.org/).
   is no longer reported as refused after it was renamed.
 - **Language servers:** a numeric key in an `lsp` map, which names no
   language, is skipped, and Settings no longer lists it.
+- **Claude Code:** pressing Esc in the CLI while Porta shows its proposed
+  change now withdraws the proposal. It stayed on screen, and keeping it left
+  the change unsaved in its tab with nothing written.
+- **Claude Code:** a change kept with only its line endings different from the
+  file is waited for until the CLI writes it. The next proposal for the file
+  was shown first, and the write landing under it flagged the file as changed
+  on disk under your edits.
 
 ### Added
 
