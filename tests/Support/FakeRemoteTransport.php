@@ -167,10 +167,11 @@ final class FakeRemoteTransport extends RemoteTransport
     public function renameOntoNothing(string $from, string $to, \Closure $done): void
     {
         $name = \basename($to);
+        $itself = \dirname($from) === \dirname($to) ? \basename($from) : null; // under another case: the same file
         $there =
             \file_exists($this->at($to))
             || \is_link($this->at($to))
-            || ($this->ignoresCase && [] !== \array_filter(RemotePaths::names(\dirname($this->at($to))), static fn (string $entry): bool => 0 === \strcasecmp($entry, $name)));
+            || ($this->ignoresCase && [] !== \array_filter(RemotePaths::names(\dirname($this->at($to))), static fn (string $entry): bool => $entry !== $itself && 0 === \strcasecmp($entry, $name)));
         $there ? $this->answer('rename', $from.' '.$to, $done, static fn (): string => $to.' is on the server: not moved over') : $this->rename($from, $to, $done);
     }
 

@@ -195,12 +195,15 @@ final class RemoteNewFilesTest extends TestCase
     {
         $files = $this->files();
         $files->mkdir($this->cache->path('docs')); // never listed: theirs at docs/a.md unseen
+        $files->available($this->cache->path('other.txt'), static fn (): null => null); // opened: fetched
 
         $files->rename($this->cache->path('other.txt'), $this->cache->path('docs/a.md'));
 
         $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), 'theirs stands');
         $this->assertSame('other', \file_get_contents($this->server->path('other.txt')), 'nothing moved there');
         $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'kept here, unsent');
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'moved, then saved');
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), 'saved: sent against what was moved there, a conflict');
         $this->transport->ignoresCase = true;
         $files->rename($this->cache->path('README.md'), $this->cache->path('Readme.md'), overwrite: true); // here too, a disk may ignore case
         $this->assertSame(
@@ -208,10 +211,39 @@ final class RemoteNewFilesTest extends TestCase
             \array_values(\array_filter(RemotePaths::names($this->server->dir), static fn (string $name): bool => 0 === \strncasecmp($name, 'readme', 6))),
             'a change of case: moved, on a server that ignores case',
         );
-        $files->mkdir($this->cache->path('docs/b')); // listed: the server's docs/ seen whole
-        $files->listed($this->cache->path('docs'));
-        $files->rename($this->cache->path('Readme.md'), $this->cache->path('docs/a.md'), overwrite: true);
-        $this->assertSame("# hi\n", \file_get_contents($this->server->path('docs/a.md')), 'a name it knows: replaced, as the user answered');
+        $this->server->write('docs/z.md', content: 'z');
+        $files->listed($this->cache->path('docs')); // the server's docs/ seen whole
+        $files->rename($this->cache->path('Readme.md'), $this->cache->path('docs/z.md'), overwrite: true);
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('docs/z.md')), 'a name it knows: replaced, as the user answered');
+    }
+
+    /** Moved onto a new file of ours whose upload is on its way: that lands first, and is ours to replace. */
+    public function testAMoveOntoANewFileOfOursOnItsWayReplacesIt(): void
+    {
+        $files = $this->files();
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('b.md'), content: 'new here'); // sent, its answer held
+
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('b.md'), overwrite: true);
+        $this->transport->release();
+
+        $this->assertSame('other', \file_get_contents($this->server->path('b.md')));
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing refused');
+    }
+
+    /** One queued and not sent yet is dropped by the move: nothing of ours lands there, and theirs stands. */
+    public function testAMoveOntoANewFileOfOursNotSentYetIsAskedAsAnyUnseenName(): void
+    {
+        $files = $this->files();
+        $this->server->write('b.md', content: 'theirs');
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'ahead'); // its answer held: what follows waits
+        $files->dumpFile($this->cache->path('b.md'), content: 'new here');
+
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('b.md'), overwrite: true);
+        $this->transport->release();
+
+        $this->assertSame('theirs', \file_get_contents($this->server->path('b.md')));
     }
 
     public function testAFolderOntoTheServersIsRefusedBeforeAnythingMovesWhereItCannotReplaceOne(): void

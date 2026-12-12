@@ -397,17 +397,39 @@ final class RemotePaths
     }
 
     /**
-     * $source moved to $target on the server: onto a name it was never seen
-     * to hold — $over null — nothing may be there, and what is is someone
-     * else's. A change of case is the same name, on a server that ignores case.
+     * $retry with what was at or under $from now at $to — each moved asked
+     * again by poll $by at the latest: where it is now, its refusals start
+     * again.
      *
-     * @param array{dir: bool, ...}|null $over what the index has at $target
+     * @param array<array-key, int> $retry path => the poll it is due
+     *
+     * @return array<array-key, int>
+     */
+    public static function movedRetries(array $retry, string $from, string $to, int $by): array
+    {
+        $moved = self::movedKeys($retry, $from, $to);
+
+        return \array_replace($moved, \array_map(static fn (int $due): int => \min($due, $by), \array_diff_key($moved, $retry)));
+    }
+
+    /**
+     * $source moved to $target on the server: onto a name not seen there —
+     * the index has nothing $over it, and no upload of ours is on its way to
+     * it, $touched with none $queued, not started (the move drops those) —
+     * nothing may be there, and what is is someone else's. One started lands
+     * first: ours to replace. A change of case is the same name, on a server
+     * that ignores case.
+     *
+     * @param array{dir: bool, ...}|null $over
+     * @param array<array-key, int>     $queued uploads not started, by path
      *
      * @return \Closure(RemoteTransport, \Closure(?string): void): void
      */
-    public static function move(string $source, string $target, ?array $over): \Closure
+    public static function move(string $source, string $target, ?array $over, bool $touched, array $queued): \Closure
     {
-        return null === $over && 0 !== \strcasecmp($source, $target)
+        $seen = null !== $over || ($touched && !\array_key_exists($target, $queued));
+
+        return !$seen && \mb_strtolower($source) !== \mb_strtolower($target)
             ? static fn (RemoteTransport $transport, \Closure $answered) => $transport->renameOntoNothing($source, $target, $answered)
             : static fn (RemoteTransport $transport, \Closure $answered) => $transport->rename($source, $target, $answered);
     }

@@ -250,8 +250,27 @@ final class FtpTransportTest extends TestCase
 
         $this->assertSame('README.md is on the server: not moved over', $this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('mine.txt', to: 'README.md', done: $done)));
         $this->assertSame(["# hi\n", 'mine'], [\file_get_contents($this->server->path('README.md')), \file_get_contents($this->server->path('mine.txt'))]);
+        \mkdir($this->server->path('folder'));
+        \symlink('/nonexistent', $this->server->path('dangling'));
+        foreach (['folder', 'dangling'] as $there) {
+            $this->assertSame(
+                "{$there} is on the server: not moved over",
+                $this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('mine.txt', to: $there, done: $done)),
+                'what HEAD cannot see',
+            );
+        }
         $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('mine.txt', to: 'deep/mine.txt', done: $done)));
         $this->assertSame('mine', \file_get_contents($this->server->path('deep/mine.txt')), 'its folder not there yet: nothing there, moved');
+        \putenv('FAKE_FTP_DOWN=1');
+        try {
+            $this->assertSame('curl: (7) Failed to connect to example.org port 21', $this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing(
+                'deep/mine.txt',
+                to: 'mine.txt',
+                done: $done,
+            )));
+        } finally {
+            \putenv('FAKE_FTP_DOWN');
+        }
     }
 
     public function testAFailedUploadSaysWhy(): void

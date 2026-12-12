@@ -11,6 +11,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   in a folder never opened or put there since the last look, no longer
   replaces the server's file. Over SSH and FTP the move is refused there, said,
   and the file is kept in Porta, unsent.
+- **SSH:** a folder renamed only in case, on a server whose disk ignores case,
+  is no longer reported as refused after it was renamed.
 - **Language servers:** a numeric key in an `lsp` map, which names no
   language, is skipped.
 

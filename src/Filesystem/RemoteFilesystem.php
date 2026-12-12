@@ -353,6 +353,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             return; // renamed to itself, or outside the project both: nothing moved here
         }
         $over = $this->index->get((string) $target); // what the server holds there — outside: nothing
+        // Asked before what is queued or refused there is dropped below.
+        $move = RemotePaths::move((string) $source, (string) $target, $over, $this->queue->touches((string) $target), $this->uploading);
         if (null !== $target) {
             // Moved over — from here or from outside: a save there still queued is of what is no longer
             // there, one from now on goes after the move, and what was refused or forced there went with it.
@@ -372,8 +374,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->listed = RemotePaths::movedKeys($this->listed, $source, $target);
             $this->wanted = RemotePaths::movedKeys($this->wanted, $source, $target);
             // Asked where it is now within half a minute: its refusals start again there.
-            $moved = RemotePaths::movedKeys($this->retry, $source, $target);
-            $this->retry = \array_replace($moved, \array_map(fn (int $due): int => \min($due, $this->polls + self::RETRY_POLLS), \array_diff_key($moved, $this->retry)));
+            $this->retry = RemotePaths::movedRetries($this->retry, $source, $target, $this->polls + self::RETRY_POLLS);
             $this->unsent = RemotePaths::movedKeys($this->unsent, $source, $target);
             $this->force = RemotePaths::movedKeys($this->force, $source, $target);
             $this->written = RemotePaths::movedKeys($this->written, $source, $target);
@@ -387,7 +388,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $target,
                 // Not settled() — a rename moves the server's file, it does not
                 // send what the server refused of it: that stays unsent.
-                RemotePaths::move($source, $target, $over),
+                $move,
                 fn (string $why, ?string $now) => $this->keep($target, $now, $why),
                 $source,
             );
