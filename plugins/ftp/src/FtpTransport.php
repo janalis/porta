@@ -179,8 +179,10 @@ final class FtpTransport extends CommandTransport
     /**
      * {@see rename()} onto nothing: the folder it lands in is listed, not the
      * name HEAD-asked — HEAD sees neither a folder nor a link to nothing
-     * there. The name as listed, case and all: a server that ignores case
-     * and has another spelling there refuses the RNTO itself. Its folder not
+     * there. Any spelling of it is taken but the file itself, renamed in
+     * case: a daemon on a disk that ignores case renames over another
+     * spelling, and one on a disk that does not is refused a move it could
+     * make — said, nothing lost — only when the other spelling is there. Its folder not
      * listed (9) holds nothing seen. Then RNFR and RNTO only, never {@see
      * replace()}'s set-aside and DELE: what a server refuses to move onto is
      * someone's, and stays.
@@ -189,10 +191,12 @@ final class FtpTransport extends CommandTransport
     public function renameOntoNothing(string $from, string $to, \Closure $done): void
     {
         $dir = \dirname($to);
-        $this->curl(['-X', 'MLSD'], $this->directoryUrl('.' === $dir ? '' : $dir), function (int $code, string $out, string $err) use ($from, $to, $done): void {
+        $itself = \dirname($from) === $dir ? \basename($from) : null;
+        $this->curl(['-X', 'MLSD'], $this->directoryUrl('.' === $dir ? '' : $dir), function (int $code, string $out, string $err) use ($from, $to, $itself, $done): void {
             $names = 0 === $code ? \array_map(static fn (array $typed): string => $typed[1]->name, self::typed($out)) : [];
+            $taken = \array_filter($names, static fn (string $name): bool => $name !== $itself && \mb_strtolower($name) === \mb_strtolower(\basename($to)));
             match (true) {
-                \in_array(\basename($to), $names, strict: true) => $done($to.' is on the server: not moved over'),
+                [] !== $taken => $done($to.' is on the server: not moved over'),
                 \in_array($code, [0, 9], strict: true) => $this->quote($this->moving($from, $to), $done),
                 default => $done(self::failure($code, $err)),
             };

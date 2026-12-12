@@ -252,7 +252,8 @@ final class FtpTransportTest extends TestCase
         $this->assertSame(["# hi\n", 'mine'], [\file_get_contents($this->server->path('README.md')), \file_get_contents($this->server->path('mine.txt'))]);
         \mkdir($this->server->path('folder'));
         \symlink('/nonexistent', $this->server->path('dangling'));
-        foreach (['folder', 'dangling'] as $there) {
+        $this->server->write('Taken.txt', content: 'theirs');
+        foreach (['folder', 'dangling', 'taken.txt'] as $there) {
             $this->assertSame(
                 "{$there} is on the server: not moved over",
                 $this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('mine.txt', to: $there, done: $done)),
