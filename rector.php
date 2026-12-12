@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
 use Rector\Php80\Rector\Ternary\TernaryToNullsafeCoalesceRector;
 use Rector\CodeQuality\Rector\BooleanNot\SimplifyDeMorganBinaryRector;
+use Rector\CodeQuality\Rector\Identical\StrlenZeroToIdenticalEmptyStringRector;
 use Rector\CodeQuality\Rector\ClassMethod\LocallyCalledStaticMethodToNonStaticRector;
 use Rector\CodeQuality\Rector\Concat\DirnameDirConcatStringToDirectStringPathRector;
 use Rector\CodeQuality\Rector\FuncCall\SortCallLikeNamedArgsRector;
@@ -138,10 +139,16 @@ return RectorConfig::configure()
         // Rector 2.7 creates a nullsafe first-class callable that PHP 8.5
         // rejects, and mago cannot narrow the receiver inside lazy arguments
         // of a nullsafe call. Keep those two guarded ternaries.
+        // Rector 2.9 also folds `null === $a->p ? $f($x) : $a->p->m($x)` into
+        // `$a->p?->m($x) ?? $f($x)` where m() is void: both then run.
         TernaryToNullsafeCoalesceRector::class => [
             __DIR__.'/src/Highlight/CodeHighlighterFactory.php',
             __DIR__.'/src/Markdown/Block/OpenBlock.php',
+            __DIR__.'/src/Run/RunController.php',
         ],
+        // Rector 2.9 reads `$offset < \strlen($s)` as `0 < \strlen($s)` and
+        // writes `$s !== ''`: a watcher that never cancels.
+        StrlenZeroToIdenticalEmptyStringRector::class,
         ArrowFunctionDelegatingCallToFirstClassCallableRector::class => [
             __DIR__.'/src/Debug/DebugStateStore.php',
         ],
