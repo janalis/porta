@@ -413,25 +413,22 @@ final class RemotePaths
     }
 
     /**
-     * $source moved to $target on the server: onto a name not seen there —
-     * the index has nothing $over it, and no upload of ours is on its way to
-     * it, $touched with none $queued, not started (the move drops those) —
-     * nothing may be there, and what is is someone else's. One started lands
-     * first: ours to replace. A change of case is the same name, on a server
-     * that ignores case.
-     *
-     * @param array{dir: bool, ...}|null $over
-     * @param array<array-key, int>     $queued uploads not started, by path
+     * $source moved to $target on the server: onto a name not $seen there —
+     * the server never seen to hold it, nor anything under it — nothing may
+     * be there, and what is is someone else's. An upload of ours on its way
+     * there is no proof: one of a new file is refused exactly when theirs is
+     * there, so a move behind it is asked too — refused when ours landed
+     * first, and said. Whether a change of case names the same file is the
+     * transport's to tell.
      *
      * @return \Closure(RemoteTransport, \Closure(?string): void): void
      */
-    public static function move(string $source, string $target, ?array $over, bool $touched, array $queued): \Closure
+    // @mago-expect lint:no-boolean-flag-parameter -- whether the name is seen is the one fact told
+    public static function move(string $source, string $target, bool $seen): \Closure
     {
-        $seen = null !== $over || ($touched && !\array_key_exists($target, $queued));
-
-        return !$seen && \mb_strtolower($source) !== \mb_strtolower($target)
-            ? static fn (RemoteTransport $transport, \Closure $answered) => $transport->renameOntoNothing($source, $target, $answered)
-            : static fn (RemoteTransport $transport, \Closure $answered) => $transport->rename($source, $target, $answered);
+        return $seen
+            ? static fn (RemoteTransport $transport, \Closure $answered) => $transport->rename($source, $target, $answered)
+            : static fn (RemoteTransport $transport, \Closure $answered) => $transport->renameOntoNothing($source, $target, $answered);
     }
 
     /** Whether $transport replaces a folder with one moved onto it; no transport moves nothing, and refuses nothing. */

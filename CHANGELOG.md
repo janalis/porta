@@ -14,7 +14,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **SSH:** a folder renamed only in case, on a server whose disk ignores case,
   is no longer reported as refused after it was renamed.
 - **Language servers:** a numeric key in an `lsp` map, which names no
-  language, is skipped.
+  language, is skipped, and Settings no longer lists it.
 
 ### Added
 

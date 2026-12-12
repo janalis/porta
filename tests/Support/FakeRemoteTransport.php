@@ -158,7 +158,14 @@ final class FakeRemoteTransport extends RemoteTransport
                 new Filesystem()->remove($this->at($to)); // a folder replaced, as ssh's set aside and removed
             }
 
-            return \file_exists($this->at($from)) && \rename($this->at($from), $this->at($to)) ? null : $from.': no such file';
+            if (!\file_exists($this->at($from))) {
+                return $from.': no such file';
+            }
+            if (!\is_dir(\dirname($this->at($to)))) {
+                \mkdir(\dirname($this->at($to)), recursive: true);
+            } // as ssh's mkdir -p, and FTP's
+
+            return \rename($this->at($from), $this->at($to)) ? null : $from.': not moved';
         });
     }
 
@@ -168,10 +175,11 @@ final class FakeRemoteTransport extends RemoteTransport
     {
         $name = \basename($to);
         $itself = \dirname($from) === \dirname($to) ? \basename($from) : null; // under another case: the same file
-        $there =
-            \file_exists($this->at($to))
-            || \is_link($this->at($to))
-            || ($this->ignoresCase && [] !== \array_filter(RemotePaths::names(\dirname($this->at($to))), static fn (string $entry): bool => $entry !== $itself && 0 === \strcasecmp($entry, $name)));
+        // By the folder's entries, not the disk this test runs on, which may ignore case on its own.
+        $there = [] !== \array_filter(
+            RemotePaths::names(\dirname($this->at($to))),
+            fn (string $entry): bool => $entry === $name || ($this->ignoresCase && $entry !== $itself && 0 === \strcasecmp($entry, $name)),
+        );
         $there ? $this->answer('rename', $from.' '.$to, $done, static fn (): string => $to.' is on the server: not moved over') : $this->rename($from, $to, $done);
     }
 

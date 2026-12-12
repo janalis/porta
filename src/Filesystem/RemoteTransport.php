@@ -98,6 +98,8 @@ abstract class RemoteTransport
      * when something is, nothing moves and the answer says so. Core says it,
      * and keeps the moved file here, unsent. By default a plain rename: a
      * transport that cannot tell moves over what is there, as it always did.
+     * A change of case only is asked here too: on a server that ignores case,
+     * what is at $to may be $from itself, which is no refusal.
      *
      * @param \Closure(?string): void $done null on success
      */

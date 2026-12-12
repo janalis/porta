@@ -591,8 +591,9 @@ final readonly class IdeConfig
         }
 
         $servers = [];
-        foreach (\array_keys($lsp) as $language) {
-            $servers[(string) $language] = self::commandString($lsp[$language]);
+        // A key like "0" is decoded as an int: it names no language, as ServerLocator skips it.
+        foreach (\array_filter(\array_keys($lsp), \is_string(...)) as $language) {
+            $servers[$language] = self::commandString($lsp[$language]);
         }
 
         return $servers;

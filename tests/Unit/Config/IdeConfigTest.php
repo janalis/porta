@@ -484,12 +484,13 @@ final class IdeConfigTest extends TestCase
     {
         $project = new TempProject(['.porta.json' => \json_encode(
             [
-                'lsp' => ['php' => 'phpactor language-server', 'typescript' => ['node', '/x/tsserver.js', '--stdio']],
+                'lsp' => ['php' => 'phpactor language-server', '0' => 'no-language', 'typescript' => ['node', '/x/tsserver.js', '--stdio']],
             ],
             \JSON_THROW_ON_ERROR,
         )]);
 
         $config = IdeConfig::load($project->dir);
+        $this->assertSame(['php', 'typescript'], \array_keys($config->lspServers), 'a numeric key names no language');
         $this->assertSame('phpactor language-server', $config->lspServers['php']);
         $this->assertSame('node /x/tsserver.js --stdio', $config->lspServers['typescript'], 'argv joined to a command string');
         $this->assertSame([], $config->warnings);
