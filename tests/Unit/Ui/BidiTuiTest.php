@@ -819,7 +819,7 @@ final class BidiTuiTest extends TestCase
      * A subtree a hook lays out before the frame — a view window's live region,
      * in a host the frame never draws — keeps the rects it recorded through the
      * frame, which forgets those of everything under a hidden widget. One taken
-     * out of it meanwhile is not given its rect back.
+     * out of it is not given its rect back.
      */
     public function testASubtreeLaidOutBeforeTheFrameKeepsItsRectsThroughIt(): void
     {
@@ -833,12 +833,13 @@ final class BidiTuiTest extends TestCase
         $kept = $leaf();
         $dropped = $leaf();
         $region = new ContainerWidget()->add($kept)->add($dropped);
-        $tui->add(new ContainerWidget()->setStyle(new Style(hidden: true))->add($region));
-        $tui->keepRectsOf($region);
+        $frame = new ContainerWidget()->add($region);
+        $tui->add(new ContainerWidget()->setStyle(new Style(hidden: true))->add($frame));
+        $tui->keepRectsOf($frame);
         $framed = false;
-        $tui->onBeforeFrame(function () use ($region, &$framed): void {
+        $tui->onBeforeFrame(function () use ($frame, &$framed): void {
             if ($framed) { // as a presenter does: nothing to place it in before the first frame
-                $this->renderer->renderWidgetLines($region, new RenderContext(10, 2));
+                $this->renderer->renderWidgetLines($frame, new RenderContext(10, 2));
             }
         });
         $tui->requestRender();
@@ -854,5 +855,9 @@ final class BidiTuiTest extends TestCase
         $tui->processRender();
         $this->assertNull($this->renderer->getWidgetRect($dropped), 'out of the subtree: forgotten');
         $this->assertInstanceOf(WidgetRect::class, $this->renderer->getWidgetRect($kept));
+        $frame->remove($region); // the window closed
+        $tui->requestRender(force: true);
+        $tui->processRender();
+        $this->assertNull($this->renderer->getWidgetRect($kept), 'nor anything once out of it');
     }
 }

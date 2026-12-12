@@ -62,8 +62,11 @@ final class BidiTui extends Tui implements FrameHooks
     /** @var list<callable(): void> fired before every frame renders (both render paths) */
     private array $onBeforeFrame = [];
 
-    /** @var list<AbstractWidget> subtrees a hook lays out before the frame, whose rects the frame keeps */
+    /** @var list<AbstractWidget> subtrees laid out off the frame, whose rects it keeps */
     private array $keptRects = [];
+
+    /** The renderer's position tracker, read once: it has no public setter. */
+    private ?PositionTracker $positionTracker = null;
 
     /** A same-iteration tick is already queued — a request burst queues exactly one. */
     private bool $immediateTickQueued = false;
@@ -270,7 +273,15 @@ final class BidiTui extends Tui implements FrameHooks
         $this->onBeforeFrame[] = $hook;
     }
 
-    #[\Override]
+    /**
+     * Keep through each frame the rects $subtree's widgets recorded when a
+     * before-frame hook laid them out: a view window's live region is laid out
+     * that way, in a host the frame never draws — and the frame forgets the
+     * rects of everything under a hidden widget (symfony/tui 8.2.1), which
+     * left every click and hover in the window hitting nothing. What leaves
+     * the subtree is not kept: a detached widget's rect is forgotten, and it
+     * is no longer walked.
+     */
     public function keepRectsOf(AbstractWidget $subtree): void
     {
         $this->keptRects[] = $subtree;
@@ -299,21 +310,28 @@ final class BidiTui extends Tui implements FrameHooks
 
     /**
      * Put back what the frame forgot: the tracker has no public setter, and the
-     * renderer's own only forgets — {@see FrameHooks::keepRectsOf()} says why.
+     * renderer's own only forgets — {@see keepRectsOf()} says why.
      *
      * @param list<array{AbstractWidget, WidgetRect}> $laidOut
      */
-    private static function putBack(Renderer $renderer, array $laidOut): void
+    private function putBack(Renderer $renderer, array $laidOut): void
     {
         if ([] === $laidOut) {
             return;
         }
+        $this->positionTracker ??= self::trackerOf($renderer);
+        foreach ($laidOut as [$widget, $rect]) {
+            $this->positionTracker->setWidgetRect($widget, $rect);
+        }
+    }
+
+    /** The renderer's private position tracker — failing by name on a tui that renamed or retyped it. */
+    private static function trackerOf(Renderer $renderer): PositionTracker
+    {
         // @mago-expect analysis:mixed-assignment -- a private read: narrowed on the next line
         $tracker = new \ReflectionProperty(Renderer::class, 'positionTracker')->getValue($renderer);
-        \assert($tracker instanceof PositionTracker, description: 'the renderer tracks positions with its own tracker');
-        foreach ($laidOut as [$widget, $rect]) {
-            $tracker->setWidgetRect($widget, $rect);
-        }
+
+        return $tracker instanceof PositionTracker ? $tracker : throw new \LogicException('symfony/tui\'s Renderer no longer holds a PositionTracker: a view window cannot keep its rects');
     }
 
     /**
@@ -561,7 +579,7 @@ final class BidiTui extends Tui implements FrameHooks
         $t0 = null !== $clock ? Clocks::seconds($clock) : 0.0;
         $laidOut = $this->laidOut($renderer);
         $frame = $renderer->renderFrame($root, $columns, $rows);
-        self::putBack($renderer, $laidOut);
+        $this->putBack($renderer, $laidOut);
         // A frame is never taller than the screen. The renderer does not clip:
         // a flex:0 child gets its intrinsic height whatever the terminal has, so
         // the real workbench composes THREE rows — menu bar, main, status bar —

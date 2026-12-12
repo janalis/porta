@@ -133,6 +133,7 @@ final class ViewWindowPresenterTest extends TestCase
             $layout,
             frameHooks: $this->tui,
         );
+        $this->tui->keepRectsOf($frame); // as Ide does
         $this->tui->requestRender(force: true);
         $this->tui->processRender();
         $region = $this->regions->mint('demo');

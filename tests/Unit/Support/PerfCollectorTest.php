@@ -14,7 +14,6 @@ use Revolt\EventLoop;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Tui\Event\InputEvent;
-use Symfony\Component\Tui\Widget\AbstractWidget;
 
 final class PerfCollectorTest extends TestCase
 {
@@ -174,8 +173,6 @@ final class PerfCollectorTest extends TestCase
             {
                 $this->hooks[] = $hook;
             }
-
-            public function keepRectsOf(AbstractWidget $subtree): void {}
         };
 
         $perf = new PerfCollector($this->project->dir, $this->clock, $hooks);

@@ -246,6 +246,8 @@ final class Ide
         $this->layout = $this->service(LayoutController::class);
 
         $this->workspaceLayout->mount($this->tui);
+        // A view window's region is laid out off the frame, in a host the frame never draws: its rects survive the frame.
+        $bidiTui->keepRectsOf($this->workspaceLayout->windowFrame);
         // The chrome roots swept by the live-setting appliers (theme/locale/
         // cursor/tab position) declare themselves with #[AsChromeRoot];
         // ChromeInvalidator injects them as a tagged iterator — no register here.
