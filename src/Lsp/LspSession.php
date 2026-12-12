@@ -185,7 +185,6 @@ final class LspSession
     public function request(string $method, mixed $params, callable $onResult): void
     {
         if (null === $this->client) {
-            // @mago-expect lint:literal-named-argument -- a variadic, which cannot take a named argument: mago#2741
             EventLoop::queue($onResult(...), null, ['code' => -32_800, 'message' => 'The language server stopped']);
 
             return;

@@ -9,10 +9,10 @@ use Porta\Support\Scheduler;
 /** Captures delay timers so a test fires or asserts them deterministically. */
 final class FakeScheduler implements Scheduler
 {
-    /** @var array<string, \Closure> pending timers by id */
+    /** @var array<int|string, \Closure> pending timers by id — PHP keys a numeric id as an int */
     public array $scheduled = [];
 
-    /** @var array<string, float> requested delay seconds by id, kept after firing */
+    /** @var array<int|string, float> requested delay seconds by id, kept after firing */
     public array $delays = [];
 
     /** @var list<string> */

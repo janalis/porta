@@ -122,6 +122,7 @@ final class ServerLocator
             }
         }
 
+        // @mago-expect analysis:invalid-return-statement -- PHP keys a numeric string as an int; a language id never is one
         return $servers;
     }
 

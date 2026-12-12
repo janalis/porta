@@ -38,7 +38,6 @@ final class LineMatch
         $matches = [];
         $count = $this->compiles($fitted) ? \preg_match_all($fitted, $text, $matches, \PREG_OFFSET_CAPTURE) : 0;
 
-        // @mago-expect analysis:docblock-type-mismatch -- PREG_OFFSET_CAPTURE makes each match [text, offset]; mago types it as a string
         /** @var list<array{string, int}> $all */
         $all = $matches[0] ?? [];
 

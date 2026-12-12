@@ -99,7 +99,7 @@ final class SettingsViewController implements ContributedView
                 ->onLink($storeController->openLink(...))
                 ->onAsset(function (string $url, bool $image) use ($storeController): void {
                     $storeController->asset($url, $image, function (string $url, ?string $body): void {
-                        $this->store?->setAsset($url, $body);
+                        $this->store->setAsset($url, $body);
                         $this->host->invalidate();
                     });
                 })

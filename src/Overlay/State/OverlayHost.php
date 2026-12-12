@@ -600,6 +600,8 @@ final class OverlayHost
         match (true) {
             $closes => $this->closeOverlay(),
             null !== $item => $this->pick($overlay, $item),
+            // @mago-expect analysis:possibly-null-property-access -- the arm's own condition says $box is not null
+            // @mago-expect analysis:possibly-null-operand -- the same
             null !== $box && 0 !== $cue => $this->reselect($overlay, LiveRows::within($matching, \max(0, \min($count - 1, $overlay['selected'] + ($cue * $box->count))), $cue)),
             default => null,
         };

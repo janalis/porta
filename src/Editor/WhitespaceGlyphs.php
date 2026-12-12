@@ -123,6 +123,7 @@ final class WhitespaceGlyphs
             $col = $stop;
         }
 
+        // @mago-expect analysis:invalid-return-statement -- mago 1.65 widens the loop's writes of the two constants to int<min, 2>
         return $columns;
     }
 }

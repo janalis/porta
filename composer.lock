@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "9a49a58044828cf76e391d4b73ee8dd0",
+    "content-hash": "88cfc552290bf6ecbd5ea262b31ba647",
     "packages": [
         {
             "name": "composer/semver",
@@ -2713,16 +2713,16 @@
         },
         {
             "name": "carthage-software/mago",
-            "version": "1.60.2",
+            "version": "1.65.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/carthage-software/mago.git",
-                "reference": "3de548f9607a8d8d071f6e0deb2a0023107b8848"
+                "reference": "899c01112212046842f3e83dc4503d1f1c068215"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/carthage-software/mago/zipball/3de548f9607a8d8d071f6e0deb2a0023107b8848",
-                "reference": "3de548f9607a8d8d071f6e0deb2a0023107b8848",
+                "url": "https://api.github.com/repos/carthage-software/mago/zipball/899c01112212046842f3e83dc4503d1f1c068215",
+                "reference": "899c01112212046842f3e83dc4503d1f1c068215",
                 "shasum": ""
             },
             "require": {
@@ -2765,7 +2765,7 @@
             ],
             "support": {
                 "issues": "https://github.com/carthage-software/mago/issues",
-                "source": "https://github.com/carthage-software/mago/tree/1.60.2"
+                "source": "https://github.com/carthage-software/mago/tree/1.65.1"
             },
             "funding": [
                 {
@@ -2773,7 +2773,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-16T02:22:34+00:00"
+            "time": "2026-12-06T15:37:21+00:00",
+            "published-time": "2026-12-06T15:37:47+00:00"
         },
         {
             "name": "colinodell/json5",

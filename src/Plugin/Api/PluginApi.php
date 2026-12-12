@@ -1153,8 +1153,8 @@ final class PluginApi
         if ($this->drained) {
             throw new PluginException('Markdown fences must be registered during activate()');
         }
-        // @mago-expect analysis:impossible-condition -- the docblock is the contract; a plugin is not bound by it, so the guard enforces it at run time
-        // @mago-expect analysis:redundant-comparison -- the same guard
+        // @mago-expect analysis:docblock-type-contradiction -- the docblock is the contract; a plugin is not bound by it, so the guard enforces it at run time
+        // @mago-expect analysis:redundant-condition-given-docblock-type -- the same guard
         if ([] === $languages) {
             throw new PluginException('Markdown fence languages must not be empty');
         }

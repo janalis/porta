@@ -133,7 +133,6 @@ final class DebugPanelWidget extends DockPanelWidget implements FocusableInterfa
                 ? ['debug_pause' => '%key% pause', 'debug_stop' => '%key% stop']
                 : ['debug_step_over' => '%key% over', 'debug_step_into' => '%key% into', 'debug_step_out' => '%key% out', 'debug_continue' => '%key% resume', 'debug_stop' => '%key% stop'],
             fn (string $message, string $key): string => $this->translator->trans($message, ['%key%' => $key]),
-            // @mago-expect lint:literal-named-argument -- a variadic, which cannot take a named argument: mago#2741
             ' · ',
             $this->ideKeys,
         );

@@ -66,6 +66,7 @@ final class EditorRenderer
         }
 
         $open = $isOpen ? $char : \array_search($char, $pairs, strict: true);
+        // @mago-expect analysis:possibly-false-array-index -- $char is one of the values, so it is found
         $close = $pairs[$open];
         $direction = $isOpen ? 1 : -1;
 

@@ -51,7 +51,7 @@
         "ext-simplexml": "*",
         "behat/behat": "^4.0",
         "brianium/paratest": "^7.23",
-        "carthage-software/mago": "1.60.*",
+        "carthage-software/mago": "1.65.*",
         "infection/infection": "^0.35.4",
         "janalis/custos": "^0.2.5",
         "janalis/tuink": "^0.1",
