@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Porta\Editor\BufferManager;
 use Porta\Filesystem\ProjectLocation;
 use Porta\Filesystem\RemoteFilesystem;
+use Porta\Filesystem\RemotePaths;
 use Porta\Filesystem\RemoteSpec;
 use Porta\Filesystem\RemoteTransport;
 use Porta\Filesystem\RemoteTransportSource;
@@ -177,10 +178,40 @@ final class RemoteNewFilesTest extends TestCase
         $outside->write('in.md', content: 'from outside');
         $files->rename($outside->path('in.md'), $this->cache->path('README2.md'));
         $this->server->write('README3.md', content: 'theirs');
+        $files->found(['README3.md'], asked: 0); // seen here: the user's answer is to replace it
         $files->rename($this->cache->path('README2.md'), $this->cache->path('README3.md'), overwrite: true); // a move here replaces: not new
 
         $this->assertSame('from outside', \file_get_contents($this->server->path('README3.md')));
         $this->assertSame('⇅ example.org ⇡3', $files->statusCells()[0]->text, 'the two copies and the move in kept here');
+    }
+
+    /**
+     * Moved onto a name this side never saw the server hold — a folder never
+     * listed, or a file it got since — the move is refused there, and said:
+     * theirs is not replaced without a word. A name it knows is replaced, as
+     * the user answered; one differing only in case is the same file.
+     */
+    public function testAMoveOntoANameOnlyTheServerHasIsRefusedThere(): void
+    {
+        $files = $this->files();
+        $files->mkdir($this->cache->path('docs')); // never listed: theirs at docs/a.md unseen
+
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('docs/a.md'));
+
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), 'theirs stands');
+        $this->assertSame('other', \file_get_contents($this->server->path('other.txt')), 'nothing moved there');
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'kept here, unsent');
+        $this->transport->ignoresCase = true;
+        $files->rename($this->cache->path('README.md'), $this->cache->path('Readme.md'), overwrite: true); // here too, a disk may ignore case
+        $this->assertSame(
+            ['Readme.md'],
+            \array_values(\array_filter(RemotePaths::names($this->server->dir), static fn (string $name): bool => 0 === \strncasecmp($name, 'readme', 6))),
+            'a change of case: moved, on a server that ignores case',
+        );
+        $files->mkdir($this->cache->path('docs/b')); // listed: the server's docs/ seen whole
+        $files->listed($this->cache->path('docs'));
+        $files->rename($this->cache->path('Readme.md'), $this->cache->path('docs/a.md'), overwrite: true);
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('docs/a.md')), 'a name it knows: replaced, as the user answered');
     }
 
     public function testAFolderOntoTheServersIsRefusedBeforeAnythingMovesWhereItCannotReplaceOne(): void

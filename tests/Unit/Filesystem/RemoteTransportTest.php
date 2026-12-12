@@ -36,6 +36,31 @@ final class RemoteTransportTest extends TestCase
         $this->assertFalse($bare->replacesFolders());
     }
 
+    /** One that cannot tell whether a name is taken moves onto it as it always did: a plain rename. */
+    public function testARenameOntoNothingIsAPlainOneUnlessTheTransportSaysOtherwise(): void
+    {
+        $renames = new class extends RemoteTransport {
+            use NoOpTransportVerbs;
+
+            /** @var list<string> */
+            public array $moved = [];
+
+            #[\Override]
+            public function rename(string $from, string $to, \Closure $done): void
+            {
+                $this->moved[] = $from.' '.$to;
+                $done(null);
+            }
+        };
+        $answer = 'unanswered';
+
+        $renames->renameOntoNothing('a.md', 'docs/a.md', static function (?string $why) use (&$answer): void {
+            $answer = $why;
+        });
+
+        $this->assertSame([['a.md docs/a.md'], null], [$renames->moved, $answer]);
+    }
+
     /**
      * A transport written before paths could be skipped overrides walk() only:
      * it still walks, and what lies under a skipped path is dropped from its

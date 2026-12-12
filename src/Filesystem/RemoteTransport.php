@@ -93,6 +93,20 @@ abstract class RemoteTransport
     abstract public function rename(string $from, string $to, \Closure $done): void;
 
     /**
+     * {@see rename()} onto a name where core saw nothing on the server — a
+     * folder never listed, a file it got since — so nothing may be there:
+     * when something is, nothing moves and the answer says so. Core says it,
+     * and keeps the moved file here, unsent. By default a plain rename: a
+     * transport that cannot tell moves over what is there, as it always did.
+     *
+     * @param \Closure(?string): void $done null on success
+     */
+    public function renameOntoNothing(string $from, string $to, \Closure $done): void
+    {
+        $this->rename($from, $to, $done);
+    }
+
+    /**
      * Delete $path — with everything in it, when it is a directory.
      *
      * @param \Closure(?string): void $done null on success

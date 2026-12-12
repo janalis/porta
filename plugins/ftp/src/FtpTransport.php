@@ -166,12 +166,32 @@ final class FtpTransport extends CommandTransport
      */
     private function uploadNew(string $path, string $bytes, \Closure $done): void
     {
-        $this->curl(['--head'], $this->url($path), function (int $code, string $out, string $err) use ($path, $bytes, $done): void {
+        $this->whenNothingAt($path, fn () => $this->upload($path, $bytes, $done), static fn () => $done(null), $done);
+    }
+
+    /** {@see rename()} onto nothing: asked as {@see uploadNew()} asks, and refused the same way. */
+    #[\Override]
+    public function renameOntoNothing(string $from, string $to, \Closure $done): void
+    {
+        $this->whenNothingAt($to, fn () => $this->rename($from, $to, $done), static fn () => $done($to.' is on the server: not moved over'), $done);
+    }
+
+    /**
+     * $nothing run when the server has nothing at $path — its folder not
+     * there either (9: no CWD into it) is nothing too — else $there; asked
+     * nothing, the failure goes to $failed.
+     *
+     * @param \Closure(): void        $nothing
+     * @param \Closure(): void        $there
+     * @param \Closure(string): void  $failed
+     */
+    private function whenNothingAt(string $path, \Closure $nothing, \Closure $there, \Closure $failed): void
+    {
+        $this->curl(['--head'], $this->url($path), static function (int $code, string $out, string $err) use ($nothing, $there, $failed): void {
             match (true) {
-                // Its folder not there either (9: no CWD into it) — the upload makes it.
-                \in_array($code, [...self::GONE, 9], strict: true) => $this->upload($path, $bytes, $done),
-                0 === $code => $done(null), // something there: someone else's
-                default => $done(self::failure($code, $err)),
+                \in_array($code, [...self::GONE, 9], strict: true) => $nothing(),
+                0 === $code => $there(), // someone else's
+                default => $failed(self::failure($code, $err)),
             };
         });
     }

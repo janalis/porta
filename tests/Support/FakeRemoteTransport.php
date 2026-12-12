@@ -9,6 +9,7 @@ use Porta\Filesystem\ProjectLocation;
 use Porta\Filesystem\RemoteEntry;
 use Porta\Filesystem\RemoteFile;
 use Porta\Filesystem\RemoteFilesystem;
+use Porta\Filesystem\RemotePaths;
 use Porta\Filesystem\RemoteSpec;
 use Porta\Filesystem\RemoteStamp;
 use Porta\Filesystem\RemoteTransport;
@@ -80,6 +81,9 @@ final class FakeRemoteTransport extends RemoteTransport
 
     /** {@see RemoteTransport::replacesFolders()}: as the ssh plugin's, unless a test says otherwise. */
     public bool $replacesFolders = true;
+
+    /** A server whose disk ignores case (macOS's, Windows'): `A.md` is there when `a.md` is. */
+    public bool $ignoresCase = false;
 
     /** @var list<string> the server's own environment, as its login sets it: `NAME=value` each */
     public array $env = [];
@@ -156,6 +160,18 @@ final class FakeRemoteTransport extends RemoteTransport
 
             return \file_exists($this->at($from)) && \rename($this->at($from), $this->at($to)) ? null : $from.': no such file';
         });
+    }
+
+    /** {@see rename()}, refused when anything is at $to — under any case, on a server that ignores it. */
+    #[\Override]
+    public function renameOntoNothing(string $from, string $to, \Closure $done): void
+    {
+        $name = \basename($to);
+        $there =
+            \file_exists($this->at($to))
+            || \is_link($this->at($to))
+            || ($this->ignoresCase && [] !== \array_filter(RemotePaths::names(\dirname($this->at($to))), static fn (string $entry): bool => 0 === \strcasecmp($entry, $name)));
+        $there ? $this->answer('rename', $from.' '.$to, $done, static fn (): string => $to.' is on the server: not moved over') : $this->rename($from, $to, $done);
     }
 
     #[\Override]

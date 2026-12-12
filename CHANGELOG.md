@@ -5,6 +5,20 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Remote projects:** a file moved onto a name Porta never saw on the server,
+  in a folder never opened or put there since the last look, no longer
+  replaces the server's file. Over SSH and FTP the move is refused there, said,
+  and the file is kept in Porta, unsent.
+- **Language servers:** a numeric key in an `lsp` map, which names no
+  language, is skipped.
+
+### Added
+
+- **Plugin API:** `RemoteTransport::renameOntoNothing()`, a move that is
+  refused when anything is at the target. It defaults to a plain rename.
+
 ## [0.2.3] - 2026-12-12
 
 ### Added

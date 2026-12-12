@@ -243,6 +243,17 @@ final class FtpTransportTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('other.txt'));
     }
 
+    /** Onto nothing, a move is refused over a file there and made where none is. */
+    public function testAMoveOntoNothingIsRefusedOverAFileThere(): void
+    {
+        $this->server->write('mine.txt', content: 'mine');
+
+        $this->assertSame('README.md is on the server: not moved over', $this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('mine.txt', to: 'README.md', done: $done)));
+        $this->assertSame(["# hi\n", 'mine'], [\file_get_contents($this->server->path('README.md')), \file_get_contents($this->server->path('mine.txt'))]);
+        $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('mine.txt', to: 'deep/mine.txt', done: $done)));
+        $this->assertSame('mine', \file_get_contents($this->server->path('deep/mine.txt')), 'its folder not there yet: nothing there, moved');
+    }
+
     public function testAFailedUploadSaysWhy(): void
     {
         $this->server->write('file', content: 'x');

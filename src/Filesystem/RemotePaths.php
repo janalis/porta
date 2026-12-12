@@ -396,6 +396,22 @@ final class RemotePaths
         return $new && $transport->refusesOverwrite() ? RemoteStamp::absent() : $otherwise;
     }
 
+    /**
+     * $source moved to $target on the server: onto a name it was never seen
+     * to hold — $over null — nothing may be there, and what is is someone
+     * else's. A change of case is the same name, on a server that ignores case.
+     *
+     * @param array{dir: bool, ...}|null $over what the index has at $target
+     *
+     * @return \Closure(RemoteTransport, \Closure(?string): void): void
+     */
+    public static function move(string $source, string $target, ?array $over): \Closure
+    {
+        return null === $over && 0 !== \strcasecmp($source, $target)
+            ? static fn (RemoteTransport $transport, \Closure $answered) => $transport->renameOntoNothing($source, $target, $answered)
+            : static fn (RemoteTransport $transport, \Closure $answered) => $transport->rename($source, $target, $answered);
+    }
+
     /** Whether $transport replaces a folder with one moved onto it; no transport moves nothing, and refuses nothing. */
     public static function replacesFolders(?RemoteTransport $transport): bool
     {

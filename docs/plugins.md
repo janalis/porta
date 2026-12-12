@@ -359,7 +359,11 @@ The transport extends `Porta\Filesystem\RemoteTransport`:
   true when `rename()` replaces a folder at the target with the folder moved
   onto it. Without it, core refuses that move before anything moves. Both
   default to false. The SSH transport opts in to both; FTP opts in to the
-  first only.
+  first only. Override `renameOntoNothing($from, $to, $done)` too, so that it
+  refuses, with a failure string, when anything is at `$to`. Core calls it to
+  move a file onto a name it never saw on the server, so a file someone else
+  put there is not replaced without a word. By default it is a plain
+  `rename()`.
 - **Processes:** a transport that drives a command-line tool extends
   `Porta\Filesystem\CommandTransport`. It gets `run()`, `failure()` and
   `close()`.

@@ -387,7 +387,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $target,
                 // Not settled() — a rename moves the server's file, it does not
                 // send what the server refused of it: that stays unsent.
-                static fn (RemoteTransport $transport, \Closure $answered) => $transport->rename($source, $target, $answered),
+                RemotePaths::move($source, $target, $over),
                 fn (string $why, ?string $now) => $this->keep($target, $now, $why),
                 $source,
             );
