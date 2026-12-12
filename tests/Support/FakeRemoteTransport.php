@@ -61,6 +61,9 @@ final class FakeRemoteTransport extends RemoteTransport
     public bool $closed = false;
 
     /** Whether this server answers {@see walk()} — off by default, as a transport that cannot walk is. */
+    /** Lists a folder backwards: a server's order is its own (ext4's is a hash's). */
+    public bool $backwards = false;
+
     public bool $walks = false;
 
     /** While set, the server cannot be reached: every verb answers this. */
@@ -97,6 +100,7 @@ final class FakeRemoteTransport extends RemoteTransport
             }
             $entries = [];
             $names = \scandir($this->at($path));
+            $names = $this->backwards ? \array_reverse(false === $names ? [] : $names) : $names;
             foreach (\array_diff(false === $names ? [] : $names, ['.', '..']) as $name) {
                 $entries[] = new RemoteEntry($name, \is_dir($this->at($path).'/'.$name), $this->listedAs[\ltrim($path.'/'.$name, '/')] ?? $this->stamp($path.'/'.$name));
             }

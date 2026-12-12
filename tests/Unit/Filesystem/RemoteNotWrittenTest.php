@@ -584,6 +584,26 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame(['Could not write docs/a.md'], \array_slice(self::notWritten($log), offset: 1), 'a name not said yet: said');
     }
 
+    /** Named by name, whatever order the server lists them in. */
+    public function testWhatIsNotWrittenIsNamedInOrderWhateverTheServersOrder(): void
+    {
+        $disk = new FailingDisk();
+        $status = new StatusBarWidget();
+        $log = new NotificationLog(new MockClock(), new EventDispatcher());
+        $this->transport->backwards = true;
+        $files = $this->transport->filesystem($this->cache->dir, $status, disk: $disk, log: $log);
+        $disk->fail = ['README.md', 'empty.txt', 'other.txt', 'zz.txt', 'zy.txt'];
+
+        $files->listed($this->cache->dir);
+        $this->assertSame('Could not write README.md, empty.txt, other.txt', $this->flashText($status));
+        $this->server->write('zz.txt', content: 'new there');
+        $this->server->write('zy.txt', content: 'new there');
+        $files->poll(); // the session's first round
+        $files->poll(); // the root listed again, in turn
+
+        $this->assertSame('Could not write zy.txt, zz.txt, README.md, …', \array_last(self::notWritten($log)), 'the news first, each by name');
+    }
+
     public function testANameNotWrittenThenWrittenIsSaidAgainWhenItFailsOnceMore(): void
     {
         $disk = new FailingDisk();

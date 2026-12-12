@@ -360,11 +360,14 @@ final class ProjectSearchRemoteReplaceTest extends TestCase
         $controller->search('^(?:<\?php)?');
         $this->awaitModalShows('a.php');
         $transport->fail['a.php'] = 'permission denied';
-        $controller->replaceAll('#'); // asks first: the server's grep did not run this one, so the list may be short
-        $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'Alt+A again'), what: 'the ask');
-        $transport->fail['a.php'] = 'permission denied'; // a new ask asks for it again: refused again
-
         $controller->replaceAll('#');
+        $row = fn (): string => $this->statusRow($this->statusBar, columns: 300);
+        $this->await(static fn (): bool => \str_contains($row(), 'Alt+A again') || \str_contains($row(), 'Not replaced in'), what: 'the ask, or the refusal');
+        if (\str_contains($row(), 'Alt+A again')) {
+            // A grep with no -P (BSD's) did not run this one, so the list may be short: asked first.
+            $transport->fail['a.php'] = 'permission denied'; // a new ask asks for it again: refused again
+            $controller->replaceAll('#');
+        }
 
         $this->await(fn (): bool => \str_contains($this->statusRow($this->statusBar, columns: 300), 'Not replaced in a.php: they could not be fetched from the server'), what: 'named');
         $this->assertSame('', \file_get_contents($cache->path('a.php')), 'the placeholder untouched');

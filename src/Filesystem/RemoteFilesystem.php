@@ -884,9 +884,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $named = \array_values(\array_filter($failed, \is_string(...)));
         $new = $this->unwrittenNames->say($named, $dir);
         if ([] !== $new) {
+            // By name, news first: a server lists in an order of its own, and an ext4 one in hash order.
             $this->notifier->error($this->translator->trans('Could not write %file%', ['%file%' => RemotePaths::firstFew([
-                ...$new,
-                ...\array_values(\array_diff($named, $new)),
+                ...RemotePaths::sorted($new),
+                ...RemotePaths::sorted(\array_values(\array_diff($named, $new))),
             ])]), slot: self::UNWRITTEN_SLOT);
         }
     }

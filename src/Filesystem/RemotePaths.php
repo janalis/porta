@@ -291,6 +291,20 @@ final class RemotePaths
     }
 
     /**
+     * $paths by byte, whatever the locale.
+     *
+     * @param list<string> $paths
+     *
+     * @return list<string>
+     */
+    public static function sorted(array $paths): array
+    {
+        \sort($paths, \SORT_STRING);
+
+        return $paths;
+    }
+
+    /**
      * The first three of $paths, then `…` if there are more: a toast that
      * names thousands is read by no one.
      *
