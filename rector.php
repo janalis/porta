@@ -148,7 +148,9 @@ return RectorConfig::configure()
         ],
         // Rector 2.9 reads `$offset < \strlen($s)` as `0 < \strlen($s)` and
         // writes `$s !== ''`: a watcher that never cancels.
-        StrlenZeroToIdenticalEmptyStringRector::class,
+        StrlenZeroToIdenticalEmptyStringRector::class => [
+            __DIR__.'/src/Support/AsyncProcess.php',
+        ],
         ArrowFunctionDelegatingCallToFirstClassCallableRector::class => [
             __DIR__.'/src/Debug/DebugStateStore.php',
         ],

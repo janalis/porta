@@ -60,10 +60,10 @@ final class FakeRemoteTransport extends RemoteTransport
 
     public bool $closed = false;
 
-    /** Whether this server answers {@see walk()} — off by default, as a transport that cannot walk is. */
     /** Lists a folder backwards: a server's order is its own (ext4's is a hash's). */
     public bool $backwards = false;
 
+    /** Whether this server answers {@see walk()} — off by default, as a transport that cannot walk is. */
     public bool $walks = false;
 
     /** While set, the server cannot be reached: every verb answers this. */

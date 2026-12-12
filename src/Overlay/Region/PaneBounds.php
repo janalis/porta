@@ -46,13 +46,13 @@ final class PaneBounds
      * Where $pane sits on the screen the last frame drew, clipped to it — or
      * null when it has no place there.
      *
-     * The renderer keeps a widget's rect for as long as the widget lives,
-     * drawn or not, so a rect can describe an older, larger screen: a pane
-     * the layout detached (the tree on a narrow screen) and one that drew no
-     * rows (an edge rule on a compact one) both still report where they sat
-     * before. Folding those in kept a shrunk terminal's bounds at the old
-     * size. A detached pane counts for nothing; any other is clipped to its
-     * root's rect, which every frame rewrites to the screen it drew.
+     * A rect can describe an older, larger screen: symfony/tui forgets the
+     * rect of a widget detached, hidden or laid out in no rows only from
+     * 8.2.1 on, and only on the frame that passes over it — a pane detached
+     * between frames still reports where it sat. Folding those in kept a
+     * shrunk terminal's bounds at the old size. A detached pane counts for
+     * nothing; any other is clipped to its root's rect, which every frame
+     * rewrites to the screen it drew.
      *
      * @return array{int, int, int, int}|null [top, left, bottom, right)
      */

@@ -321,17 +321,21 @@ final class BidiTui extends Tui implements FrameHooks
         }
         $this->positionTracker ??= self::trackerOf($renderer);
         foreach ($laidOut as [$widget, $rect]) {
-            $this->positionTracker->setWidgetRect($widget, $rect);
+            $this->positionTracker?->setWidgetRect($widget, $rect);
         }
     }
 
-    /** The renderer's private position tracker — failing by name on a tui that renamed or retyped it. */
-    private static function trackerOf(Renderer $renderer): PositionTracker
+    /**
+     * The renderer's private position tracker — none from a tui that renamed
+     * or retyped it: a view window then loses its clicks, not the IDE its
+     * frame. The window's E2e tests are what say so, on the bump.
+     */
+    private static function trackerOf(Renderer $renderer): ?PositionTracker
     {
         // @mago-expect analysis:mixed-assignment -- a private read: narrowed on the next line
-        $tracker = new \ReflectionProperty(Renderer::class, 'positionTracker')->getValue($renderer);
+        $tracker = \property_exists(Renderer::class, 'positionTracker') ? new \ReflectionProperty(Renderer::class, 'positionTracker')->getValue($renderer) : null;
 
-        return $tracker instanceof PositionTracker ? $tracker : throw new \LogicException('symfony/tui\'s Renderer no longer holds a PositionTracker: a view window cannot keep its rects');
+        return $tracker instanceof PositionTracker ? $tracker : null;
     }
 
     /**
