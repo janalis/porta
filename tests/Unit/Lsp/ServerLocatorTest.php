@@ -84,6 +84,21 @@ final class ServerLocatorTest extends TestCase
         $this->assertSame(['p-php'], $this->locateWith(['lsp' => 'g-all'], ['lsp' => ['php' => 'p-php']])['php'][0]['command'], 'the project\'s map beats a global single server');
     }
 
+    /**
+     * No language id is a number: a key like "0" — an int once decoded, and
+     * renumbered when the two files' maps are merged — names no language, and
+     * is skipped, so every key handed on is a language's name.
+     */
+    public function testANumericLanguageIdIsSkipped(): void
+    {
+        \putenv('PATH=/nonexistent');
+
+        $servers = $this->locateWith(['lsp' => ['0' => 'g-zero', 'yaml' => 'g-yaml']], ['lsp' => ['7' => 'p-seven', 'php' => 'p-php']]);
+
+        $this->assertSame([], \array_filter(\array_keys($servers), \is_int(...)), 'no numeric key');
+        $this->assertSame([['p-php'], ['g-yaml']], [$servers['php'][0]['command'], $servers['yaml'][0]['command']]);
+    }
+
     public function testOverrideWinsOverEverything(): void
     {
         $project = new TempProject(['.porta.json' => \json_encode(['lsp' => ['php' => 'phpactor language-server']], \JSON_THROW_ON_ERROR)]);

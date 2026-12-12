@@ -91,7 +91,7 @@ final class ServerLocator
      */
     private static function perLanguage(mixed $global, mixed $project, array $pluginServers): array
     {
-        $map = [...self::map($global), ...self::map($project)];
+        $map = \array_replace(self::map($global), self::map($project));
         if ([] === $map) {
             // The historical single-server sources keep their catch-all
             // semantics: one server sees every file.
@@ -104,25 +104,22 @@ final class ServerLocator
         // that language, but the rest keep their default (plugin or auto-detected)
         // — so configuring one language never silently unserves the others.
         $servers = self::effectiveDefaults($pluginServers);
-        // The `(string)` casts below are for the ANALYZER, not the
-        // runtime: a JSON object key like "0" arrives from json_decode as
-        // an int, and PHP normalises a numeric string array key back to
-        // an int anyway — so dropping the cast changes nothing that runs,
-        // and changes the inferred key type from string to array-key.
-        // Mutating them therefore produces equivalent mutants; they are
-        // not a coverage gap.
+        // A key like "0" arrives from json_decode as an int: it names no
+        // language, so it is skipped.
         /** @var mixed $command */
         foreach ($map as $language => $command) {
+            if (!\is_string($language)) {
+                continue;
+            }
             if (\is_string($command) && '' !== $command) {
-                $servers[(string) $language] = [self::server(self::split($command))];
+                $servers[$language] = [self::server(self::split($command))];
                 continue;
             }
             if (\is_array($command) && [] !== $command) {
-                $servers[(string) $language] = [self::server(\array_values(\array_map(\strval(...), $command)))];
+                $servers[$language] = [self::server(\array_values(\array_map(\strval(...), $command)))];
             }
         }
 
-        // @mago-expect analysis:invalid-return-statement -- the casts above say why: a numeric language id is keyed as an int, which no language is
         return $servers;
     }
 
