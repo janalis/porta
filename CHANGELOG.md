@@ -15,6 +15,12 @@ versions follow [Semantic Versioning](https://semver.org/).
   is no longer reported as refused after it was renamed.
 - **Language servers:** a numeric key in an `lsp` map, which names no
   language, is skipped, and Settings no longer lists it.
+- **Claude Code:** a change kept that only rewrites line endings is waited
+  for like any other. The next proposal for the file is no longer shown
+  before the CLI's write lands under it, which flagged the file as changed on
+  disk under your edits.
+- **Claude Code:** closing its diff tabs no longer forgets a kept change the
+  CLI has yet to write; only the session going does.
 
 ### Added
 
