@@ -269,10 +269,12 @@ final class FtpTransportTest extends TestCase
         \putenv('FAKE_FTP_MLSD_MISSES='.$misses);
         \putenv('FAKE_FTP_RNTO_KEEPS=1');
         try {
-            $this->assertIsString(
+            $this->assertSame(
+                'curl: (21) QUOT command failed with 550',
                 $this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('deep/mine.txt', to: 'README.md', done: $done)),
                 'not listed, but there: the server refuses',
             );
+            $this->assertFileDoesNotExist($misses, 'the listing missed it');
         } finally {
             if (\is_file($misses)) {
                 \unlink($misses);

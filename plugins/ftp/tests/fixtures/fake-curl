@@ -94,7 +94,7 @@ function quoteCommands(array $commands, string $cwd): void
             'DELE' => (is_file($target) || is_link($target)) && @unlink($target),
             'RNFR' => file_exists($target) && ($from = $target) !== null,
             // FAKE_FTP_RNTO_KEEPS, when set, is a server that refuses RNTO onto anything there.
-            'RNTO' => null !== $from && !(file_exists($target) && '' !== (string) getenv('FAKE_FTP_RNTO_KEEPS')) && @rename($from, $target),
+            'RNTO' => null !== $from && !((file_exists($target) || is_link($target)) && '' !== (string) getenv('FAKE_FTP_RNTO_KEEPS')) && @rename($from, $target),
             default => false,
         };
         if (!$ok && !$optional) {
@@ -132,7 +132,8 @@ if ($opt['upload']) {
         $dots = '' === (string) getenv('FAKE_FTP_DOTS_TYPED') ? ['cdir', 'pdir'] : ['dir', 'dir'];
         $out = "type={$dots[0]};modify=20240101000000; .\r\ntype={$dots[1]};modify=20240101000000; ..\r\n";
         // FAKE_FTP_MLSD_MISSES, when set, is a file naming an entry the next
-        // listing leaves out — a listing that raced its making; then it is gone.
+        // MLSD listing — of any folder — leaves out, as one that raced its
+        // making would; that listing removes the file.
         $missed = '';
         if ('' !== ($misses = (string) getenv('FAKE_FTP_MLSD_MISSES')) && is_file($misses)) {
             $missed = (string) file_get_contents($misses);
