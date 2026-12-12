@@ -16,8 +16,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **Language servers:** a numeric key in an `lsp` map, which names no
   language, is skipped, and Settings no longer lists it.
 - **Claude Code:** pressing Esc in the CLI while Porta shows its proposed
-  change now withdraws the proposal. It stayed on screen, and keeping it left
-  the change unsaved in its tab with nothing written.
+  change now withdraws the proposal and its question, also while a remote
+  file is still being fetched for it. It stayed on screen, and keeping it left
+  the change unsaved in its tab with nothing written. A proposal turned down
+  any other way no longer leaves its Accept/Reject list open either.
 - **Claude Code:** a change kept with only its line endings different from the
   file is waited for until the CLI writes it. The next proposal for the file
   was shown first, and the write landing under it flagged the file as changed
