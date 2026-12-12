@@ -5,6 +5,22 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Claude Code proposals from several sessions** wait their turn: one is
+  shown at a time, in the order they came, and none is answered "rejected"
+  unless you rejected it. A proposal whose file changed while it waited is
+  turned down with a toast saying so, so Claude asks again against the new
+  text.
+- **Find in Files** searches a folder named as its scope with every engine,
+  skips a vendor folder that `composer.json` moves as it skips `vendor/`, and
+  waits for grep in the background instead of on the UI.
+- **Project tools** (phpstan, php-cs-fixer, …) are found where the project's
+  `composer.json`, or Composer's global config, puts its bin folder.
+- **Plugin API:** `PluginApi::projectSearch()` runs Find in Files' engine,
+  on the server for a remote project. A `RemoteTransport` can say it
+  `refusesOverwrite()` and `replacesFolders()`; SSH does both, FTP the first.
+
 ### Changed
 
 - **PHP 8.6** is supported, and CI runs on it. PHP 8.5 still works. On 8.6,
@@ -14,6 +30,34 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **The desktop app** bundles PHP 8.6.0.
 - **The graph viewer** uses viz 0.2.7: native Graphviz layouts follow `dot`
   more closely (ranks, crossings, edge labels), and `clusterrank` is supported.
+- **Replace All** over a list that may be incomplete (the search gave up,
+  passed large files, or a server search failed) asks first and says why.
+- **Search Everywhere and the TODO scan** say what they did not search, as
+  Find in Files does.
+
+### Fixed
+
+- **Remote projects:**
+  - A file made here is no longer written over one someone made at that
+    name on the server meanwhile.
+  - Copies, moves and folder replaces no longer empty or overwrite the
+    server's own files.
+  - A folder the server keeps refusing is retried less and less often and
+    reported once.
+  - A name the cache cannot write is reported once, not on every poll.
+  - Answers about a path moved or removed since they were asked land nowhere.
+- **Find in Files:**
+  - A CRLF line's CR counts as its ending, so `foo$` finds `foo` there.
+  - Lookbehinds, counts and `\p{…}` classes match the same with every grep
+    and PCRE version.
+  - Preserve Case leaves a replacement as typed when the match has no
+    letters.
+  - A grep that stops at a PCRE limit, prints only a login banner, or fails
+    halfway hands the search to the built-in engine, or says its results may
+    be incomplete.
+- **Desktop:**
+  - On macOS the bundled PHP runs PCRE's JIT.
+  - On Windows the WSL relay ends a command whose window went away.
 
 ## [0.2.2] - 2026-11-22
 
