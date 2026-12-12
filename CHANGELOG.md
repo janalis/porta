@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-12
+
 ### Added
 
 - **Claude Code proposals from several sessions** wait their turn: one is
