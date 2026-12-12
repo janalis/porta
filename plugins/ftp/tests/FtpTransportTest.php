@@ -264,6 +264,23 @@ final class FtpTransportTest extends TestCase
         $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('MINE.txt', to: 'mine.txt', done: $done)));
         $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('mine.txt', to: 'deep/mine.txt', done: $done)));
         $this->assertSame('mine', \file_get_contents($this->server->path('deep/mine.txt')), 'its folder not there yet: nothing there, moved');
+        $misses = $this->server->dir.'.misses';
+        \file_put_contents($misses, data: 'README.md');
+        \putenv('FAKE_FTP_MLSD_MISSES='.$misses);
+        \putenv('FAKE_FTP_RNTO_KEEPS=1');
+        try {
+            $this->assertIsString(
+                $this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('deep/mine.txt', to: 'README.md', done: $done)),
+                'not listed, but there: the server refuses',
+            );
+        } finally {
+            if (\is_file($misses)) {
+                \unlink($misses);
+            } // read by the listing it misses from: gone unless the test failed first
+            \putenv('FAKE_FTP_MLSD_MISSES');
+            \putenv('FAKE_FTP_RNTO_KEEPS');
+        }
+        $this->assertSame(["# hi\n", 'mine'], [\file_get_contents($this->server->path('README.md')), \file_get_contents($this->server->path('deep/mine.txt'))], 'never set aside and removed');
         \putenv('FAKE_FTP_DOWN=1');
         try {
             $this->assertSame('curl: (7) Failed to connect to example.org port 21', $this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing(
