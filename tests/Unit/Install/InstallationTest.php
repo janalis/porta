@@ -149,7 +149,7 @@ final class InstallationTest extends TestCase
         $this->assertSame(InstallMethod::Desktop, $installation->method);
         $this->assertTrue($installation->method->updatesItself(), 'it downloads the package it came as');
         $this->assertSame([], $installation->commands());
-        $this->assertSame(\hash('xxh128', 'PHAR'), $installation->fingerprint());
+        $this->assertSame(\hash('xxh128', data: 'PHAR'), $installation->fingerprint());
         $this->assertSame('', $installation->desktopPackage(), 'a bundle without its marker names no package');
         $this->assertFalse($installation->updatesItself(), 'without it, there is nothing to download');
 

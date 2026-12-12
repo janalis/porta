@@ -32,7 +32,7 @@ foreach (readFrames($in) as $message) {
         $cwd = getcwd();
         $root = false === $cwd ? null : $cwd;
         if (str_starts_with($uri, 'file://')) {
-            $root = rawurldecode(substr($uri, 7));
+            $root = rawurldecode(substr($uri, offset: 7));
         }
     }
     match ($method) {

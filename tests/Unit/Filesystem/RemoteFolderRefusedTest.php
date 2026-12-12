@@ -153,7 +153,7 @@ final class RemoteFolderRefusedTest extends TestCase
         $files = $this->refusing('Access denied');
         $this->gaps($files, asks: 3);
         $this->refusal = null;
-        \file_put_contents($this->cache->path('docs/mine.txt'), 'the user\'s');
+        \file_put_contents($this->cache->path('docs/mine.txt'), data: 'the user\'s');
         new Filesystem()->remove($this->server->path('docs'));
         $files->poll(); // the root's listing: docs gone there, kept here for the user's
         $this->server->write('docs/a.md', content: 'a');

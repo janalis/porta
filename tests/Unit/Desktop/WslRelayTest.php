@@ -68,7 +68,7 @@ final class WslRelayTest extends TestCase
     /** @param list<string> $command */
     private function relay(array $command, int $columns = 100, int $rows = 30): void
     {
-        $relay = \dirname(__DIR__, 3).'/desktop/runtime/wsl-relay.php';
+        $relay = \dirname(__DIR__, levels: 3).'/desktop/runtime/wsl-relay.php';
         $process = \proc_open(
             [...LoginEnvironment::bareProcess((string) \ini_get('extension_dir')), $relay, (string) $columns, (string) $rows, ...$command],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
@@ -146,7 +146,7 @@ final class WslRelayTest extends TestCase
         }
         foreach ($pids as $each) {
             \preg_match_all('/^(State|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt):.*$/m', $read("/proc/{$each}/status"), $lines);
-            $report .= \sprintf("%d %s wchan=%s\n  %s\n", $each, \str_replace("\0", ' ', $read("/proc/{$each}/cmdline")), $read("/proc/{$each}/wchan"), \implode("\n  ", $lines[0]));
+            $report .= \sprintf("%d %s wchan=%s\n  %s\n", $each, \str_replace("\0", replace: ' ', subject: $read("/proc/{$each}/cmdline")), $read("/proc/{$each}/wchan"), \implode("\n  ", $lines[0]));
         }
         \stream_set_blocking($this->pipes[2], enable: false);
 

@@ -444,7 +444,7 @@ final class RemoteIndexTest extends TestCase
         $dir = new TempProject(['old' => 'stale']);
 
         new RemoteIndex($dir->dir)->open(); // a session that never saves
-        \file_put_contents($dir->path('new'), 'mine'); // made between
+        \file_put_contents($dir->path('new'), data: 'mine'); // made between
 
         $this->assertSame(['new'], new RemoteIndex($dir->dir)->theUsers(['old', 'new']));
     }
@@ -660,7 +660,7 @@ final class RemoteIndexTest extends TestCase
         $dir = new TempProject(['.porta/remote-index-lost.json' => '["x"]']); // the index gone, nothing here
         new RemoteIndex($dir->dir)->open(); // a session that never saves
 
-        \file_put_contents($dir->path('x'), 'mine');
+        \file_put_contents($dir->path('x'), data: 'mine');
 
         $this->assertSame(['x'], new RemoteIndex($dir->dir)->theUsers(['x']));
     }
@@ -700,7 +700,7 @@ final class RemoteIndexTest extends TestCase
         $dir = new TempProject();
         new RemoteIndex($dir->dir)->open();
 
-        \file_put_contents($dir->path('x'), 'mine');
+        \file_put_contents($dir->path('x'), data: 'mine');
 
         $this->assertSame(['x'], new RemoteIndex($dir->dir)->theUsers(['x']));
     }

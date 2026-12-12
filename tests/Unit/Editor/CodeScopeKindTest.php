@@ -25,7 +25,7 @@ final class CodeScopeKindTest extends TestCase
             '-d',
             'display_errors=stderr',
             '-r',
-            \sprintf('require %s; %s::cases();', \var_export(\dirname(__DIR__, 3).'/vendor/autoload.php', return: true), CodeScopeKind::class),
+            \sprintf('require %s; %s::cases();', \var_export(\dirname(__DIR__, levels: 3).'/vendor/autoload.php', return: true), CodeScopeKind::class),
         ]);
         $load->mustRun();
 

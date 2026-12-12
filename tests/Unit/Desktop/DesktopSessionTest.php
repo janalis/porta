@@ -59,7 +59,7 @@ final class DesktopSessionTest extends TestCase
         yield 'token without the flag' => [[DesktopSession::TOKEN => self::SESSION]];
         yield 'flag switched off' => [[DesktopSession::FLAG => '0', DesktopSession::TOKEN => self::SESSION]];
         yield 'token too short' => [[DesktopSession::FLAG => '1', DesktopSession::TOKEN => 'abc123']];
-        yield 'token not hex' => [[DesktopSession::FLAG => '1', DesktopSession::TOKEN => \str_repeat('z', 32)]];
+        yield 'token not hex' => [[DesktopSession::FLAG => '1', DesktopSession::TOKEN => \str_repeat('z', times: 32)]];
         yield 'token with a trailing newline' => [[DesktopSession::FLAG => '1', DesktopSession::TOKEN => self::SESSION."\n"]];
         yield 'token unset' => [[DesktopSession::FLAG => '1', DesktopSession::TOKEN => false]];
     }

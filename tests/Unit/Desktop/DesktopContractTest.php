@@ -16,7 +16,7 @@ final class DesktopContractTest extends TestCase
     private static function forwarded(): array
     {
         /** @var array{macosForwardedCmdChords: list<array{chord: string, sequence: string}>} $keys */
-        $keys = \json_decode((string) \file_get_contents(\dirname(__DIR__, 3).'/desktop/contract/keys.json'), associative: true, flags: \JSON_THROW_ON_ERROR);
+        $keys = \json_decode((string) \file_get_contents(\dirname(__DIR__, levels: 3).'/desktop/contract/keys.json'), associative: true, flags: \JSON_THROW_ON_ERROR);
 
         return $keys['macosForwardedCmdChords'];
     }
@@ -34,7 +34,7 @@ final class DesktopContractTest extends TestCase
     public function testTheHostsSetTheVariablesPortaReads(): void
     {
         /** @var array{environment: array<string, string>} $protocol */
-        $protocol = \json_decode((string) \file_get_contents(\dirname(__DIR__, 3).'/desktop/contract/protocol.json'), associative: true, flags: \JSON_THROW_ON_ERROR);
+        $protocol = \json_decode((string) \file_get_contents(\dirname(__DIR__, levels: 3).'/desktop/contract/protocol.json'), associative: true, flags: \JSON_THROW_ON_ERROR);
 
         $this->assertSame(
             ['flag' => DesktopSession::FLAG, 'token' => DesktopSession::TOKEN, 'menu' => DesktopSession::MENU, 'appearance' => DesktopSession::APPEARANCE],

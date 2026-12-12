@@ -146,11 +146,11 @@ final class IntelligenceContext implements TuinkAwareContextInterface
         $workspace = $this->getSession()->getWorkspace();
         $workspace->write($path, \strtr($body->getRaw(), [
             '%php%' => \PHP_BINARY,
-            '%support%' => \dirname(__DIR__, 2).'/Support',
+            '%support%' => \dirname(__DIR__, levels: 2).'/Support',
             '%workspace%' => $workspace->path,
         ])
             ."\n");
-        \chmod($workspace->resolve($path), 0o755);
+        \chmod($workspace->resolve($path), permissions: 0o755);
     }
 
     #[Given('the :plugin plugin setting :key is the workspace path :path')]

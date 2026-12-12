@@ -126,7 +126,7 @@ final class DesktopUpdateTest extends TestCase
 
         $this->assertSame('NEW', \file_get_contents($this->disk->path('Applications/Porta.app/Contents/Resources/runtime/porta.phar')));
         $this->assertSame(['curl', 'hdiutil', 'ditto', 'codesign'], $this->names());
-        $this->assertContains(['hdiutil', 'detach', '-quiet'], \array_map(static fn (array $c): array => \array_slice($c, 0, 3), $this->ran), 'the image is put away');
+        $this->assertContains(['hdiutil', 'detach', '-quiet'], \array_map(static fn (array $c): array => \array_slice($c, offset: 0, length: 3), $this->ran), 'the image is put away');
         $this->assertSame(['Porta.app'], \array_values(\array_diff((array) \scandir($this->disk->path('Applications')), ['.', '..'])), 'nothing staged or old is left beside it');
     }
 
@@ -207,9 +207,9 @@ final class DesktopUpdateTest extends TestCase
         $this->install('rpm/porta-desktop/runtime/porta.phar');
 
         $managers = \array_values(\array_filter($this->ran, static fn (array $command): bool => 'pkexec' === $command[0]));
-        $this->assertSame(['pkexec', 'apt-get', 'install', '-y'], \array_slice($managers[0], 0, 4));
+        $this->assertSame(['pkexec', 'apt-get', 'install', '-y'], \array_slice($managers[0], offset: 0, length: 4));
         $this->assertStringEndsWith('/porta-desktop-linux-x86_64.deb', $managers[0][4]);
-        $this->assertSame(['pkexec', 'dnf', 'install', '-y'], \array_slice($managers[1], 0, 4));
+        $this->assertSame(['pkexec', 'dnf', 'install', '-y'], \array_slice($managers[1], offset: 0, length: 4));
     }
 
     public function testARefusedPackageManagerSaysHowToInstallByHand(): void
@@ -258,17 +258,17 @@ final class DesktopUpdateTest extends TestCase
 
         $this->install('Applications/Porta.app/Contents/Resources/runtime/porta.phar');
 
-        $this->assertContains(['hdiutil', 'detach', '-force'], \array_map(static fn (array $c): array => \array_slice($c, 0, 3), $this->ran));
+        $this->assertContains(['hdiutil', 'detach', '-force'], \array_map(static fn (array $c): array => \array_slice($c, offset: 0, length: 3), $this->ran));
         $this->assertSame('NEW', \file_get_contents($this->disk->path('Applications/Porta.app/Contents/Resources/runtime/porta.phar')));
     }
 
     public function testAFolderSwapThatFailsLeavesNothingStaged(): void
     {
-        \chmod($this->disk->path('local'), 0o555);
+        \chmod($this->disk->path('local'), permissions: 0o555);
         try {
             $this->assertFailsWith('', 'local/porta-desktop/runtime/porta.phar');
         } finally {
-            \chmod($this->disk->path('local'), 0o755);
+            \chmod($this->disk->path('local'), permissions: 0o755);
         }
         $this->assertSame(['porta-desktop'], \array_values(\array_diff((array) \scandir($this->disk->path('local')), ['.', '..'])));
     }

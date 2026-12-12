@@ -106,7 +106,7 @@ final class FakeRemoteTransport extends RemoteTransport
             $names = \scandir($this->at($path));
             $names = $this->backwards ? \array_reverse(false === $names ? [] : $names) : $names;
             foreach (\array_diff(false === $names ? [] : $names, ['.', '..']) as $name) {
-                $entries[] = new RemoteEntry($name, \is_dir($this->at($path).'/'.$name), $this->listedAs[\ltrim($path.'/'.$name, '/')] ?? $this->stamp($path.'/'.$name));
+                $entries[] = new RemoteEntry($name, \is_dir($this->at($path).'/'.$name), $this->listedAs[\ltrim($path.'/'.$name, characters: '/')] ?? $this->stamp($path.'/'.$name));
             }
 
             return $entries;

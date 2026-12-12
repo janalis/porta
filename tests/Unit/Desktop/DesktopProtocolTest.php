@@ -45,7 +45,7 @@ final class DesktopProtocolTest extends TestCase
     protected function setUp(): void
     {
         /** @var array{examples: array{token: string, root: string, close: string, ready: string, accepted: string, closing: string, open: string, openPath: string, appearance: string, state: string, notify: string, notifyText: string}} $contract */
-        $contract = \json_decode((string) \file_get_contents(\dirname(__DIR__, 3).'/desktop/contract/protocol.json'), associative: true, flags: \JSON_THROW_ON_ERROR);
+        $contract = \json_decode((string) \file_get_contents(\dirname(__DIR__, levels: 3).'/desktop/contract/protocol.json'), associative: true, flags: \JSON_THROW_ON_ERROR);
         $this->contract = $contract;
         $this->appearanceBefore = \getenv(DesktopSession::APPEARANCE);
     }
@@ -151,7 +151,7 @@ final class DesktopProtocolTest extends TestCase
         $tui = Services::resolve($this->ide, Tui::class);
         $tui->start();
         $this->terminal->clearOutput();
-        $forged = \str_replace($this->contract['examples']['token'], \str_repeat('f', 32), $this->contract['examples']['close']);
+        $forged = \str_replace($this->contract['examples']['token'], \str_repeat('f', times: 32), $this->contract['examples']['close']);
         $event = new InputEvent($forged);
 
         $protocol->onInput($event);
@@ -349,7 +349,7 @@ final class DesktopProtocolTest extends TestCase
         $protocol->detach();
 
         $this->assertStringContainsString(';state;1'."\x1b\\", $this->terminal->getOutput());
-        $this->assertSame(1, \substr_count($this->terminal->getOutput(), ';state;'), 'told once per change, not per poll');
+        $this->assertSame(1, \substr_count($this->terminal->getOutput(), needle: ';state;'), 'told once per change, not per poll');
     }
 
     public function testAFileOfThisProjectOpensHere(): void
@@ -480,7 +480,7 @@ final class DesktopProtocolTest extends TestCase
         $protocol->onInput(new InputEvent($this->contract['examples']['appearance']));
 
         $this->assertSame(['dark'], $themes);
-        $this->assertSame($this->contract['examples']['openPath'], \base64_decode(\explode(';', \rtrim($this->contract['examples']['open'], "\x1b\\"))[4], strict: true));
+        $this->assertSame($this->contract['examples']['openPath'], \base64_decode(\explode(';', \rtrim($this->contract['examples']['open'], characters: "\x1b\\"))[4], strict: true));
         $this->assertMatchesRegularExpression('/;state;\d+\x1b\\\\$/', $this->contract['examples']['state']);
     }
 }

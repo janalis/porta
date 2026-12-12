@@ -51,16 +51,16 @@ final class ProjectDiscoveryTest extends TestCase
 
     public function testTheProjectTouchedLastComesFirst(): void
     {
-        \touch($this->home->path('Sites/shop/composer.json'), 1_000);
-        \touch($this->home->path('code/api/composer.json'), 2_000);
+        \touch($this->home->path('Sites/shop/composer.json'), mtime: 1_000);
+        \touch($this->home->path('code/api/composer.json'), mtime: 2_000);
 
         $this->assertSame([$this->root('code/api'), $this->root('Sites/shop')], $this->found());
     }
 
     public function testATieIsBrokenByPathSoTheOrderIsStable(): void
     {
-        \touch($this->home->path('Sites/shop/composer.json'), 1_000);
-        \touch($this->home->path('code/api/composer.json'), 1_000);
+        \touch($this->home->path('Sites/shop/composer.json'), mtime: 1_000);
+        \touch($this->home->path('code/api/composer.json'), mtime: 1_000);
 
         $expected = [$this->root('Sites/shop'), $this->root('code/api')];
         \sort($expected);

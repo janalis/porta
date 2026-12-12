@@ -43,12 +43,12 @@ final class RemoteUnknownNamesTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir, $status);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('dst'));
-        \file_put_contents($this->cache->path('extra'), 'mine'); // an agent's: never known
-        \file_put_contents($this->cache->path('dst/extra'), 'mine too');
+        \file_put_contents($this->cache->path('extra'), data: 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('dst/extra'), data: 'mine too');
         $this->server->write('extra/x.md', content: 'theirs');
         $this->server->write('dst/extra/y.md', content: 'theirs');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // every folder in turn
         }
 
@@ -60,7 +60,7 @@ final class RemoteUnknownNamesTest extends TestCase
     public function testAnIndexReadBackKnowsTheRootSoTheUsersFileThereIsKept(): void
     {
         $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir); // a session before: kept
-        \file_put_contents($this->cache->path('extra'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('extra'), data: 'mine'); // an agent's: never known
         $this->server->write('extra/x.md', content: 'theirs');
 
         $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir);
@@ -97,7 +97,7 @@ final class RemoteUnknownNamesTest extends TestCase
         \mkdir($this->cache->path('build')); // an agent's: never known, nothing in it
         $this->server->write('build', content: 'theirs');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -109,7 +109,7 @@ final class RemoteUnknownNamesTest extends TestCase
     {
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir); // dst known: a folder, never listed
-        \file_put_contents($this->cache->path('dst/extra'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('dst/extra'), data: 'mine'); // an agent's: never known
         $this->server->write('dst/extra/y.md', content: 'theirs');
 
         $files->listed($this->cache->path('dst'));
@@ -124,7 +124,7 @@ final class RemoteUnknownNamesTest extends TestCase
         $this->cache->write('.DS_Store', content: 'the Finder\'s');
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
-        \file_put_contents($this->cache->path('dst/extra'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('dst/extra'), data: 'mine'); // an agent's: never known
         $this->server->write('dst/extra/y.md', content: 'theirs');
 
         $files->listed($this->cache->path('dst'));
@@ -147,7 +147,7 @@ final class RemoteUnknownNamesTest extends TestCase
     {
         $this->cache->write('old', content: 'stale: a session\'s whose index was lost');
         $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir); // the root listed since
-        \file_put_contents($this->cache->path('extra'), 'mine'); // an agent's, between the sessions
+        \file_put_contents($this->cache->path('extra'), data: 'mine'); // an agent's, between the sessions
         $this->server->write('extra/x.md', content: 'theirs');
 
         $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir);
@@ -161,10 +161,10 @@ final class RemoteUnknownNamesTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $files->mkdir($this->cache->path('new')); // nothing in it stale
-        \file_put_contents($this->cache->path('new/notes'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('new/notes'), data: 'mine'); // an agent's: never known
         $this->server->write('new/notes/y.md', content: 'theirs');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -177,7 +177,7 @@ final class RemoteUnknownNamesTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         \mkdir($this->cache->path('b')); // made since: copied here, say
-        \file_put_contents($this->cache->path('b/x'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('b/x'), data: 'mine'); // an agent's: never known
         $this->server->write('b/x/y.md', content: 'theirs');
 
         $files->listed($this->cache->path('b'));
@@ -216,7 +216,7 @@ final class RemoteUnknownNamesTest extends TestCase
         $this->transport->filesystem($this->cache->dir)->listed($this->cache->dir); // lost: marked
         \array_map(fn (string $name) => new Filesystem()->remove($this->cache->path($name)), ['old', 'README.md', 'docs', 'dst', '.porta/remote-index.json']);
         $files = $this->transport->filesystem($this->cache->dir); // nothing here to be stale, the old mark left
-        \file_put_contents($this->cache->path('old'), 'mine'); // an agent's, at a name the old mark says
+        \file_put_contents($this->cache->path('old'), data: 'mine'); // an agent's, at a name the old mark says
         $this->server->write('old/x.md', content: 'theirs');
 
         $files->listed($this->cache->dir);
@@ -238,7 +238,7 @@ final class RemoteUnknownNamesTest extends TestCase
     {
         $this->cache->write('old', content: 'stale');
         $files = $this->transport->filesystem($this->cache->dir); // opening: what stands here taken now
-        \file_put_contents($this->cache->path('config'), 'mine'); // an agent's, before the first listing
+        \file_put_contents($this->cache->path('config'), data: 'mine'); // an agent's, before the first listing
         $this->server->write('config/x.md', content: 'theirs');
 
         $files->listed($this->cache->dir);
@@ -287,7 +287,7 @@ final class RemoteUnknownNamesTest extends TestCase
         $files->listed($this->cache->dir);
         $files->poll(); // the walk: dst and all in it
         $this->turn();
-        \file_put_contents($this->cache->path('dst/extra'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('dst/extra'), data: 'mine'); // an agent's: never known
         $this->server->write('dst/extra/y.md', content: 'theirs');
 
         $files->listed($this->cache->path('dst'));
@@ -300,10 +300,10 @@ final class RemoteUnknownNamesTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $files->mkdir($this->cache->path('made')); // all of what is in it ours
-        \file_put_contents($this->cache->path('made/extra'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('made/extra'), data: 'mine'); // an agent's: never known
         $this->server->write('made/extra/y.md', content: 'theirs');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -316,10 +316,10 @@ final class RemoteUnknownNamesTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir);
         new Filesystem()->remove($this->cache->path('d')); // gone outside Porta
         $files->mkdir($this->cache->path('d')); // made where nothing stood: nothing in it stale
-        \file_put_contents($this->cache->path('d/x'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('d/x'), data: 'mine'); // an agent's: never known
         $this->server->write('d/x/y.md', content: 'theirs');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -333,10 +333,10 @@ final class RemoteUnknownNamesTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir);
         new Filesystem()->remove($this->cache->path('d')); // gone outside Porta
         $files->copy($this->cache->path('src'), $this->cache->path('d')); // made where nothing stood
-        \file_put_contents($this->cache->path('d/x'), 'mine'); // an agent's: never known
+        \file_put_contents($this->cache->path('d/x'), data: 'mine'); // an agent's: never known
         $this->server->write('d/x/y.md', content: 'theirs');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 

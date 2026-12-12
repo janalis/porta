@@ -28,7 +28,7 @@ final class DesktopRecoveryTest extends TestCase
     {
         $this->disk = new TempProject(['home/.keep' => '', 'shop/a.php' => "<?php\n"]);
         \putenv('PORTA_HOME='.$this->disk->path('home'));
-        $this->desktop = new DesktopSession(active: true, token: \str_repeat('a', 32));
+        $this->desktop = new DesktopSession(active: true, token: \str_repeat('a', times: 32));
     }
 
     private function edited(): BufferManager

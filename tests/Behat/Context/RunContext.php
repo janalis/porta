@@ -15,6 +15,7 @@ use Janalis\Tuink\Context\TuinkAwareContextInterface;
 use Janalis\Tuink\Context\TuinkAwareTrait;
 use PHPUnit\Framework\Assert;
 use Porta\Editor\CoverageMark;
+use Porta\Tests\Support\PngFixture;
 use Porta\Tests\Support\Probe;
 use Porta\Tests\Support\Widgets;
 
@@ -95,7 +96,7 @@ final class RunContext implements TuinkAwareContextInterface
     {
         $raw = \str_replace(
             ['%fakes%', '%workspace%'],
-            [\dirname(__DIR__, 2).'/Support', $this->getSession()->getWorkspace()->path],
+            [\dirname(__DIR__, levels: 2).'/Support', $this->getSession()->getWorkspace()->path],
             $json->getRaw(),
         );
         $this->porta->mergeProjectConfig(self::object(\json_decode($raw, associative: true, flags: \JSON_THROW_ON_ERROR)));
@@ -119,10 +120,10 @@ final class RunContext implements TuinkAwareContextInterface
                 exit($code);
                 PHP_WRAP,
             \PHP_BINARY,
-            \var_export(self::support($fake), true),
+            \var_export(self::support($fake), return: true),
         );
         $workspace->write($path, $script);
-        \chmod($workspace->resolve($path), 0o755);
+        \chmod($workspace->resolve($path), permissions: 0o755);
     }
 
     /**
@@ -147,15 +148,10 @@ final class RunContext implements TuinkAwareContextInterface
     #[Given('an image :file of :width by :height pixels')]
     public function anImage(string $file, int $width, int $height): void
     {
-        $gd = \imagecreatetruecolor($width, $height);
-        \imagefilledrectangle($gd, 0, 0, \intdiv($width, 2) - 1, $height - 1, (int) \imagecolorallocate($gd, 255, 0, 0));
-        \imagefilledrectangle($gd, \intdiv($width, 2), 0, $width - 1, $height - 1, (int) \imagecolorallocate($gd, 0, 0, 255));
-        \ob_start();
-        \imagepng($gd);
         $this
             ->getSession()
             ->getWorkspace()
-            ->write($file, (string) \ob_get_clean());
+            ->write($file, PngFixture::bytes($width, $height, [255, 0, 0], right: [0, 0, 255]));
     }
 
     /**
@@ -167,7 +163,7 @@ final class RunContext implements TuinkAwareContextInterface
         $this
             ->getSession()
             ->getWorkspace()
-            ->write($file, $line."\n".\str_repeat("// padding the file past what the editor takes\n", 50_000));
+            ->write($file, $line."\n".\str_repeat("// padding the file past what the editor takes\n", times: 50_000));
     }
 
     #[When('I note which part of the picture is in view')]
@@ -276,6 +272,6 @@ final class RunContext implements TuinkAwareContextInterface
 
     private static function support(string $file): string
     {
-        return \dirname(__DIR__, 2).'/Support/'.$file;
+        return \dirname(__DIR__, levels: 2).'/Support/'.$file;
     }
 }

@@ -55,7 +55,7 @@ final class RemoteListingOrderTest extends TestCase
         $this->assertDirectoryExists($this->server->path('made'), 'made there');
         $this->assertStringNotContainsString('Cannot read', $this->flashText($status));
         $this->transport->calls = [];
-        foreach (\range(1, 3) as $round) {
+        foreach (\range(1, end: 3) as $round) {
             $files->poll();
         }
         $this->assertContains('list made', $this->transport->calls, 'made, it is in the rotation');
@@ -138,7 +138,7 @@ final class RemoteListingOrderTest extends TestCase
         $this->transport->hold = true;
         $files->rename($this->cache->path('dst'), $this->cache->path('moved')); // its move waits behind the link
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // every folder in turn
             while (\count($this->transport->held) > 1) {
                 \array_pop($this->transport->held)(); // the listings answered, the move still held
@@ -148,7 +148,7 @@ final class RemoteListingOrderTest extends TestCase
         $this->assertNotContains('list moved/sub', $this->transport->calls, 'not there yet: the server would say nothing is');
         $this->transport->release();
         $this->assertDirectoryExists($this->server->path('moved/sub'), 'moved there');
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
         $this->assertContains('list moved/sub', $this->transport->calls, 'moved, it is in the rotation');
@@ -235,7 +235,7 @@ final class RemoteListingOrderTest extends TestCase
         $files->poll();
         $this->assertSame([2], \array_keys($this->transport->calls, 'fetch composer.json', strict: true), 'a change of ours queued: not asked again yet');
         $this->transport->release();
-        foreach (\range(1, 3) as $round) {
+        foreach (\range(1, end: 3) as $round) {
             $files->poll(); // nothing of ours queued: the walk asked again, after what the save asked for
         }
         $this->turn();
@@ -253,7 +253,7 @@ final class RemoteListingOrderTest extends TestCase
         $files->listed($this->cache->path('dst/sub')); // a tree not yet told: asked for, under the move
 
         $this->transport->release();
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -317,7 +317,7 @@ final class RemoteListingOrderTest extends TestCase
         $this->turn();
 
         $this->transport->release();
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -333,7 +333,7 @@ final class RemoteListingOrderTest extends TestCase
         $this->transport->fail['made'] = 'Permission denied';
         $files->mkdir($this->cache->path('made')); // refused: kept here
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 

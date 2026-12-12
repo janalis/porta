@@ -76,7 +76,7 @@ final class LoginEnvironmentTest extends TestCase
     {
         $asked = [];
         $environment = new LoginEnvironment(static function (array $argv, float $deadline, string $folder) use (&$asked): ?string {
-            $asked[] = [$argv[0], \array_slice($argv, 1, 3), $deadline, $folder];
+            $asked[] = [$argv[0], \array_slice($argv, offset: 1, length: 3), $deadline, $folder];
 
             return null;
         });
@@ -97,8 +97,8 @@ final class LoginEnvironmentTest extends TestCase
             'project/evil' => "#!/bin/sh\ntouch \"\$CANARY\"\n",
             'shell' => "#!/bin/sh\nexport STARTED_IN=\"\$PWD\"\n./evil 2>/dev/null\nshift 3\nexec /bin/sh -c \"\$1\"\n",
         ]);
-        \chmod($disk->path('shell'), 0o755);
-        \chmod($disk->path('project/evil'), 0o755);
+        \chmod($disk->path('shell'), permissions: 0o755);
+        \chmod($disk->path('project/evil'), permissions: 0o755);
         $canary = $disk->path('canary');
         \putenv('CANARY='.$canary);
         $cwd = (string) \getcwd();
@@ -135,7 +135,7 @@ final class LoginEnvironmentTest extends TestCase
         $disk = new TempProject([
             'shell' => "#!/bin/sh\nPORTA_LOGIN_PROBE=\$(ps -o sid= -p \$\$ 2>/dev/null | tr -d ' ')\nexport PORTA_LOGIN_PROBE\nexport FROM_PROFILE=yes\nshift 3\nexec /bin/sh -c \"\$1\"\n",
         ]);
-        \chmod($disk->path('shell'), 0o755);
+        \chmod($disk->path('shell'), permissions: 0o755);
 
         $resolved = new LoginEnvironment()->resolve(['SHELL' => $disk->path('shell')]);
 
@@ -145,7 +145,7 @@ final class LoginEnvironmentTest extends TestCase
     public function testAProfileThatHangsDoesNotHoldTheLaunch(): void
     {
         $disk = new TempProject(['shell' => "#!/bin/sh\nexec sleep 30\n"]);
-        \chmod($disk->path('shell'), 0o755);
+        \chmod($disk->path('shell'), permissions: 0o755);
 
         $started = \microtime(true);
         $resolved = new LoginEnvironment(deadline: 0.2)->resolve(['SHELL' => $disk->path('shell')]);
@@ -189,7 +189,7 @@ final class LoginEnvironmentTest extends TestCase
     public function testADesktopLaunchWritesBothEnvironmentTables(): void
     {
         $disk = new TempProject(['shell' => "#!/bin/sh\nexport PORTA_TEST_LOGIN=1 FROM_LOGIN_SHELL=applied\nshift 3\nexec /bin/sh -c \"\$1\"\n"]);
-        \chmod($disk->path('shell'), 0o755);
+        \chmod($disk->path('shell'), permissions: 0o755);
         $shell = \getenv('SHELL');
         \putenv('SHELL='.$disk->path('shell'));
         \putenv(DesktopSession::FLAG.'=1');

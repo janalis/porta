@@ -26,7 +26,7 @@ final class LaunchThemeTest extends TestCase
 
     private static function window(?string $appearance): DesktopSession
     {
-        return new DesktopSession(active: true, token: \str_repeat('a', 32), appearance: $appearance);
+        return new DesktopSession(active: true, token: \str_repeat('a', times: 32), appearance: $appearance);
     }
 
     private function theme(?string $appearance, string $configured = 'dark'): string

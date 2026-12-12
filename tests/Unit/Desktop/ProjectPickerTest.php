@@ -71,7 +71,7 @@ final class ProjectPickerTest extends TestCase
 
     private static function withoutWindowFrames(string $output): string
     {
-        return (string) \preg_replace('/\x1b\]7777;[^\x1b]*\x1b\\\\/', '', $output);
+        return (string) \preg_replace('/\x1b\]7777;[^\x1b]*\x1b\\\\/', replacement: '', subject: $output);
     }
 
     /**
@@ -547,8 +547,8 @@ final class ProjectPickerTest extends TestCase
         $this->assertStringNotContainsString('porta-desktop', $this->terminal->getOutput());
         $this->assertStringContainsString("\x1b[?1000h\x1b[?1006h", $this->terminal->getOutput(), 'clicks are reported while it is up');
         $this->assertGreaterThan(
-            (int) \strrpos($this->terminal->getOutput(), "\x1b[?1000h"),
-            (int) \strrpos($this->terminal->getOutput(), "\x1b[?1000l\x1b[?1006l"),
+            (int) \strrpos($this->terminal->getOutput(), needle: "\x1b[?1000h"),
+            (int) \strrpos($this->terminal->getOutput(), needle: "\x1b[?1000l\x1b[?1006l"),
             'and no longer once it is done',
         );
         $this->assertStringNotContainsString('Choose a folder', $this->screen());
@@ -573,7 +573,7 @@ final class ProjectPickerTest extends TestCase
     public function testAnOpenForWhatIsNotThereOrWithAnotherTokenIsIgnoredAndNeverTyped(): void
     {
         $gone = self::frame('open;'.\base64_encode($this->disk->path('gone')));
-        $forged = self::frame('open;'.\base64_encode($this->disk->path('typed')), \str_repeat('f', 32));
+        $forged = self::frame('open;'.\base64_encode($this->disk->path('typed')), \str_repeat('f', times: 32));
 
         // And one the picker has no use for: the window's close goes the host's own way before ready.
         $this->assertNull($this->pickInAWindow([self::silent($gone), self::silent($forged), self::silent(self::frame('close')), 'q', "\x1b"]));

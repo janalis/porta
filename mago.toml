@@ -442,15 +442,5 @@ halstead = { effort-threshold = 18673, difficulty-threshold = 26, volume-thresho
 # so each is raised to `warning` explicitly, or it would be advice, not a gate.
 assertion-style = { style = "this" }
 yoda-conditions = { enabled = true, level = "warning", mode = "require" }
-# mago 1.60 extended literal-named-argument from function calls to method
-# calls, without the exemptions functions have: it flags literals passed to a
-# `@no-named-arguments` method (all of PHPUnit's Assert API), which the
-# analyzer then refuses named (named-argument-not-allowed), and literals in
-# or before a variadic, which cannot be named at all. Upstream:
-# carthage-software/mago#2741. Every call site that CAN be named was converted
-# (2026-11-16); tests are excluded from this one rule until #2741 ships, when
-# this entry goes and the rule runs on tests again. src/ and every plugin's
-# src/ stay enforced. One literal path per plugin, as for [analyzer].
-literal-named-argument = { exclude = ["tests/", "plugins/assist/tests/", "plugins/composer/tests/", "plugins/custos/tests/", "plugins/diff/tests/", "plugins/ftp/tests/", "plugins/git/tests/", "plugins/graph-viewer/tests/", "plugins/image-viewer/tests/", "plugins/local-history/tests/", "plugins/mcp/tests/", "plugins/phpunit/tests/", "plugins/review/tests/", "plugins/ssh/tests/", "plugins/symfony-lsp/tests/", "plugins/todo/tests/", "plugins/xdebug/tests/"] }
 ambiguous-function-call = { enabled = true, level = "warning" }
 ambiguous-constant-access = { enabled = true, level = "warning" }

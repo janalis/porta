@@ -486,13 +486,13 @@ final class RemoteHitsTest extends TestCase
         $this->files->listed($this->cache->path('src')); // finds theirs: fetched, refused
         $this->transport->calls = [];
 
-        \array_map($this->files->poll(...), \range(1, 6));
+        \array_map($this->files->poll(...), \range(1, end: 6));
 
         $this->assertContains('list src', $this->transport->calls, 'listed again');
         $this->assertNotContains('fetch src/App.php', $this->transport->calls, 'the same stamp: not asked for again');
 
         $this->server->write('src/App.php', content: "<?php // theirs, readable again and longer\n");
-        \array_map($this->files->poll(...), \range(1, 6));
+        \array_map($this->files->poll(...), \range(1, end: 6));
         $this->assertSame("<?php // theirs, readable again and longer\n", \file_get_contents($this->cache->path('src/App.php')), 'a newer stamp is');
     }
 
@@ -548,7 +548,7 @@ final class RemoteHitsTest extends TestCase
 
         $this->transport->release(); // the older one lands
         $this->transport->actNow = false;
-        \array_map($this->files->poll(...), \range(1, 3));
+        \array_map($this->files->poll(...), \range(1, end: 3));
 
         $this->assertSame("<?php // two, longer still\n", \file_get_contents($this->cache->path('src/App.php')));
     }
@@ -560,13 +560,13 @@ final class RemoteHitsTest extends TestCase
         $this->files->listed($this->cache->path('src'));
         $this->files->poll(); // the session's first round: what the walk needs, read once
         $this->server->write('src/App.php', content: "<?php // B, longer\n");
-        \touch($this->server->path('src/App.php'), 1_700_000_000);
-        \array_map($this->files->poll(...), \range(1, 2)); // B, fetched
+        \touch($this->server->path('src/App.php'), mtime: 1_700_000_000);
+        \array_map($this->files->poll(...), \range(1, end: 2)); // B, fetched
         $this->files->dumpFile($this->cache->path('src/App.php'), content: 'mine, D'); // lands as D
 
         $this->server->write('src/App.php', content: "<?php // B, longer\n"); // restored, its time with it
-        \touch($this->server->path('src/App.php'), 1_700_000_000);
-        \array_map($this->files->poll(...), \range(1, 2));
+        \touch($this->server->path('src/App.php'), mtime: 1_700_000_000);
+        \array_map($this->files->poll(...), \range(1, end: 2));
 
         $this->assertSame("<?php // B, longer\n", \file_get_contents($this->cache->path('src/App.php')));
     }
@@ -577,7 +577,7 @@ final class RemoteHitsTest extends TestCase
         $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/B.php'));
 
         $this->transport->release(); // the move, and the fetch it overtook
-        \array_map($this->files->poll(...), \range(1, 2));
+        \array_map($this->files->poll(...), \range(1, end: 2));
 
         $this->assertSame("<?php // theirs, longer\n", \file_get_contents($this->cache->path('src/B.php')));
     }
@@ -589,7 +589,7 @@ final class RemoteHitsTest extends TestCase
         $this->files->rename($this->cache->path('src/B.php'), $this->cache->path('src/App.php')); // back: the server's keeps its time
 
         $this->transport->release();
-        \array_map($this->files->poll(...), \range(1, 2));
+        \array_map($this->files->poll(...), \range(1, end: 2));
 
         $this->assertSame("<?php // theirs, longer\n", \file_get_contents($this->cache->path('src/App.php')));
     }
@@ -602,12 +602,12 @@ final class RemoteHitsTest extends TestCase
         $this->files->poll(); // the session's first round: what the walk needs, read once
         $this->server->write('src/App.php', content: "<?php // theirs, longer\n");
         $this->transport->fail['src/App.php'] = 'Permission denied';
-        \array_map($this->files->poll(...), \range(1, 2));
+        \array_map($this->files->poll(...), \range(1, end: 2));
         $this->transport->fail['src/B.php'] = 'Permission denied';
 
         $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/B.php'));
         $this->transport->calls = [];
-        \array_map($this->files->poll(...), \range(1, 4));
+        \array_map($this->files->poll(...), \range(1, end: 4));
 
         $this->assertCount(1, \array_filter($this->transport->calls, static fn (string $call): bool => 'fetch src/B.php' === $call), 'once, not on every listing');
     }
@@ -623,13 +623,13 @@ final class RemoteHitsTest extends TestCase
         // Both changed there, the same size in the same second: the same stamp.
         $this->server->write('src/App.php', content: "<?php // app, theirs\n");
         $this->server->write('src/B.php', content: "<?php // b, theirs!!\n");
-        \touch($this->server->path('src/App.php'), 1_700_000_000);
-        \touch($this->server->path('src/B.php'), 1_700_000_000);
+        \touch($this->server->path('src/App.php'), mtime: 1_700_000_000);
+        \touch($this->server->path('src/B.php'), mtime: 1_700_000_000);
         $this->transport->fail = ['src/App.php' => 'Permission denied', 'src/B.php' => 'Permission denied'];
-        \array_map($this->files->poll(...), \range(1, 2));
+        \array_map($this->files->poll(...), \range(1, end: 2));
 
         $this->files->rename($this->cache->path('src/App.php'), $this->cache->path('src/B.php'), overwrite: true);
-        \array_map($this->files->poll(...), \range(1, 2));
+        \array_map($this->files->poll(...), \range(1, end: 2));
 
         $this->assertSame("<?php // app, theirs\n", \file_get_contents($this->cache->path('src/B.php')), 'what was refused at B went with it');
     }

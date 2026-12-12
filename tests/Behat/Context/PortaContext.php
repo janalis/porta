@@ -69,7 +69,7 @@ final class PortaContext implements TuinkAwareContextInterface
     public function useBundledPlugins(): void
     {
         $session = $this->getSession();
-        $session->setLaunch($session->getLaunch()->withEnv('PORTA_EMBEDDED_PLUGINS', \dirname(__DIR__, 3).'/plugins'));
+        $session->setLaunch($session->getLaunch()->withEnv('PORTA_EMBEDDED_PLUGINS', \dirname(__DIR__, levels: 3).'/plugins'));
     }
 
     #[Given('it is the first run in this project')]
@@ -95,13 +95,13 @@ final class PortaContext implements TuinkAwareContextInterface
     #[Given('the :name fixture language server is configured')]
     public function theFixtureLanguageServer(string $name): void
     {
-        $this->mergeProjectConfig(['lsp' => \PHP_BINARY.' '.\dirname(__DIR__, 2).'/Support/'.$name.'-lsp-server.php']);
+        $this->mergeProjectConfig(['lsp' => \PHP_BINARY.' '.\dirname(__DIR__, levels: 2).'/Support/'.$name.'-lsp-server.php']);
     }
 
     #[Given('the mock language server is configured')]
     public function theMockLanguageServer(): void
     {
-        $this->mergeProjectConfig(['lsp' => \PHP_BINARY.' '.\dirname(__DIR__, 2).'/Support/mock-lsp-server.php']);
+        $this->mergeProjectConfig(['lsp' => \PHP_BINARY.' '.\dirname(__DIR__, levels: 2).'/Support/mock-lsp-server.php']);
     }
 
     #[Given('a git repository with everything committed')]
@@ -218,7 +218,7 @@ final class PortaContext implements TuinkAwareContextInterface
     {
         $expected = $text->getRaw();
         $this->waitForEditor(
-            static fn (string $doc): bool => \rtrim($doc, "\n") === \rtrim($expected, "\n"),
+            static fn (string $doc): bool => \rtrim($doc, characters: "\n") === \rtrim($expected, characters: "\n"),
             "The editor text differs from:\n".$expected,
         );
     }

@@ -83,7 +83,7 @@ final class PortaCommandTest extends TestCase
                 return 0;
             },
             isInteractive: static fn (): bool => true,
-            env: [DesktopSession::FLAG => '1', DesktopSession::TOKEN => \str_repeat('a', 32), DesktopSession::APPEARANCE => 'light'],
+            env: [DesktopSession::FLAG => '1', DesktopSession::TOKEN => \str_repeat('a', times: 32), DesktopSession::APPEARANCE => 'light'],
         );
 
         new CommandTester($command)->execute(['path' => [$project->dir]]);
@@ -94,7 +94,7 @@ final class PortaCommandTest extends TestCase
 
     public function testTheNextIdeInAWindowStartsInTheLookItLastReported(): void
     {
-        $launched = new DesktopSession(active: true, token: \str_repeat('a', 32), appearance: 'light');
+        $launched = new DesktopSession(active: true, token: \str_repeat('a', times: 32), appearance: 'light');
         $before = \getenv(DesktopSession::APPEARANCE);
         try {
             $next = PortaCommand::handOver($launched, 'dark');
@@ -120,7 +120,7 @@ final class PortaCommandTest extends TestCase
                 return 0;
             },
             isInteractive: static fn (): bool => true,
-            env: [DesktopSession::FLAG => '1', DesktopSession::TOKEN => \str_repeat('a', 32), DesktopSession::APPEARANCE => 'light'],
+            env: [DesktopSession::FLAG => '1', DesktopSession::TOKEN => \str_repeat('a', times: 32), DesktopSession::APPEARANCE => 'light'],
             pickProject: static function () use ($project): string {
                 // As the picker leaves it when the window goes dark under it.
                 \putenv(DesktopSession::APPEARANCE.'=dark');
@@ -763,7 +763,7 @@ final class PortaCommandTest extends TestCase
                 return 0;
             },
             isInteractive: static fn (): bool => $interactive,
-            env: ['PORTA_DESKTOP' => '1', 'PORTA_DESKTOP_TOKEN' => \str_repeat('a', 32)],
+            env: ['PORTA_DESKTOP' => '1', 'PORTA_DESKTOP_TOKEN' => \str_repeat('a', times: 32)],
             pickProject: $pick,
         );
     }

@@ -27,8 +27,8 @@ return static function (VirtualTerminal $terminal, Launch $launch): PortaApplica
     $absolute = array_map(static fn (string $path): string => str_starts_with($path, '/') ? $path : $cwd.'/'.$path, $targets);
     // As git's difftool and mergetool run it: the paths are the files to compare, the project is where it runs
     $tool = match (true) {
-        in_array('--diff', $options, true) => ToolLaunch::diff($absolute[0], $absolute[1]),
-        in_array('--merge', $options, true) => ToolLaunch::merge($absolute[0], $absolute[1], $absolute[2], $absolute[3]),
+        in_array('--diff', $options, strict: true) => ToolLaunch::diff($absolute[0], $absolute[1]),
+        in_array('--merge', $options, strict: true) => ToolLaunch::merge($absolute[0], $absolute[1], $absolute[2], $absolute[3]),
         default => null,
     };
     $workspace = new WorkspaceResolver()->resolve(null !== $tool ? $cwd : $targets[0] ?? $cwd, $cwd);
@@ -46,7 +46,7 @@ return static function (VirtualTerminal $terminal, Launch $launch): PortaApplica
         initialFile: null !== $tool ? null : $workspace->initialFile,
         terminal: $terminal,
         initialLine: $workspace->line,
-        lspDisabled: in_array('--no-lsp', $options, true),
+        lspDisabled: in_array('--no-lsp', $options, strict: true),
         tool: $tool,
         plugins: $plugins,
     );

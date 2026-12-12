@@ -13,7 +13,7 @@ use Porta\Tests\Behat\Catalog\Coverage;
 require __DIR__.'/bootstrap.php';
 
 $features = [];
-$root = dirname(__DIR__, 2);
+$root = dirname(__DIR__, levels: 2);
 $files = new AppendIterator();
 $pluginFeatures = glob($root.'/plugins/*/tests/features', GLOB_ONLYDIR);
 foreach ([__DIR__.'/features', ...(false === $pluginFeatures ? [] : $pluginFeatures)] as $dir) {
@@ -31,7 +31,7 @@ ksort($features);
 
 /** @var array<string, string> $exemptions */
 $exemptions = require __DIR__.'/uncoverable.php';
-$catalog = Catalog::read(dirname(__DIR__, 2).'/plugins');
+$catalog = Catalog::read(dirname(__DIR__, levels: 2).'/plugins');
 $coverage = new Coverage($catalog, $features, $exemptions);
 
 $total = array_sum(array_map(count(...), $catalog));

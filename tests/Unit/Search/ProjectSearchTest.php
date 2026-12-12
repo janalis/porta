@@ -1675,14 +1675,14 @@ final class ProjectSearchTest extends TestCase
         $search = new ProjectSearch('/tmp');
         Probe::set($search, 'grepCheckedTheRule', false);
 
-        $this->assertSame([], TinyBacktrackLimit::run(static fn (): mixed => Probe::invoke($search, 'parse', 'src/A.php:1:'.\str_repeat('a', 16)."!\n", '/^(a+)+$/')));
+        $this->assertSame([], TinyBacktrackLimit::run(static fn (): mixed => Probe::invoke($search, 'parse', 'src/A.php:1:'.\str_repeat('a', times: 16)."!\n", '/^(a+)+$/')));
         $this->assertTrue($search->gaveUp(), 'and the search says it gave up');
     }
 
     /** The same, end to end: grep is handed no -w. */
     public function testAWholeWordRegexThatCannotFinishListsNothingGrepDidNotCheck(): void
     {
-        $project = new TempProject(['src/A.php' => \str_repeat('a', 16)."! a\n"]);
+        $project = new TempProject(['src/A.php' => \str_repeat('a', times: 16)."! a\n"]);
         $search = new ProjectSearch($project->dir);
 
         $this->assertSame([], TinyBacktrackLimit::run(fn (): array => $this->awaitSearch($search, query: '(a+)+$', options: new SearchOptions(regex: true, wholeWord: true))));
@@ -1697,7 +1697,7 @@ final class ProjectSearchTest extends TestCase
     public function testARegexThatCannotFinishIsGrepsLineAndNoBuiltInHit(): void
     {
         // 16: GNU grep -P gives up on 40 (its own backtrack limit); PHP's, at 10, on both.
-        $project = new TempProject(['src/A.php' => \str_repeat('a', 16)."! a\n"]);
+        $project = new TempProject(['src/A.php' => \str_repeat('a', times: 16)."! a\n"]);
         $regex = new SearchOptions(regex: true);
         $search = new ProjectSearch($project->dir);
 
@@ -1732,7 +1732,7 @@ final class ProjectSearchTest extends TestCase
     /** A line past the cap is never listed, so never matched: one that could not finish there gives up nothing shown. */
     public function testALinePastTheCapGivesNothingUp(): void
     {
-        $project = new TempProject(['src/A.php' => \str_repeat("a\n", ProjectSearch::MAX_RESULTS).\str_repeat('a', 16)."! a\n"]);
+        $project = new TempProject(['src/A.php' => \str_repeat("a\n", ProjectSearch::MAX_RESULTS).\str_repeat('a', times: 16)."! a\n"]);
         $search = new ProjectSearch($project->dir);
 
         $results = TinyBacktrackLimit::run(fn (): array => $this->awaitSearch($search, query: '(a+)+$', options: new SearchOptions(regex: true)));
@@ -1756,7 +1756,7 @@ final class ProjectSearchTest extends TestCase
     public function testAFailedMatchKeepsGrepsLine(): void
     {
         $search = new ProjectSearch('/tmp');
-        $results = TinyBacktrackLimit::run(static fn (): mixed => Probe::invoke($search, 'parse', 'src/A.php:1:'.\str_repeat('a', 16)."!\n", '/^(a+)+$/'));
+        $results = TinyBacktrackLimit::run(static fn (): mixed => Probe::invoke($search, 'parse', 'src/A.php:1:'.\str_repeat('a', times: 16)."!\n", '/^(a+)+$/'));
 
         $this->assertSame(['src/A.php'], \array_column($results, 'path'));
         $this->assertTrue($search->gaveUp(), 'said');

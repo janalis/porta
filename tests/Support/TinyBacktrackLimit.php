@@ -23,9 +23,9 @@ final class TinyBacktrackLimit
         $limit = (string) \ini_get('pcre.backtrack_limit');
         $jit = (string) \ini_get('pcre.jit');
         // @mago-expect lint:no-ini-set -- the limit is what is under test, restored below
-        \ini_set('pcre.backtrack_limit', '10');
+        \ini_set('pcre.backtrack_limit', value: '10');
         // @mago-expect lint:no-ini-set -- JIT counts its own way: off, the limit reads the same everywhere
-        \ini_set('pcre.jit', '0');
+        \ini_set('pcre.jit', value: '0');
         try {
             return $run();
         } finally {

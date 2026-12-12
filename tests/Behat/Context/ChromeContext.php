@@ -123,7 +123,7 @@ final class ChromeContext implements TuinkAwareContextInterface
     {
         if (null === $this->home) {
             $home = \sys_get_temp_dir().'/porta-behat-home-'.\bin2hex(\random_bytes(4));
-            new Filesystem()->mirror(\dirname(__DIR__, 2).'/Support/fixtures/home', $home);
+            new Filesystem()->mirror(\dirname(__DIR__, levels: 2).'/Support/fixtures/home', $home);
             $this->home = $home;
             $session = $this->getSession();
             $session->setLaunch($session->getLaunch()->withEnv('PORTA_HOME', $home));
@@ -170,7 +170,7 @@ final class ChromeContext implements TuinkAwareContextInterface
         $session = $this->getSession();
         $expected = $session->getWorkspace()->resolve($path);
         $session->waitUntil(
-            fn (): bool => \rtrim($this->selectedTreePath() ?? '', '/') === \rtrim($expected, '/'),
+            fn (): bool => \rtrim($this->selectedTreePath() ?? '', characters: '/') === \rtrim($expected, characters: '/'),
             fn (): string => \sprintf('The tree has "%s" selected, not "%s".', $this->selectedTreePath() ?? 'nothing', $path),
         );
     }

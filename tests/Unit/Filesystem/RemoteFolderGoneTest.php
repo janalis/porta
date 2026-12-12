@@ -45,7 +45,7 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst'));
         $files->listed($this->cache->path('dst/sub'));
         $files->poll(); // the session's first round
-        \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'an agent\'s'); // deep in folders it knows: never indexed
+        \file_put_contents($this->cache->path('dst/sub/notes.txt'), data: 'an agent\'s'); // deep in folders it knows: never indexed
         \symlink('..', $this->cache->path('dst/up')); // a shell's: a name, never followed
         \unlink($this->cache->path('docs/a.md'));
         \symlink('nowhere', $this->cache->path('docs/link')); // a shell's, dangling
@@ -55,7 +55,7 @@ final class RemoteFolderGoneTest extends TestCase
         new Filesystem()->remove($this->server->path('dst'));
         $disk->failRemove = ['dst/keep.md']; // halfway
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root among the rest, in turn
         }
 
@@ -64,7 +64,7 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertTrue(\is_link($this->cache->path('docs/link')), 'a folder made a file there');
         $this->assertFileExists($this->cache->path('dst/keep.md'), 'could not be removed: still known');
         $disk->failRemove = [];
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
         $this->assertFileDoesNotExist($this->cache->path('dst/keep.md'), 'removed by a later listing');
@@ -74,7 +74,7 @@ final class RemoteFolderGoneTest extends TestCase
         \unlink($this->cache->path('dst/sub/notes.txt')); // the user clears it
         \unlink($this->cache->path('dst/up'));
         \unlink($this->cache->path('docs/link'));
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
         $this->assertDirectoryDoesNotExist($this->cache->path('dst'), 'known still: taken away once the user\'s is gone');
@@ -117,7 +117,7 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertNull($this->index()->get('dst/new'), 'the folder is not known');
         new Filesystem()->remove($this->server->path('dst'));
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root among the rest, in turn
         }
 
@@ -169,15 +169,15 @@ final class RemoteFolderGoneTest extends TestCase
         new Filesystem()->remove($this->cache->path('dst'));
         \unlink($this->server->path('README.md'));
         new Filesystem()->remove($this->server->path('dst'));
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root among the rest: gone there too
         }
         $this->assertSame([], $this->known(['README.md', 'dst']), 'forgotten');
 
-        \file_put_contents($this->cache->path('README.md'), 'the user\'s, made since');
+        \file_put_contents($this->cache->path('README.md'), data: 'the user\'s, made since');
         \mkdir($this->cache->path('dst'));
-        \file_put_contents($this->cache->path('dst/keep.md'), 'the user\'s too');
-        foreach (\range(1, 4) as $round) {
+        \file_put_contents($this->cache->path('dst/keep.md'), data: 'the user\'s too');
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -195,10 +195,10 @@ final class RemoteFolderGoneTest extends TestCase
         \mkdir($this->server->path('dst/new'));
         $files->dumpFile($this->cache->path('dst/new/f.md'), content: 'saved through Porta');
         new Filesystem()->remove($this->cache->path('dst/new'));
-        \file_put_contents($this->cache->path('dst/new'), 'the user\'s, where their folder was');
+        \file_put_contents($this->cache->path('dst/new'), data: 'the user\'s, where their folder was');
         new Filesystem()->remove($this->server->path('dst'));
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -214,7 +214,7 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst/sub'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst/sub'));
-        \file_put_contents($this->cache->path('dst/sub'), 'at a name known: the server\'s, whatever stands there');
+        \file_put_contents($this->cache->path('dst/sub'), data: 'at a name known: the server\'s, whatever stands there');
         new Filesystem()->remove($this->server->path('dst'));
 
         $this->transport->hold = true;
@@ -244,7 +244,7 @@ final class RemoteFolderGoneTest extends TestCase
             }
             new Filesystem()->remove($this->server->path('dst'));
 
-            foreach (\range(1, 4) as $round) {
+            foreach (\range(1, end: 4) as $round) {
                 $files->poll();
             }
 
@@ -262,10 +262,10 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst/sub'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst/sub'));
-        \file_put_contents($this->cache->path('dst/sub'), 'at a name the index knows');
+        \file_put_contents($this->cache->path('dst/sub'), data: 'at a name the index knows');
         new Filesystem()->remove($this->server->path('dst'));
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -282,10 +282,10 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst'));
-        \file_put_contents($this->cache->path('dst'), 'at a name the index knows');
+        \file_put_contents($this->cache->path('dst'), data: 'at a name the index knows');
         new Filesystem()->remove($this->server->path('dst'));
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -300,9 +300,9 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst/sub'));
-        \file_put_contents($this->cache->path('dst/sub'), 'at a name the index knows');
+        \file_put_contents($this->cache->path('dst/sub'), data: 'at a name the index knows');
 
-        foreach (\range(1, 12) as $round) {
+        foreach (\range(1, end: 12) as $round) {
             $files->poll(); // listing after listing
         }
 
@@ -317,7 +317,7 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst'));
-        \file_put_contents($this->cache->path('dst'), 'at a name the index knows');
+        \file_put_contents($this->cache->path('dst'), data: 'at a name the index knows');
         new Filesystem()->remove($this->server->path('dst'));
         $this->transport->hold = true;
         $this->transport->calls = [];
@@ -339,21 +339,21 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst/sub'));
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->cache->path('dst/sub'));
-        \file_put_contents($this->cache->path('dst/sub'), 'at a name the index knows as a folder');
+        \file_put_contents($this->cache->path('dst/sub'), data: 'at a name the index knows as a folder');
         new Filesystem()->remove($this->cache->path('dst/keep.md'));
         new Filesystem()->remove($this->server->path('dst/sub'));
         $this->server->write('dst/sub', content: 'theirs, a file');
         \unlink($this->server->path('dst/keep.md'));
         $this->server->write('dst/keep.md/x.md', content: 'theirs, a folder now'); // and dst/keep.md, a known file gone here
 
-        foreach (\range(1, 12) as $round) {
+        foreach (\range(1, end: 12) as $round) {
             $files->poll();
         }
 
         $this->assertSame('', \file_get_contents($this->cache->path('dst/sub')), 'the server\'s placeholder');
         $this->assertTrue($this->index()->isPlaceholder('dst/sub'), 'a file in the index, not a folder');
         $this->transport->calls = [];
-        foreach (\range(1, 40) as $round) {
+        foreach (\range(1, end: 40) as $round) {
             $files->poll(); // past a retry's wait
         }
         $this->assertNotContains('list dst/sub', $this->transport->calls, 'nor listed any more');
@@ -368,7 +368,7 @@ final class RemoteFolderGoneTest extends TestCase
         $files->poll(); // the session's first round
         $asked = $files->changes(); // the search begins: the server's grep names dst/sub/s.md
         new Filesystem()->remove($this->server->path('dst'));
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // dst taken away here
         }
         $this->assertDirectoryDoesNotExist($this->cache->path('dst'));
@@ -401,7 +401,7 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertStringNotContainsString('dst', $this->flashText($status), 'about a folder no longer one: dropped');
         $this->transport->hold = false;
         $this->transport->calls = [];
-        foreach (\range(1, 40) as $round) {
+        foreach (\range(1, end: 40) as $round) {
             $files->poll(); // past a retry's wait
         }
         $this->assertNotContains('list dst', $this->transport->calls, 'nor asked again');
@@ -415,7 +415,7 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('dst/sub'));
         $files->poll(); // the session's first round
-        \file_put_contents($this->cache->path('dst/mine.txt'), 'the user\'s'); // never known
+        \file_put_contents($this->cache->path('dst/mine.txt'), data: 'the user\'s'); // never known
         new Filesystem()->remove($this->server->path('dst'));
         $this->server->write('dst', content: 'a file now');
         $this->transport->hold = true;
@@ -446,7 +446,7 @@ final class RemoteFolderGoneTest extends TestCase
         \unlink($this->server->path('dst/keep.md'));
         $this->server->write('dst/keep.md/x.md', content: 'a folder now');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -464,11 +464,11 @@ final class RemoteFolderGoneTest extends TestCase
         $files->poll(); // the session's first round
         \unlink($this->cache->path('dst/keep.md'));
         \mkdir($this->cache->path('dst/keep.md'));
-        \file_put_contents($this->cache->path('dst/keep.md/notes'), 'an agent\'s');
+        \file_put_contents($this->cache->path('dst/keep.md/notes'), data: 'an agent\'s');
         \unlink($this->server->path('dst/keep.md'));
         $this->server->write('dst/keep.md/x.md', content: 'a folder now');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -483,15 +483,15 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('dst'));
         $files->poll(); // the session's first round
-        \file_put_contents($this->cache->path('dst/mine.txt'), 'the user\'s'); // never known
+        \file_put_contents($this->cache->path('dst/mine.txt'), data: 'the user\'s'); // never known
         new Filesystem()->remove($this->server->path('dst'));
         $this->server->write('dst', content: 'a file now');
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // refused: dst holds the user's
         }
         $changes = $files->changes();
 
-        foreach (\range(1, 8) as $round) {
+        foreach (\range(1, end: 8) as $round) {
             $files->poll(); // refused again, and again
         }
 
@@ -515,7 +515,7 @@ final class RemoteFolderGoneTest extends TestCase
         \unlink($this->server->path('dst/keep.md'));
         $this->server->write('dst/keep.md/x.md', content: 'a folder now');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
         \fclose($socket);
@@ -533,7 +533,7 @@ final class RemoteFolderGoneTest extends TestCase
         $files->listed($this->cache->path('dst/sub'));
         $this->assertSame('', \file_get_contents($this->cache->path('dst/sub/s.md')), 'landed');
         $files->poll(); // the session's first round
-        \file_put_contents($this->cache->path('dst/mine.txt'), 'the user\'s'); // never known: dst is kept
+        \file_put_contents($this->cache->path('dst/mine.txt'), data: 'the user\'s'); // never known: dst is kept
         new Filesystem()->remove($this->server->path('dst'));
         $this->transport->hold = true;
         $this->transport->calls = [];
@@ -558,7 +558,7 @@ final class RemoteFolderGoneTest extends TestCase
         $files->poll(); // the session's first round
         new Filesystem()->remove($this->server->path('2024'));
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll();
         }
 
@@ -589,7 +589,7 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertStringNotContainsString('dst', $this->flashText($status), 'about a folder no longer one here: dropped');
         $this->transport->hold = false;
         $this->transport->calls = [];
-        foreach (\range(1, 40) as $round) {
+        foreach (\range(1, end: 40) as $round) {
             $files->poll(); // past a retry's wait
         }
 
@@ -609,7 +609,7 @@ final class RemoteFolderGoneTest extends TestCase
         \symlink($outside, $this->cache->path('dst/sub')); // the known folder, a link now
         new Filesystem()->remove($this->server->path('dst'));
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root among the rest, in turn
         }
 
@@ -617,7 +617,7 @@ final class RemoteFolderGoneTest extends TestCase
         $this->assertFalse(\is_link($this->cache->path('dst/sub')), 'a name known: the link taken away, what it reaches left');
         $this->assertSame([], $this->known(['dst']));
         $this->transport->calls = [];
-        foreach (\range(1, 40) as $round) {
+        foreach (\range(1, end: 40) as $round) {
             $files->poll(); // past a retry's wait
         }
         $this->assertSame([], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_contains($call, 'dst'))), 'gone: no longer listed, nor retried');
@@ -636,7 +636,7 @@ final class RemoteFolderGoneTest extends TestCase
         }
         new Filesystem()->remove($this->server->path('dst'));
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root among the rest, in turn
         }
 

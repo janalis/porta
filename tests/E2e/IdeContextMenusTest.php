@@ -626,7 +626,7 @@ final class IdeContextMenusTest extends TestCase
                     $tui->handleInput("\x1b[<2;3;3M"); // right-click A.php
                 },
                 230 => static function ($tui): void {
-                    foreach (\range(1, 6) as $_) {
+                    foreach (\range(1, end: 6) as $_) {
                         $tui->handleInput("\x1b[B"); // down to Rename…
                     }
                     $tui->handleInput("\r");

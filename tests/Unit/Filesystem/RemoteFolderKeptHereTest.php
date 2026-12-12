@@ -44,7 +44,7 @@ final class RemoteFolderKeptHereTest extends TestCase
         $files->listed($this->cache->path('dst'));
         $files->listed($this->cache->path('dst/sub'));
         $files->poll(); // the session's first round
-        \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'the user\'s');
+        \file_put_contents($this->cache->path('dst/sub/notes.txt'), data: 'the user\'s');
         $buffers->open($this->cache->path('dst/sub/notes.txt'), content: 'the user\'s'); // in a tab: its folder polled first
         new Filesystem()->remove($this->server->path('dst'));
         $this->transport->calls = [];
@@ -63,7 +63,7 @@ final class RemoteFolderKeptHereTest extends TestCase
         $said = \count($log->entries());
         $this->transport->calls = [];
 
-        foreach (\range(1, 24) as $round) {
+        foreach (\range(1, end: 24) as $round) {
             $files->listed($this->cache->path('dst')); // the tree, rebuilt: dst still expanded
             $files->listed($this->cache->path('dst/sub'));
             $files->poll();
@@ -74,7 +74,7 @@ final class RemoteFolderKeptHereTest extends TestCase
         $this->assertSame([], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'list dst'))), 'not asked for');
         $this->assertFileExists($this->cache->path('dst/sub/notes.txt'));
         $this->server->write('dst/sub/back.md', content: 'back');
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->listed($this->cache->path('dst'));
             $files->listed($this->cache->path('dst/sub'));
             $files->poll();
@@ -92,7 +92,7 @@ final class RemoteFolderKeptHereTest extends TestCase
         $files->listed($this->cache->path('kept'));
         $files->listed($this->cache->path('kept/sub'));
         $files->poll(); // the session's first round
-        \file_put_contents($this->cache->path('kept/sub/notes.txt'), 'the user\'s');
+        \file_put_contents($this->cache->path('kept/sub/notes.txt'), data: 'the user\'s');
         $buffers->open($this->cache->path('kept/sub/notes.txt'), content: 'the user\'s');
         new Filesystem()->remove($this->server->path('kept'));
         $this->transport->calls = [];
@@ -106,7 +106,7 @@ final class RemoteFolderKeptHereTest extends TestCase
         $said = \count($log->entries());
         $this->transport->calls = [];
 
-        foreach (\range(1, 24) as $round) {
+        foreach (\range(1, end: 24) as $round) {
             $files->poll();
         }
 
@@ -121,7 +121,7 @@ final class RemoteFolderKeptHereTest extends TestCase
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('a'));
         $files->listed($this->cache->path('a/dst'));
-        \file_put_contents($this->cache->path('a/dst/notes.txt'), 'the user\'s');
+        \file_put_contents($this->cache->path('a/dst/notes.txt'), data: 'the user\'s');
         new Filesystem()->remove($this->server->path('a/dst'));
         $this->transport->calls = [];
         $round = 0;
@@ -159,7 +159,7 @@ final class RemoteFolderKeptHereTest extends TestCase
         $said = \count($log->entries());
         $this->transport->calls = [];
 
-        foreach (\range(1, 24) as $round) {
+        foreach (\range(1, end: 24) as $round) {
             $files->poll();
         }
 
@@ -173,7 +173,7 @@ final class RemoteFolderKeptHereTest extends TestCase
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('dst'));
         $files->listed($this->cache->path('dst/sub'));
-        \file_put_contents($this->cache->path('dst/sub/notes.txt'), 'the user\'s');
+        \file_put_contents($this->cache->path('dst/sub/notes.txt'), data: 'the user\'s');
         new Filesystem()->remove($this->server->path('dst'));
         $this->transport->calls = [];
         $round = 0;

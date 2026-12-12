@@ -60,12 +60,12 @@ final class ProjectPickerWidgetTest extends TestCase
         $screen = $this->screen($this->picker());
 
         $this->assertCount(24, $screen);
-        $this->assertSame(\str_repeat(' ', 34).'Porta 1.2.3', \rtrim($screen[1]), 'centred');
+        $this->assertSame(\str_repeat(' ', times: 34).'Porta 1.2.3', \rtrim($screen[1]), 'centred');
         $this->assertSame('A terminal IDE for PHP projects', \trim($screen[2]));
         $this->assertStringStartsWith('        ┏ Open a project', $screen[4]);
         $this->assertStringStartsWith('        ─ Recent ─', $screen[8]);
         $this->assertStringStartsWith('        ▌ shop  ~/shop', $screen[9]);
-        $this->assertSame(\str_repeat(' ', 36).'the keys', \rtrim($screen[23]), 'centred');
+        $this->assertSame(\str_repeat(' ', times: 36).'the keys', \rtrim($screen[23]), 'centred');
     }
 
     public function testTheNameShowsFromSixteenRows(): void
@@ -84,8 +84,8 @@ final class ProjectPickerWidgetTest extends TestCase
     {
         $this->rows = [self::project('one'), self::project('two')];
         $styles = Styles::dark();
-        $shade = \strstr($styles->of(Role::SelectedRow)->apply('x'), 'x', before_needle: true);
-        $bold = \strstr($styles->of(Role::Bright)->withBold()->apply('x'), 'x', before_needle: true);
+        $shade = \strstr($styles->of(Role::SelectedRow)->apply('x'), needle: 'x', before_needle: true);
+        $bold = \strstr($styles->of(Role::Bright)->withBold()->apply('x'), needle: 'x', before_needle: true);
 
         $lines = $this->picker()->render(new RenderContext(80, 24));
 
@@ -93,7 +93,7 @@ final class ProjectPickerWidgetTest extends TestCase
         $this->assertStringContainsString((string) $bold, $lines[8]);
         $this->assertStringNotContainsString((string) $shade, $lines[9]);
         $this->assertStringNotContainsString((string) $bold, $lines[9]);
-        $dim = (string) \strstr($styles->of(Role::Dim)->apply('x'), 'x', before_needle: true);
+        $dim = (string) \strstr($styles->of(Role::Dim)->apply('x'), needle: 'x', before_needle: true);
         $this->assertStringNotContainsString($dim.'~/one', $lines[8], 'the selection\'s hint is not dimmed into its shade');
         $this->assertStringContainsString($dim.'~/two', $lines[9]);
     }
@@ -140,16 +140,16 @@ final class ProjectPickerWidgetTest extends TestCase
         $screen = $this->screen($this->picker());
 
         $this->assertSame('         Nothing here', \rtrim($screen[8]));
-        $this->assertSame(\str_repeat('─', 64), \trim($screen[9]));
+        $this->assertSame(\str_repeat('─', times: 64), \trim($screen[9]));
     }
 
     public function testALongNameIsCutAndTheHintsStayInOneColumn(): void
     {
-        $this->rows = [self::project(\str_repeat('n', 40)), self::project('ab')];
+        $this->rows = [self::project(\str_repeat('n', times: 40)), self::project('ab')];
 
         $screen = $this->screen($this->picker());
 
-        $this->assertSame(\mb_strpos($screen[8], '~/'), \mb_strpos($screen[9], '~/ab'));
+        $this->assertSame(\mb_strpos($screen[8], needle: '~/'), \mb_strpos($screen[9], needle: '~/ab'));
         $this->assertStringContainsString('…', $screen[8]);
     }
 
@@ -176,7 +176,7 @@ final class ProjectPickerWidgetTest extends TestCase
 
     public function testTheListScrollsAndKeepsASectionsHeadingWithItsFirstRow(): void
     {
-        $this->rows = [PickerRow::heading('Recent'), ...\array_map(self::project(...), \range('a', 'l')), PickerRow::heading('Found'), self::project('zz')];
+        $this->rows = [PickerRow::heading('Recent'), ...\array_map(self::project(...), \range('a', end: 'l')), PickerRow::heading('Found'), self::project('zz')];
         $picker = $this->picker();
         $this->screen($picker, rows: 20);
 

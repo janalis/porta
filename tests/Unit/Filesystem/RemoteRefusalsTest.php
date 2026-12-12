@@ -299,7 +299,7 @@ final class RemoteRefusalsTest extends TestCase
 
         $files->rename($this->cache->path('docs'), $this->cache->path('dst'), overwrite: true);
         $this->transport->calls = [];
-        \array_map($files->poll(...), \range(1, 5)); // a round of the folders listed
+        \array_map($files->poll(...), \range(1, end: 5)); // a round of the folders listed
         $files->dumpFile($this->cache->path('dst/sub/s.md'), content: 'new');
 
         $this->assertSame('new', \file_get_contents($this->server->path('dst/sub/s.md')), 'a new file: no stamp of what was there to check');
@@ -500,7 +500,7 @@ final class RemoteRefusalsTest extends TestCase
         $files->remove($this->cache->path('docs'));
         $this->transport->calls = [];
 
-        \array_map($files->poll(...), \range(1, 12));
+        \array_map($files->poll(...), \range(1, end: 12));
 
         $this->assertNotContains('list docs', $this->transport->calls);
     }
@@ -539,7 +539,7 @@ final class RemoteRefusalsTest extends TestCase
         $files->listed($this->cache->path('dst')); // refused: asked again half a minute from now
         $files->rename($this->cache->path('dst'), $this->cache->path('lib'));
         $this->transport->calls = [];
-        \array_map($files->poll(...), \range(1, 12));
+        \array_map($files->poll(...), \range(1, end: 12));
 
         $this->assertNotContains('list docs', $this->transport->calls);
         $this->assertNotContains('list dst', $this->transport->calls);
@@ -569,7 +569,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->transport->down = null;
         $this->transport->calls = [];
         $files->reconnect();
-        \array_map($files->poll(...), \range(1, 3));
+        \array_map($files->poll(...), \range(1, end: 3));
         $this->assertNotContains('list docs', $this->transport->calls);
         $this->assertContains('list guide', $this->transport->calls);
     }
@@ -580,12 +580,12 @@ final class RemoteRefusalsTest extends TestCase
         $files->listed($this->cache->dir);
         $this->transport->fail['docs'] = 'permission denied';
         $files->listed($this->cache->path('docs'));
-        \array_map($files->poll(...), \range(1, 8));
+        \array_map($files->poll(...), \range(1, end: 8));
         $this->transport->calls = [];
         $files->listed($this->cache->path('docs')); // shown again: the tree rebuilds every few seconds
         $this->assertNotContains('list docs', $this->transport->calls, 'not asked each time the tree shows it');
 
-        \array_map($files->poll(...), \range(1, 2));
+        \array_map($files->poll(...), \range(1, end: 2));
 
         $this->assertContains('list docs', $this->transport->calls, 'its retry due: asked');
     }
@@ -965,9 +965,9 @@ final class RemoteRefusalsTest extends TestCase
     public function testAFolderThatCannotBeReadIsNotCopiedAsEmpty(): void
     {
         $outside = new TempProject(['locked/a.md' => 'a']);
-        \chmod($outside->path('locked'), 0o000);
+        \chmod($outside->path('locked'), permissions: 0o000);
         if (\is_readable($outside->path('locked'))) {
-            \chmod($outside->path('locked'), 0o755);
+            \chmod($outside->path('locked'), permissions: 0o755);
             $this->markTestSkipped('run as root: nothing is unreadable');
         }
         $files = $this->transport->filesystem($this->cache->dir);
@@ -979,7 +979,7 @@ final class RemoteRefusalsTest extends TestCase
         } catch (IOException $e) {
             $this->assertStringContainsString('cannot be read', $e->getMessage());
         } finally {
-            \chmod($outside->path('locked'), 0o755);
+            \chmod($outside->path('locked'), permissions: 0o755);
         }
         $this->assertFileDoesNotExist($this->cache->path('locked'));
         $this->assertNotContains('mkdir locked', $this->transport->calls);
@@ -999,7 +999,7 @@ final class RemoteRefusalsTest extends TestCase
         ] as [$sub, $mode, $refused]) {
             \chmod($outside->path('src/'.$sub), $mode);
             if (0 === \posix_geteuid()) {
-                \chmod($outside->path('src/'.$sub), 0o755);
+                \chmod($outside->path('src/'.$sub), permissions: 0o755);
                 $this->markTestSkipped('run as root: nothing is unreadable');
             }
             try {
@@ -1008,7 +1008,7 @@ final class RemoteRefusalsTest extends TestCase
             } catch (IOException $e) {
                 $this->assertStringEndsWith('/src/'.$refused.'" cannot be read.', $e->getMessage());
             } finally {
-                \chmod($outside->path('src/'.$sub), 0o755);
+                \chmod($outside->path('src/'.$sub), permissions: 0o755);
             }
             $this->assertFileDoesNotExist($this->cache->path('src'), 'nothing copied before it was found');
         }
@@ -1017,7 +1017,7 @@ final class RemoteRefusalsTest extends TestCase
     public function testAFolderHoldingAFifoIsRefusedBeforeItCouldBlock(): void
     {
         $outside = new TempProject(['src/a.md' => 'a']);
-        \posix_mkfifo($outside->path('src/pipe'), 0o644);
+        \posix_mkfifo($outside->path('src/pipe'), permissions: 0o644);
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
 
@@ -1039,9 +1039,9 @@ final class RemoteRefusalsTest extends TestCase
         $files->listed($this->cache->path('docs')); // docs/a.md a placeholder
         $files->listed($this->cache->path('dst'));
         $files->available($this->cache->path('dst/keep.md'), static fn (): null => null); // fetched: kept until the copy lands
-        \chmod($this->cache->path('dst'), 0o555); // and then its bytes cannot be written here
+        \chmod($this->cache->path('dst'), permissions: 0o555); // and then its bytes cannot be written here
         if (0 === \posix_geteuid()) {
-            \chmod($this->cache->path('dst'), 0o755);
+            \chmod($this->cache->path('dst'), permissions: 0o755);
             $this->markTestSkipped('run as root: nothing is read-only');
         }
         $this->transport->hold = true;
@@ -1051,7 +1051,7 @@ final class RemoteRefusalsTest extends TestCase
             $files->dumpFile($this->cache->path('README.md'), content: 'mine');
             $this->transport->release();
         } finally {
-            \chmod($this->cache->path('dst'), 0o755);
+            \chmod($this->cache->path('dst'), permissions: 0o755);
         }
 
         $this->assertSame('mine', \file_get_contents($this->server->path('README.md')), 'the save after it is sent');
@@ -1067,9 +1067,9 @@ final class RemoteRefusalsTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir, $status);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs')); // docs/a.md a placeholder
-        \chmod($this->cache->path('docs'), 0o555);
+        \chmod($this->cache->path('docs'), permissions: 0o555);
         if (0 === \posix_geteuid()) {
-            \chmod($this->cache->path('docs'), 0o755);
+            \chmod($this->cache->path('docs'), permissions: 0o755);
             $this->markTestSkipped('run as root: nothing is read-only');
         }
         $told = null;
@@ -1085,7 +1085,7 @@ final class RemoteRefusalsTest extends TestCase
                 },
             );
         } finally {
-            \chmod($this->cache->path('docs'), 0o755);
+            \chmod($this->cache->path('docs'), permissions: 0o755);
         }
 
         $this->assertSame('failed', $told, 'not left waiting');
@@ -1345,7 +1345,7 @@ final class RemoteRefusalsTest extends TestCase
         $files->copy($this->cache->path('docs/a.md'), $this->cache->path('kept.txt'));
         $this->assertSame('mine', \file_get_contents($this->cache->path('kept.txt')), 'saved there: the user\'s, not a stub');
 
-        \file_put_contents($this->cache->path('gone.txt'), 'made again outside Porta');
+        \file_put_contents($this->cache->path('gone.txt'), data: 'made again outside Porta');
         $disk->fail = ['gone.txt'];
         $files->copy($this->cache->path('docs/a.md'), $this->cache->path('gone.txt'));
         $this->assertSame('made again outside Porta', \file_get_contents($this->cache->path('gone.txt')), 'removed and made again: not its stub');
@@ -1376,7 +1376,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertFileExists($this->cache->path('new.txt'), 'not refused: tried again once the link is back');
         $this->assertSame(1, $files->pending());
         $files->copy($this->cache->path('other.txt'), $this->cache->path('drafted.txt'));
-        \file_put_contents($this->cache->path('drafted.txt'), 'draft'); // in another editor, while it waits
+        \file_put_contents($this->cache->path('drafted.txt'), data: 'draft'); // in another editor, while it waits
         $files->copy($this->cache->path('other.txt'), $this->cache->path('saved.txt'));
         $files->dumpFile($this->cache->path('saved.txt'), content: ''); // saved empty in Porta: the user's
         $files->close();
@@ -1395,10 +1395,10 @@ final class RemoteRefusalsTest extends TestCase
         $files->copy($this->cache->path('other.txt'), $this->cache->path('drafted.txt'));
         $files->copy($this->cache->path('README.md'), $this->cache->path('folder'));
         $files->copy($this->cache->path('docs/a.md'), $this->cache->path('linked.txt'));
-        \file_put_contents($this->cache->path('drafted.txt'), 'draft'); // in another editor, while the copy waits
+        \file_put_contents($this->cache->path('drafted.txt'), data: 'draft'); // in another editor, while the copy waits
         \unlink($this->cache->path('folder'));
         \mkdir($this->cache->path('folder'));
-        \file_put_contents($this->cache->path('folder/inside.txt'), 'inside');
+        \file_put_contents($this->cache->path('folder/inside.txt'), data: 'inside');
         \unlink($this->cache->path('linked.txt'));
         \symlink($this->cache->path('empty.txt'), $this->cache->path('linked.txt')); // empty, but a link
         $this->transport->release();
@@ -1489,7 +1489,7 @@ final class RemoteRefusalsTest extends TestCase
         $files->listed($this->cache->dir);
         $files->available($this->cache->path('README.md'), static fn (): null => null); // fetched
         $files->available($this->cache->path('empty.txt'), static fn (): null => null); // fetched, and empty
-        \file_put_contents($this->cache->path('mine.txt'), 'mine'); // made outside Porta: no index entry
+        \file_put_contents($this->cache->path('mine.txt'), data: 'mine'); // made outside Porta: no index entry
         $disk->fail = ['README.md', 'mine.txt', 'empty.txt'];
 
         $files->copy($this->cache->path('other.txt'), $this->cache->path('README.md'));

@@ -747,9 +747,9 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         \mkdir($this->cache->path('locked/inner'), recursive: true);
-        \file_put_contents($this->cache->path('locked/inner/a.md'), 'moved, if it could be');
+        \file_put_contents($this->cache->path('locked/inner/a.md'), data: 'moved, if it could be');
         \mkdir($this->cache->path('proj'));
-        \file_put_contents($this->cache->path('proj/mine.md'), 'the user\'s');
+        \file_put_contents($this->cache->path('proj/mine.md'), data: 'the user\'s');
         \chmod($this->cache->path('locked'), permissions: 0o500); // inner cannot leave it: set aside first, then refused
         try {
             $files->rename($this->cache->path('locked/inner'), $this->cache->path('proj'), overwrite: true);
@@ -789,7 +789,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         \mkdir($this->cache->path('b/dir'), recursive: true);
-        \file_put_contents($this->cache->path('b/dir/f.md'), 'precious');
+        \file_put_contents($this->cache->path('b/dir/f.md'), data: 'precious');
         \symlink('../b/dir', $this->cache->path('dst/dir')); // the user's
 
         try {
@@ -811,7 +811,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('dst'));
         \mkdir($this->cache->path('proj/ro'), recursive: true);
-        \file_put_contents($this->cache->path('proj/ro/x.md'), 'stuck');
+        \file_put_contents($this->cache->path('proj/ro/x.md'), data: 'stuck');
         \chmod($this->cache->path('proj/ro'), permissions: 0o500);
         try {
             $files->rename($this->cache->path('dst'), $this->cache->path('proj'), overwrite: true);
@@ -829,7 +829,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('dst'));
-        \file_put_contents($this->cache->path('plain'), 'mine');
+        \file_put_contents($this->cache->path('plain'), data: 'mine');
 
         try {
             $files->rename($this->cache->path('dst'), $this->cache->path('plain'), overwrite: true);
@@ -849,7 +849,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files->listed($this->cache->path('dst'));
         $long = \str_repeat('a', times: 240);
         \mkdir($this->cache->path($long));
-        \file_put_contents($this->cache->path($long.'/old.md'), 'replaced');
+        \file_put_contents($this->cache->path($long.'/old.md'), data: 'replaced');
 
         $files->rename($this->cache->path('dst'), $this->cache->path($long), overwrite: true);
 
@@ -899,7 +899,7 @@ final class RemoteLinkOfTheUsersTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir);
         $files->listed($this->cache->dir);
         \mkdir($this->cache->path('locked/inner'), recursive: true);
-        \file_put_contents($this->cache->path('locked/inner/a.md'), 'here');
+        \file_put_contents($this->cache->path('locked/inner/a.md'), data: 'here');
         \chmod($this->cache->path('locked'), permissions: 0o500);
         try {
             $files->rename($this->cache->path('locked/inner'), $this->cache->path('fresh'));

@@ -83,7 +83,7 @@ final class CollabContext implements TuinkAwareContextInterface
     {
         $workspace = $this->getSession()->getWorkspace();
         $workspace->write($path, $this->expand($script->getRaw())."\n");
-        \chmod($workspace->resolve($path), 0o755);
+        \chmod($workspace->resolve($path), permissions: 0o755);
     }
 
     #[Given('the project configuration, its paths filled in:')]
@@ -96,8 +96,8 @@ final class CollabContext implements TuinkAwareContextInterface
     {
         return \strtr($text, [
             '%php%' => \PHP_BINARY,
-            '%support%' => \dirname(__DIR__, 2).'/Support',
-            '%plugins%' => \dirname(__DIR__, 3).'/plugins',
+            '%support%' => \dirname(__DIR__, levels: 2).'/Support',
+            '%plugins%' => \dirname(__DIR__, levels: 3).'/plugins',
             '%workspace%' => $this->getSession()->getWorkspace()->path,
             '%port%' => (string) $this->server?->port,
             '%root%' => (string) $this->server?->root,
@@ -117,7 +117,7 @@ final class CollabContext implements TuinkAwareContextInterface
     public function portasHomeIsInTheWorkspace(): void
     {
         $workspace = $this->getSession()->getWorkspace();
-        $fixture = \dirname(__DIR__, 2).'/Support/fixtures/home/.porta/';
+        $fixture = \dirname(__DIR__, levels: 2).'/Support/fixtures/home/.porta/';
         foreach (['ide-updates.json', 'tool-updates.json', 'cache/store/catalog.json'] as $note) {
             $workspace->write(self::HOME.'/.porta/'.$note, (string) \file_get_contents($fixture.$note));
         }
@@ -290,8 +290,8 @@ final class CollabContext implements TuinkAwareContextInterface
     #[Then('git :arguments should print exactly:')]
     public function gitShouldPrintExactly(string $arguments, PyStringNode $expected): void
     {
-        $text = \rtrim($expected->getRaw(), "\n");
-        $this->waitForGit($arguments, static fn (string $out): bool => \rtrim($out, "\n") === $text, "does not print exactly:\n".$text);
+        $text = \rtrim($expected->getRaw(), characters: "\n");
+        $this->waitForGit($arguments, static fn (string $out): bool => \rtrim($out, characters: "\n") === $text, "does not print exactly:\n".$text);
     }
 
     // --- Code review: the forge's CLI, faked ------------------------------------------
@@ -339,7 +339,7 @@ final class CollabContext implements TuinkAwareContextInterface
                             'url' => 'https://github.com/acme/app/pull/12',
                             'baseRefOid' => $head,
                             'headRefOid' => $head,
-                            'comments' => ['nodes' => [$comment('alice', 'Please review.')]],
+                            'comments' => ['nodes' => [$comment('alice', body: 'Please review.')]],
                             'reviewThreads' => ['nodes' => $nodes],
                         ]],
                     ],
@@ -354,7 +354,7 @@ final class CollabContext implements TuinkAwareContextInterface
     #[Given('GitLab has a merge request for this branch')]
     public function gitLabHasAMergeRequest(): void
     {
-        $fixtures = \dirname(__DIR__, 3).'/plugins/review/tests/fixtures/';
+        $fixtures = \dirname(__DIR__, levels: 3).'/plugins/review/tests/fixtures/';
         // Routes are tried in order, and the discussions' path holds the merge request's.
         $this->forgeRoute('/discussions', self::json((string) \file_get_contents($fixtures.'gitlab-discussions.json')));
         $this->forgeRoute('merge_requests?', [['iid' => 7]]);
@@ -429,7 +429,7 @@ final class CollabContext implements TuinkAwareContextInterface
             ->getWorkspace()
             ->read(self::FORGE.'/calls.jsonl') ?? '';
 
-        return \substr_count($log, 'query(');
+        return \substr_count($log, needle: 'query(');
     }
 
     /**

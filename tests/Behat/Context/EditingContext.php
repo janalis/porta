@@ -78,7 +78,7 @@ final class EditingContext implements TuinkAwareContextInterface
     #[Given('I save the file with the text :text')]
     public function iSaveAsTheContent(string $text): void
     {
-        $content = \str_replace('\\n', "\n", $text);
+        $content = \str_replace('\\n', replace: "\n", subject: $text);
         $document = $this->document();
         $document->selectAll();
         $document->insert($content);
@@ -183,7 +183,7 @@ final class EditingContext implements TuinkAwareContextInterface
     #[Then('the selection should be :text')]
     public function theSelectionShouldBe(string $text): void
     {
-        $expected = \str_replace('\n', "\n", $text);
+        $expected = \str_replace('\n', replace: "\n", subject: $text);
         $this->getSession()->waitUntil(
             fn (): bool => $expected === $this->document()->getSelectedText(),
             fn (): string => \sprintf('The selection is "%s", not "%s".', $this->document()->getSelectedText(), $expected),
@@ -193,7 +193,7 @@ final class EditingContext implements TuinkAwareContextInterface
     #[Then('the selection should be:')]
     public function theSelectionShouldBeBlock(PyStringNode $text): void
     {
-        $this->theSelectionShouldBe(\str_replace("\n", '\n', $text->getRaw()));
+        $this->theSelectionShouldBe(\str_replace("\n", replace: '\n', subject: $text->getRaw()));
     }
 
     #[Then('nothing should be selected')]
@@ -308,7 +308,7 @@ final class EditingContext implements TuinkAwareContextInterface
         $tabs = $provider();
 
         // A pinned tab's name carries the pin glyph; the pin has a step of its own.
-        return \array_map(static fn (string $name): string => \preg_replace('/^⌾ /u', '', $name) ?? $name, \array_column($tabs, 'name'));
+        return \array_map(static fn (string $name): string => \preg_replace('/^⌾ /u', replacement: '', subject: $name) ?? $name, \array_column($tabs, 'name'));
     }
 
     /**

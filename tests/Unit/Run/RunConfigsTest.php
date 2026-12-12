@@ -161,7 +161,7 @@ final class RunConfigsTest extends TestCase
 
     public function testTheDesktopApplicationRunsAProjectOnTheUsersPhpNotItsOwn(): void
     {
-        $desktop = new DesktopSession(active: true, token: \str_repeat('a', 32));
+        $desktop = new DesktopSession(active: true, token: \str_repeat('a', times: 32));
 
         $this->assertSame(['php', '/p/a.php'], new RunConfigs('/nowhere', desktop: $desktop)->discover('/p/a.php')[0]['command']);
         $this->assertSame([\PHP_BINARY, '/p/a.php'], new RunConfigs('/nowhere')->discover('/p/a.php')[0]['command'], 'a terminal launch keeps its interpreter');

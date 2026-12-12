@@ -125,7 +125,7 @@ final class GrepPcreTest extends TestCase
     #[DataProvider('counts')]
     public function testACountIsHandedAsThisPhpReadsIt(string $regex, string $respelled): void
     {
-        $newCounts = 1 === \preg_match('/^a{,1}$/', '');
+        $newCounts = 1 === \preg_match('/^a{,1}$/', subject: '');
 
         $this->assertSame($newCounts ? $respelled : '(*UCP)'.\str_replace(['\d', '$)'], ['\p{Nd}', '(?=\r?\z))'], $regex), GrepPcre::of($regex, caseless: false));
     }

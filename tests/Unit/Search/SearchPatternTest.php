@@ -143,7 +143,7 @@ final class SearchPatternTest extends TestCase
             $files("(?<=a\n\n\n\n\n)b"),
             'thirty-two branches: as anywhere where this PCRE takes it',
         );
-        $this->assertSame(15, \substr_count($files("(?<=a\n\n\n\nb)c"), '|'), 'sixteen are not');
+        $this->assertSame(15, \substr_count($files("(?<=a\n\n\n\nb)c"), needle: '|'), 'sixteen are not');
         $this->assertSame("/(?<=\\Qa\n\\E|\\Qa\\E{$crlf}\\Q\\E)b/u", $files("(?<=\\Qa\n\\E)b"), 'a quoted break: the quote closed around it');
         $this->assertSame("/(?<=a\n{2}|a{$crlf}{2})b/u", $files("(?<=a\n{2})b"), 'a quantifier repeats the whole break');
         $this->assertMatchesRegularExpression($files("(?<=a\n{2})b"), "a\r\n\r\nb");
@@ -181,18 +181,18 @@ final class SearchPatternTest extends TestCase
         $this->assertSame($twoLengths ? "/(?<=(?:a)(?i)b{$anywhere})c/u" : "/(?<=(?:a)(?i)b\n)c/u", $files("(?<=(?:a)(?i)b\n)c"), 'one after a group is at the top again');
         $this->assertSame("/(?<=(a)a{254}\n)b\\x{263A}/u", $files("(?<=(a)a{254}\n)b\\x{263A}"), 'refused under /u where as typed compiles: as typed, though byte for byte neither does');
         $this->assertMatchesRegularExpression($files("(?<=\\Qa\n\n\\E)b"), "a\r\n\nb", 'each break in a quote a branch point');
-        $this->assertSame(3, \substr_count($files("(?<=\\Qa\n\n\\E)b"), '|'));
+        $this->assertSame(3, \substr_count($files("(?<=\\Qa\n\n\\E)b"), needle: '|'));
         $this->assertSame(
             1,
-            \substr_count($files('(?<=\\Qa'.\str_repeat("\n", times: 70).'\\E)b'), '|'),
+            \substr_count($files('(?<=\\Qa'.\str_repeat("\n", times: 70).'\\E)b'), needle: '|'),
             'a quote of seventy breaks is not split at each (2^70 branches, past an int): all one way or the other',
         );
         $lines = \str_repeat(\str_repeat('x', times: 60)."\n", times: 5);
-        $this->assertMatchesRegularExpression($files('(?<=\\Q'.$lines.'\\E)b'), \str_replace("\n", "\r\n", $lines).'b', 'past 255 characters, five breaks branched all one way');
-        $this->assertSame(15, \substr_count($files("(?<=\\Qa\n\n\\E\n\n)b"), '|'), 'its breaks and the others, sixteen');
-        $this->assertSame(15, \substr_count($files("(?<=\\Qa\n\n\n\n\\E)b"), '|'), 'four in a quote, sixteen: each its own');
-        $this->assertSame(7, \substr_count($files("(?<=a\n\n\\Qb\n\n\n\\E)c"), '|'), 'a quote past what is left: all one way or the other, eight');
-        $this->assertSame(0, \substr_count($files("(?<=\\Qa\n\n\\E\n\n\n)b"), '|'));
+        $this->assertMatchesRegularExpression($files('(?<=\\Q'.$lines.'\\E)b'), \str_replace("\n", replace: "\r\n", subject: $lines).'b', 'past 255 characters, five breaks branched all one way');
+        $this->assertSame(15, \substr_count($files("(?<=\\Qa\n\n\\E\n\n)b"), needle: '|'), 'its breaks and the others, sixteen');
+        $this->assertSame(15, \substr_count($files("(?<=\\Qa\n\n\n\n\\E)b"), needle: '|'), 'four in a quote, sixteen: each its own');
+        $this->assertSame(7, \substr_count($files("(?<=a\n\n\\Qb\n\n\n\\E)c"), needle: '|'), 'a quote past what is left: all one way or the other, eight');
+        $this->assertSame(0, \substr_count($files("(?<=\\Qa\n\n\\E\n\n\n)b"), needle: '|'));
         $many = '(?<!'.\str_repeat('é', times: 130)."\n)b";
         $this->assertMatchesRegularExpression(SearchPattern::fit($files($many), "caf\xe9\nabc"), "caf\xe9\nabc", 'byte for byte, as a Latin-1 file is matched, it compiles');
         $this->assertDoesNotMatchRegularExpression($files($many), \str_repeat('é', times: 130)."\r\nb");
@@ -321,7 +321,7 @@ final class SearchPatternTest extends TestCase
         ] as $possessive) {
             $files = self::rewritten($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
             $typed = SearchPattern::build($possessive, MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive);
-            $this->assertSame(\preg_match($typed, "a\nb"), \preg_match($files, "a\nb"), $possessive);
+            $this->assertSame(\preg_match($typed, subject: "a\nb"), \preg_match($files, subject: "a\nb"), $possessive);
         }
     }
 
@@ -376,12 +376,12 @@ final class SearchPatternTest extends TestCase
         $this->assertMatchesRegularExpression(SearchPattern::build('(*UTF8)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b', 'one whose name holds a digit');
         // A control verb stays in its branch (only what fails to compile unhoisted is hoisted): before the edge, `(*COMMIT)` gave up at `xfoo`, `(*ACCEPT)` took inside a word.
         $this->assertMatchesRegularExpression(SearchPattern::build('(*COMMIT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'xfoo foo', 'a control verb stays');
-        $this->assertSame(6, \preg_match_all(SearchPattern::build('(*ACCEPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), 'a foo b'), 'accepted only at an edge');
+        $this->assertSame(6, \preg_match_all(SearchPattern::build('(*ACCEPT)foo', MatchMode::Regex, WordMode::WholeWord, CaseMode::Sensitive), subject: 'a foo b'), 'accepted only at an edge');
         $this->assertMatchesRegularExpression(SearchPattern::build('.+\R', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), "xa\f", '`\R` is an atomic group');
         $this->assertStringStartsWith('/(*NO_AUTO_POSSESS)', SearchPattern::build('a\X', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), '`\X` is one too');
         $this->assertSame(
             1,
-            \substr_count(SearchPattern::build('(*UTF)(*NO_AUTO_POSSESS)x?\n?+xa', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), 'NO_AUTO_POSSESS'),
+            \substr_count(SearchPattern::build('(*UTF)(*NO_AUTO_POSSESS)x?\n?+xa', MatchMode::Regex, WordMode::Anywhere, CaseMode::Sensitive), needle: 'NO_AUTO_POSSESS'),
             'asked for already, among the leading verbs',
         );
         $this->assertStringStartsWith(

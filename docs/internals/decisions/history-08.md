@@ -732,3 +732,20 @@ swallowers in PngRaster, RasterImage, FindBarWidget and PortaJsonWriter.
 `grapheme_strrev()`, `SortDirection` and `ARRAY_FILTER_USE_VALUE` are polyfilled
 but have no call site. The ZTS alarm gate (`!PHP_ZTS`, the 2026-11-17 entry) stays:
 php/php-src#25580 and #25581, its successors, are still open and not in 8.6.0.
+
+## mago 1.65: no pin moved, and tests are linted for named literals again (2026-12-12)
+
+**All nine metric pins were re-bisected under mago 1.65.1, and none moved.**
+Each is still the lowest value with no finding. The bump changed nothing these
+rules measure.
+
+**mago#2741 shipped, so `literal-named-argument`'s exclusion of every
+`tests/` folder is gone.** It was hiding 294 ordinary findings as well as
+PHPUnit's. All 294 were on plain function calls (`\range(1, 4)`,
+`\file_put_contents($p, 'x')`), and two were on local closures. A throwaway
+script named each flagged argument and every argument after it, taking the
+names from reflection; the closures were done by hand. Naming made the Behat
+`RunContext` PNG builder a token-for-token clone of the image viewer test's, so
+both now use `tests/Support/PngFixture`. The production `@mago-expect`s for a
+literal before a variadic stay: mago still flags those, as unfulfilled-expect
+would say.

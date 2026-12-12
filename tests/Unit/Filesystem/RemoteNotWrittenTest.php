@@ -87,7 +87,7 @@ final class RemoteNotWrittenTest extends TestCase
         while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
             \array_shift($this->transport->held)(); // the listings land; the fetch is held
         }
-        foreach (\array_fill(0, $refused ? 3 : 0, null) as $round) {
+        foreach (\array_fill(0, $refused ? 3 : 0, value: null) as $round) {
             $files->poll(); // listed again: the same stamp, not asked for again
         }
         $outside = new TempProject();
@@ -113,7 +113,7 @@ final class RemoteNotWrittenTest extends TestCase
             'saved over, ours there' => $this->savedOver($files),
             default => $this->madeAFolder(),
         };
-        foreach (\range(1, 3) as $round) {
+        foreach (\range(1, end: 3) as $round) {
             $files->poll(); // docs listed again: all of it here
         }
         $files->listed($this->cache->path(\dirname($fetch))); // a folder now: opened
@@ -188,7 +188,7 @@ final class RemoteNotWrittenTest extends TestCase
         \touch($this->server->path('docs/a.md'), \time() + 60); // back as the first listing found it: a backup restored
         $this->transport->calls = [];
 
-        foreach (\range(1, 3) as $round) {
+        foreach (\range(1, end: 3) as $round) {
             $files->poll();
         }
 
@@ -200,7 +200,7 @@ final class RemoteNotWrittenTest extends TestCase
         [$files, $fetch] = $this->heldFetchThenFoundAt(120);
         \touch($this->server->path('docs/a.md'), \time() + 60); // back as it was: a backup restored
         $this->transport->calls = [];
-        foreach (\range(1, 3) as $round) {
+        foreach (\range(1, end: 3) as $round) {
             $files->poll(); // docs listed: the stamp its fetch was asked for, the latest found
         }
         $this->assertContains('list docs', $this->transport->calls);
@@ -258,7 +258,7 @@ final class RemoteNotWrittenTest extends TestCase
         $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'); // over a server change: refused
         $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'); // then it overwrites
         $this->transport->listedAs['docs/a.md'] = new RemoteStamp(999, mtime: 1); // what its listing says, not the upload
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // docs listed: its stamp never the upload's — asked for once, written
         }
         $outside = new TempProject();
@@ -352,7 +352,7 @@ final class RemoteNotWrittenTest extends TestCase
         $files = $this->newerCopyRefused();
         new Disk()->remove($this->server->path('docs/a.md'));
         $this->transport->calls = [];
-        foreach (\range(1, 50) as $round) {
+        foreach (\range(1, end: 50) as $round) {
             $files->poll(); // docs listed: a.md gone there, taken away here
         }
         $this->assertFileDoesNotExist($this->cache->path('docs/a.md'), 'taken away here');
@@ -489,7 +489,7 @@ final class RemoteNotWrittenTest extends TestCase
         $files->available($this->cache->path('docs/sub/s.md'), static fn (): null => null);
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
         $files->listed($this->cache->path('docs'));
-        foreach (\range(1, 3) as $round) {
+        foreach (\range(1, end: 3) as $round) {
             $files->poll(); // docs asked again: its stamp never what the fetch said — asked for once
         }
         $outside = new TempProject();
@@ -558,7 +558,7 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertSame('Could not write docs/a.md', $this->flashText($status));
         $status->flash('-');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root and docs, in turn
         }
 
@@ -652,7 +652,7 @@ final class RemoteNotWrittenTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->cache->path('docs'));
         $this->server->write('docs/a.md', content: 'back');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root, then docs, in turn
         }
         $files->listed($this->cache->path('docs'));
@@ -688,7 +688,7 @@ final class RemoteNotWrittenTest extends TestCase
         $this->server->write('docs/a.md', content: 'back');
         $files->mkdir($this->cache->path('docs'));
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root, then docs, in turn
         }
 
@@ -705,12 +705,12 @@ final class RemoteNotWrittenTest extends TestCase
         $this->server->write('docs/new.md', content: 'new');
         $files->listed($this->cache->path('docs'));
         \unlink($this->server->path('docs/new.md'));
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // docs listed without it: over
         }
         $this->server->write('docs/new.md', content: 'again');
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // docs listed with it again
         }
 
@@ -747,7 +747,7 @@ final class RemoteNotWrittenTest extends TestCase
         \unlink($this->cache->path('README.md')); // gone here, unseen
         $disk->fail = ['README.md']; // full again
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root listed again: failing it once more
         }
 
@@ -761,13 +761,13 @@ final class RemoteNotWrittenTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
         $files->listed($this->cache->dir);
         \mkdir($this->cache->path('docs/a.md')); // the user's folder where the server has a file
-        \file_put_contents($this->cache->path('docs/a.md/mine.txt'), 'mine');
+        \file_put_contents($this->cache->path('docs/a.md/mine.txt'), data: 'mine');
         $files->listed($this->cache->path('docs')); // refused: said
         $files->remove($this->cache->path('docs/a.md'));
         $this->server->write('docs/a.md', content: 'back');
         $disk->fail = ['docs/a.md']; // full
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // docs listed: failing it
         }
 
@@ -792,7 +792,7 @@ final class RemoteNotWrittenTest extends TestCase
         $this->server->write('many/0-new.dat', content: 'new'); // in the walk's first chunk
         if ('theirs' === $why) {
             \mkdir($this->cache->path('many/0-new.dat'));
-            \file_put_contents($this->cache->path('many/0-new.dat/mine.txt'), 'mine');
+            \file_put_contents($this->cache->path('many/0-new.dat/mine.txt'), data: 'mine');
         }
         $this->transport->held[0](); // composer.json
         $this->transport->held[2](); // the link is up: the walk asked
@@ -830,7 +830,7 @@ final class RemoteNotWrittenTest extends TestCase
         $files = $this->transport->filesystem($this->cache->dir, log: $log);
         $files->listed($this->cache->dir); // docs here, never listed
         \mkdir($this->cache->path('docs/a.md')); // the user's folder where the server has a file
-        \file_put_contents($this->cache->path('docs/a.md/mine.txt'), 'mine');
+        \file_put_contents($this->cache->path('docs/a.md/mine.txt'), data: 'mine');
 
         $files->poll(); // the walk
         $this->await(fn (): bool => \is_file($this->cache->path('dst/sub/s.md')), what: 'the walk landed');
@@ -844,7 +844,7 @@ final class RemoteNotWrittenTest extends TestCase
         $disk = new FailingDisk();
         $log = new NotificationLog(new MockClock(), new EventDispatcher());
         $files = $this->transport->filesystem($this->cache->dir, disk: $disk, log: $log);
-        \file_put_contents($this->cache->path('docs'), 'mine'); // the server's folder, the user's file here
+        \file_put_contents($this->cache->path('docs'), data: 'mine'); // the server's folder, the user's file here
         $files->listed($this->cache->dir); // said
         \unlink($this->cache->path('docs'));
         $files->poll(); // the walk: it makes the folder
@@ -852,7 +852,7 @@ final class RemoteNotWrittenTest extends TestCase
         new Disk()->remove($this->cache->path('docs')); // gone here, unseen
         $disk->failMkdir = ['docs']; // full
 
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root listed again: not made once more
         }
 
@@ -884,10 +884,10 @@ final class RemoteNotWrittenTest extends TestCase
     {
         $log = new NotificationLog(new MockClock(), new EventDispatcher());
         $files = $this->transport->filesystem($this->cache->dir, log: $log);
-        \file_put_contents($this->cache->path('docs'), 'mine'); // the server's folder, the user's file here
+        \file_put_contents($this->cache->path('docs'), data: 'mine'); // the server's folder, the user's file here
 
         $files->listed($this->cache->dir);
-        foreach (\range(1, 4) as $round) {
+        foreach (\range(1, end: 4) as $round) {
             $files->poll(); // the root listed again, docs refused again
         }
 
@@ -942,7 +942,7 @@ final class RemoteNotWrittenTest extends TestCase
     public function testAWalkSaysNothingOfANameAListingAskedBetweenItsChunksNoLongerHas(): void
     {
         $this->server->write('more/0.txt', content: '');
-        foreach (\range(1, 500) as $i) {
+        foreach (\range(1, end: 500) as $i) {
             \touch($this->server->path("more/{$i}.txt")); // a third chunk
         }
         [$files, , $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
@@ -1000,10 +1000,10 @@ final class RemoteNotWrittenTest extends TestCase
         [$files, $disk, $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
         $disk->fail = ['.dat', 'docs/a.md', 'docs/b.md'];
         \mkdir($this->cache->path('dst/keep.md')); // the user's folder where the server has a file: refused
-        \file_put_contents($this->cache->path('dst/keep.md/mine.txt'), 'mine');
+        \file_put_contents($this->cache->path('dst/keep.md/mine.txt'), data: 'mine');
         $files->poll(); // the walk: its first chunk fails docs/a.md, docs/b.md, dst/keep.md
         \mkdir($this->cache->path('mine'));
-        \file_put_contents($this->cache->path('mine/a.md'), 'mine');
+        \file_put_contents($this->cache->path('mine/a.md'), data: 'mine');
 
         $disk->fail = ['.dat']; // room for it
         $files->copy($this->cache->path('mine'), $this->cache->path('docs')); // into docs, which stands
@@ -1025,7 +1025,7 @@ final class RemoteNotWrittenTest extends TestCase
     {
         [$files, , $log] = $this->aTreeOfMoreThanAChunkOnAFullDisk();
         \mkdir($this->cache->path('dst/keep.md')); // the user's folder where the server has a file: refused
-        \file_put_contents($this->cache->path('dst/keep.md/mine.txt'), 'mine');
+        \file_put_contents($this->cache->path('dst/keep.md/mine.txt'), data: 'mine');
         $files->poll(); // the walk: its first chunk refuses dst/keep.md
 
         $files->mkdir($this->cache->path('dst')); // a make of ours where it stands: not its
@@ -1105,7 +1105,7 @@ final class RemoteNotWrittenTest extends TestCase
     private function aTreeOfMoreThanAChunkOnAFullDisk(): array
     {
         $this->server->write('many/0.dat', content: '');
-        foreach (\range(1, 600) as $i) {
+        foreach (\range(1, end: 600) as $i) {
             \touch($this->server->path("many/{$i}.dat"));
         }
         $this->transport->walks = true;
@@ -1154,7 +1154,7 @@ final class RemoteNotWrittenTest extends TestCase
     {
         $texts = \array_map(static fn (array $entry): string => $entry['text'], $log->entries());
 
-        return \array_values(\array_map(static fn (string $text): string => (string) \strstr($text, 'Could not write'), \array_filter($texts, static fn (string $text): bool => \str_contains(
+        return \array_values(\array_map(static fn (string $text): string => (string) \strstr($text, needle: 'Could not write'), \array_filter($texts, static fn (string $text): bool => \str_contains(
             $text,
             'Could not write',
         ))));

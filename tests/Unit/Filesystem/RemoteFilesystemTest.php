@@ -592,7 +592,7 @@ final class RemoteFilesystemTest extends TestCase
     public function testAPollListsTwoDirectoriesEachOnceStarvingNone(array $listed, array $open, int $polls, array $expected, array $refused = [], array $removed = []): void
     {
         $files = $this->files();
-        $this->transport->fail = \array_fill_keys($refused, 'permission denied');
+        $this->transport->fail = \array_fill_keys($refused, value: 'permission denied');
         foreach ($listed as $dir) {
             $this->server->write(\ltrim("{$dir}/x", characters: '/'), content: '');
         }

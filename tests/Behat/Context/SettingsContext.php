@@ -213,7 +213,7 @@ final class SettingsContext implements TuinkAwareContextInterface
         $trail = $nav->trailFor($id);
         $last = \array_last($trail);
 
-        return null === $last ? null : \preg_replace('/ \(\d+\)$/', '', $last['label']);
+        return null === $last ? null : \preg_replace('/ \(\d+\)$/', replacement: '', subject: $last['label']);
     }
 
     private function selectedLabel(SettingsFormWidget $form): ?string
@@ -473,9 +473,9 @@ final class SettingsContext implements TuinkAwareContextInterface
     public function anExecutableDoing(string $path, PyStringNode $php): void
     {
         $workspace = $this->getSession()->getWorkspace();
-        $body = \str_replace('%repo%', \dirname(__DIR__, 3), $php->getRaw());
+        $body = \str_replace('%repo%', \dirname(__DIR__, levels: 3), $php->getRaw());
         $workspace->write($path, '#!'.\PHP_BINARY.' -n'."\n<?php\n".$body."\n");
-        \chmod($workspace->resolve($path), 0o755);
+        \chmod($workspace->resolve($path), permissions: 0o755);
     }
 
     /** A stand-in $name first on the PATH, which holds only it and the system's own tools. */
@@ -502,7 +502,7 @@ final class SettingsContext implements TuinkAwareContextInterface
     #[Given('the plugin setting :key is :value')]
     public function thePluginSettingIs(string $key, string $value): void
     {
-        [$plugin, $setting] = \explode('.', $key, 2);
+        [$plugin, $setting] = \explode('.', $key, limit: 2);
         $resolved = \str_replace('%workspace%', $this->getSession()->getWorkspace()->path, $value);
         $this->porta->mergeProjectConfig([
             'plugins' => [$plugin => [$setting => match ($resolved) {
@@ -718,7 +718,7 @@ final class SettingsContext implements TuinkAwareContextInterface
     public function anotherPortaIsAtWork(string $file, string $name): void
     {
         // An id is sixteen hex digits, as Beacon::newId() mints them
-        $id = \substr(\hash('sha256', $name), 0, 16);
+        $id = \substr(\hash('sha256', $name), offset: 0, length: 16);
         $beacon = new Beacon($id, $name, 'local', $file, 1, 0, -1, 0, \time());
         $this
             ->getSession()
