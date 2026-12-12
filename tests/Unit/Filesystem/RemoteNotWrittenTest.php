@@ -40,8 +40,12 @@ final class RemoteNotWrittenTest extends TestCase
     private TempProject $cache;
     private FakeRemoteTransport $transport;
 
+    /** The test's one reading of the clock: a stamp set twice is the same stamp, whenever a second turns. */
+    private int $now;
+
     protected function setUp(): void
     {
+        $this->now = \time();
         $this->server = new TempProject(['README.md' => "# hi\n", 'empty.txt' => '', 'other.txt' => 'other', '0' => 'zero', 'docs/a.md' => 'a', 'dst/keep.md' => 'keep', 'dst/sub/s.md' => 'sub']);
         $this->cache = new TempProject();
         $this->transport = new FakeRemoteTransport($this->server->dir);
@@ -79,7 +83,7 @@ final class RemoteNotWrittenTest extends TestCase
         $files->listed($this->cache->path('docs'));
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null); // fetched
         $this->server->write('docs/a.md', content: 'newer, there');
-        \touch($this->server->path('docs/a.md'), \time() + 60);
+        \touch($this->server->path('docs/a.md'), $this->now + 60);
         $this->transport->fail = $refused ? ['docs/a.md' => 'Permission denied'] : [];
         $this->transport->hold = !$refused;
         $this->transport->calls = [];
@@ -133,7 +137,7 @@ final class RemoteNotWrittenTest extends TestCase
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
-        \touch($this->server->path('docs/a.md'), \time() + 60);
+        \touch($this->server->path('docs/a.md'), $this->now + 60);
         $this->transport->fail = ['docs/a.md' => 'Permission denied'];
         $this->transport->calls = [];
         while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
@@ -185,7 +189,7 @@ final class RemoteNotWrittenTest extends TestCase
     {
         [$files, $fetch] = $this->heldFetchThenFoundAt(120, fetchReads: 'as answered');
         $fetch(); // brings what the second listing found: not behind
-        \touch($this->server->path('docs/a.md'), \time() + 60); // back as the first listing found it: a backup restored
+        \touch($this->server->path('docs/a.md'), $this->now + 60); // back as the first listing found it: a backup restored
         $this->transport->calls = [];
 
         foreach (\range(1, end: 3) as $round) {
@@ -198,7 +202,7 @@ final class RemoteNotWrittenTest extends TestCase
     public function testAFileFoundBackAtTheStampItsFetchWasAskedForMovesOutOnceThatIsWritten(): void
     {
         [$files, $fetch] = $this->heldFetchThenFoundAt(120);
-        \touch($this->server->path('docs/a.md'), \time() + 60); // back as it was: a backup restored
+        \touch($this->server->path('docs/a.md'), $this->now + 60); // back as it was: a backup restored
         $this->transport->calls = [];
         foreach (\range(1, end: 3) as $round) {
             $files->poll(); // docs listed: the stamp its fetch was asked for, the latest found
@@ -214,7 +218,7 @@ final class RemoteNotWrittenTest extends TestCase
 
     /**
      * docs/a.md opened, then found newer by a listing — its fetch held, as
-     * it was asked — then found at time() + $next by the next listing.
+     * it was asked — then found at now + $next by the next listing.
      *
      * @return array{RemoteFilesystem, \Closure(): void} the fetch, to answer
      */
@@ -224,7 +228,7 @@ final class RemoteNotWrittenTest extends TestCase
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
-        \touch($this->server->path('docs/a.md'), \time() + 60);
+        \touch($this->server->path('docs/a.md'), $this->now + 60);
         $this->transport->hold = true;
         $this->transport->actNow = true; // each answer as it was when asked
         $this->transport->calls = [];
@@ -237,7 +241,7 @@ final class RemoteNotWrittenTest extends TestCase
         }
         $this->transport->actNow = true;
         $fetch = \array_pop($this->transport->held);
-        \touch($this->server->path('docs/a.md'), \time() + $next);
+        \touch($this->server->path('docs/a.md'), $this->now + $next);
         $this->transport->calls = [];
         $files->poll();
         $round = 0;
@@ -376,7 +380,7 @@ final class RemoteNotWrittenTest extends TestCase
         $this->transport->actNow = 'as it was asked' === $answered; // or read as it is answered: the newer one
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null); // opened: asked as it is
         $fetch = \array_pop($this->transport->held);
-        \touch($this->server->path('docs/a.md'), \time() + 60); // newer since
+        \touch($this->server->path('docs/a.md'), $this->now + 60); // newer since
         $this->transport->calls = [];
         $round = 0;
         while (!\in_array('list docs', $this->transport->calls, strict: true)) {
@@ -428,7 +432,7 @@ final class RemoteNotWrittenTest extends TestCase
         $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
         \array_map(fn (string $at): bool => $files->available($this->cache->path($at), static fn (): null => null), ['dst/keep.md', 'dst/sub/s.md']);
         $this->server->write('docs/a.md', content: 'newer, there');
-        \touch($this->server->path('docs/a.md'), \time() + 60);
+        \touch($this->server->path('docs/a.md'), $this->now + 60);
         $this->transport->fail = ['docs/a.md' => 'Permission denied'];
         $this->transport->calls = [];
         while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true)) {
