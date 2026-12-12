@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "88cfc552290bf6ecbd5ea262b31ba647",
+    "content-hash": "6c6a064fa3b149ab4f60fd9af8829b67",
     "packages": [
         {
             "name": "composer/semver",
@@ -3562,16 +3562,16 @@
         },
         {
             "name": "janalis/custos",
-            "version": "v0.2.7",
+            "version": "v0.3.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/janalis/custos.git",
-                "reference": "64b95e2f86c654057ababb3740cc74ed3b00b377"
+                "reference": "4edefa9926a10d5f0a05e64f5332e1e0cf1430c8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/janalis/custos/zipball/64b95e2f86c654057ababb3740cc74ed3b00b377",
-                "reference": "64b95e2f86c654057ababb3740cc74ed3b00b377",
+                "url": "https://api.github.com/repos/janalis/custos/zipball/4edefa9926a10d5f0a05e64f5332e1e0cf1430c8",
+                "reference": "4edefa9926a10d5f0a05e64f5332e1e0cf1430c8",
                 "shasum": ""
             },
             "require": {
@@ -3600,7 +3600,8 @@
                 "issues": "https://github.com/janalis/custos/issues",
                 "source": "https://github.com/janalis/custos"
             },
-            "time": "2026-11-24T14:39:24+00:00"
+            "time": "2026-12-12T00:25:08+00:00",
+            "published-time": "2026-12-12T00:25:13+00:00"
         },
         {
             "name": "janalis/tuink",

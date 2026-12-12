@@ -53,7 +53,7 @@
         "brianium/paratest": "^7.23",
         "carthage-software/mago": "1.65.*",
         "infection/infection": "^0.35.4",
-        "janalis/custos": "^0.2.5",
+        "janalis/custos": "^0.3.2",
         "janalis/tuink": "^0.1",
         "phpunit/php-invoker": "^7.0",
         "phpunit/phpunit": "^13.2",
