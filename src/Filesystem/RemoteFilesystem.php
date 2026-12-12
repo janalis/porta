@@ -353,8 +353,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             return; // renamed to itself, or outside the project both: nothing moved here
         }
         $over = $this->index->get((string) $target); // what the server holds there — outside: nothing
-        // Seen there: the server holds it, or something under it — a folder a move into it made.
-        $move = RemotePaths::move((string) $source, (string) $target, [] !== $this->index->under([(string) $target]));
+        $move = RemotePaths::move((string) $source, (string) $target, null !== $over);
         if (null !== $target) {
             // Moved over — from here or from outside: a save there still queued is of what is no longer
             // there, one from now on goes after the move, and what was refused or forced there went with it.

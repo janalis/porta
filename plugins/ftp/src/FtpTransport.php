@@ -179,24 +179,21 @@ final class FtpTransport extends CommandTransport
     /**
      * {@see rename()} onto nothing: the folder it lands in is listed, not the
      * name HEAD-asked — HEAD sees neither a folder nor a link to nothing
-     * there — and any name there matching it but for case is taken: many
-     * servers ignore case. The file itself, renamed in case, is no other.
-     * Its folder not listed (9) holds nothing seen. Then RNFR and RNTO only,
-     * never {@see replace()}'s set-aside and DELE: what a server refuses to
-     * move onto is someone's, and stays.
+     * there. The name as listed, case and all: a server that ignores case
+     * and has another spelling there refuses the RNTO itself. Its folder not
+     * listed (9) holds nothing seen. Then RNFR and RNTO only, never {@see
+     * replace()}'s set-aside and DELE: what a server refuses to move onto is
+     * someone's, and stays.
      */
     #[\Override]
     public function renameOntoNothing(string $from, string $to, \Closure $done): void
     {
         $dir = \dirname($to);
-        $itself = \dirname($from) === $dir ? \basename($from) : null;
-        $this->curl(['-X', 'MLSD'], $this->directoryUrl('.' === $dir ? '' : $dir), function (int $code, string $out, string $err) use ($from, $to, $itself, $done): void {
+        $this->curl(['-X', 'MLSD'], $this->directoryUrl('.' === $dir ? '' : $dir), function (int $code, string $out, string $err) use ($from, $to, $done): void {
             $names = 0 === $code ? \array_map(static fn (array $typed): string => $typed[1]->name, self::typed($out)) : [];
-            $taken = \array_filter($names, static fn (string $name): bool => $name !== $itself && 0 === \strcasecmp($name, \basename($to)));
-            $target = $this->spec->remotePath($to);
             match (true) {
-                [] !== $taken => $done($to.' is on the server: not moved over'),
-                \in_array($code, [0, 9], strict: true) => $this->quote([...self::ancestry(\dirname($target)), 'RNFR '.$this->spec->remotePath($from), 'RNTO '.$target], $done),
+                \in_array(\basename($to), $names, strict: true) => $done($to.' is on the server: not moved over'),
+                \in_array($code, [0, 9], strict: true) => $this->quote($this->moving($from, $to), $done),
                 default => $done(self::failure($code, $err)),
             };
         });
@@ -286,8 +283,7 @@ final class FtpTransport extends CommandTransport
     #[\Override]
     public function rename(string $from, string $to, \Closure $done): void
     {
-        $target = $this->spec->remotePath($to);
-        $this->quote([...self::ancestry(\dirname($target)), 'RNFR '.$this->spec->remotePath($from), 'RNTO '.$target], function (?string $error) use ($from, $to, $done): void {
+        $this->quote($this->moving($from, $to), function (?string $error) use ($from, $to, $done): void {
             null === $error ? $done(null) : $this->replace($from, $to, $error, $done);
         });
     }
@@ -457,6 +453,14 @@ final class FtpTransport extends CommandTransport
             }
             $this->stamp($path, static fn (RemoteStamp|string|null $stamp) => $done($stamp ?? 'the file was not there once written'));
         }));
+    }
+
+    /** @return list<string> the commands that move $from to $to, its folders made first */
+    private function moving(string $from, string $to): array
+    {
+        $target = $this->spec->remotePath($to);
+
+        return [...self::ancestry(\dirname($target)), 'RNFR '.$this->spec->remotePath($from), 'RNTO '.$target];
     }
 
     /**

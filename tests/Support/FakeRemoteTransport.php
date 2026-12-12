@@ -178,7 +178,7 @@ final class FakeRemoteTransport extends RemoteTransport
         // By the folder's entries, not the disk this test runs on, which may ignore case on its own.
         $there = [] !== \array_filter(
             RemotePaths::names(\dirname($this->at($to))),
-            fn (string $entry): bool => $entry === $name || ($this->ignoresCase && $entry !== $itself && 0 === \strcasecmp($entry, $name)),
+            fn (string $entry): bool => $entry === $name || ($this->ignoresCase && $entry !== $itself && \mb_strtolower($entry) === \mb_strtolower($name)),
         );
         $there ? $this->answer('rename', $from.' '.$to, $done, static fn (): string => $to.' is on the server: not moved over') : $this->rename($from, $to, $done);
     }

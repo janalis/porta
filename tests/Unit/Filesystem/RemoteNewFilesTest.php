@@ -235,19 +235,20 @@ final class RemoteNewFilesTest extends TestCase
         $this->assertSame('theirs', \file_get_contents($this->server->path('b.md')));
     }
 
-    /** A folder a move into it made on the server is seen: a folder moved onto it replaces it, as the user answered. */
-    public function testAFolderAMoveMadeIsSeen(): void
+    /** One queued and not sent yet is dropped by the move: nothing of ours lands there, and theirs stands. */
+    public function testAMoveOntoANewFileOfOursNotSentYetIsAsked(): void
     {
         $files = $this->files();
-        $files->available($this->cache->path('other.txt'), static fn (): null => null);
-        \mkdir($this->cache->path('made')); // here only: on the server the move makes it
-        $files->rename($this->cache->path('other.txt'), $this->cache->path('made/other.txt'));
-        $files->mkdir($this->cache->path('src'));
-        $files->dumpFile($this->cache->path('src/s.md'), content: 's');
+        $this->server->write('b.md', content: 'theirs');
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'ahead'); // its answer held: what follows waits
+        $files->dumpFile($this->cache->path('b.md'), content: 'new here');
 
-        $files->rename($this->cache->path('src'), $this->cache->path('made'), overwrite: true);
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('b.md'), overwrite: true);
+        $this->transport->release();
 
-        $this->assertSame(['s.md'], RemotePaths::names($this->server->path('made')));
+        $this->assertSame('theirs', \file_get_contents($this->server->path('b.md')));
+        $this->assertNotContains('put b.md', $this->transport->calls, 'dropped, never sent');
     }
 
     public function testAFolderOntoTheServersIsRefusedBeforeAnythingMovesWhereItCannotReplaceOne(): void

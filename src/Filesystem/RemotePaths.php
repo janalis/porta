@@ -413,13 +413,14 @@ final class RemotePaths
     }
 
     /**
-     * $source moved to $target on the server: onto a name not $seen there —
-     * the server never seen to hold it, nor anything under it — nothing may
-     * be there, and what is is someone else's. An upload of ours on its way
-     * there is no proof: one of a new file is refused exactly when theirs is
-     * there, so a move behind it is asked too — refused when ours landed
-     * first, and said. Whether a change of case names the same file is the
-     * transport's to tell.
+     * $source moved to $target on the server: onto a name the server was not
+     * $seen to hold, nothing may be there, and what is is someone else's.
+     * Only the name itself is proof: an upload of ours on its way is not —
+     * one of a new file is refused exactly when theirs is there — nor a file
+     * of ours moved into a folder, which says nothing of what else is in it.
+     * A move asked when it need not be is refused and said, and loses
+     * nothing; one not asked can replace what nobody here saw. Whether a
+     * change of case names the same file is the transport's to tell.
      *
      * @return \Closure(RemoteTransport, \Closure(?string): void): void
      */
