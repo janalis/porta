@@ -140,14 +140,15 @@ return RectorConfig::configure()
         // rejects, and mago cannot narrow the receiver inside lazy arguments
         // of a nullsafe call. Keep those two guarded ternaries.
         // Rector 2.9 also folds `null === $a->p ? $f($x) : $a->p->m($x)` into
-        // `$a->p?->m($x) ?? $f($x)` where m() is void: both then run.
+        // `$a->p?->m($x) ?? $f($x)` where m() is void: both then run
+        // (rectorphp/rector#9998).
         TernaryToNullsafeCoalesceRector::class => [
             __DIR__.'/src/Highlight/CodeHighlighterFactory.php',
             __DIR__.'/src/Markdown/Block/OpenBlock.php',
             __DIR__.'/src/Run/RunController.php',
         ],
         // Rector 2.9 reads `$offset < \strlen($s)` as `0 < \strlen($s)` and
-        // writes `$s !== ''`: a watcher that never cancels.
+        // writes `$s !== ''`: a watcher that never cancels (rectorphp/rector#9997).
         StrlenZeroToIdenticalEmptyStringRector::class => [
             __DIR__.'/src/Support/AsyncProcess.php',
         ],
