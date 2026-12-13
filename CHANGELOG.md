@@ -25,6 +25,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   file is waited for until the CLI writes it. The next proposal for the file
   was shown first, and the write landing under it flagged the file as changed
   on disk under your edits.
+- **Claude Code:** a proposal you edit back to the file's own text and keep is
+  put back, which is how the CLI takes it: it writes nothing. On a CRLF file,
+  Porta used to wait for that write, and turned down every later proposal for
+  the file until your next prompt.
 
 ### Added
 
