@@ -336,6 +336,13 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   wrote all of it — no name it, or the walk since, failed to write — and no
   file in it is a placeholder or behind: a newer copy a listing found, on
   its way, refused or not written (the mark moves with a rename).
+- A refused move leaves the server's copy at its old name, and someone else's
+  file at the new one. `Filesystem/RefusedMoves` keeps where ours is, and is
+  asked as a queued change is **sent**, not as it is queued — one behind a
+  move still on its way does not know yet. Moved on, it is sent from its old
+  name; removed, nothing is sent, and the old name comes back with a listing;
+  moved over, the new name counts as unseen. Once the user moves, saves or
+  removes the old name, what the refused move left is only here.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

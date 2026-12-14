@@ -39,6 +39,14 @@ final class ChangeMarks
     /** @var list<array{int, string, string|null}> each move as it was queued: its number, from, to — null for a remove */
     private array $moves = [];
 
+    /** The moves the server refused: where it still has what is here under a new name. */
+    public readonly RefusedMoves $refusedMoves;
+
+    public function __construct()
+    {
+        $this->refusedMoves = new RefusedMoves();
+    }
+
     /**
      * Number a change of ours, and mark each path it touches and the folder
      * holding it with that number.

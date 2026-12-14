@@ -11,6 +11,11 @@ versions follow [Semantic Versioning](https://semver.org/).
   in a folder never opened or put there since the last look, no longer
   replaces the server's file. Over SSH and FTP the move is refused there, said,
   and the file is kept in Porta, unsent.
+- **Remote projects:** after the server refused a move, what you did next with
+  that file was done to whatever the server had at the new name. Deleting it,
+  or moving it out of the project, deleted someone else's file there; renaming
+  it renamed theirs; moving another file onto it replaced theirs. Now theirs is
+  left alone, and renaming yours to a free name sends your file there.
 - **SSH:** a folder renamed only in case, on a server whose disk ignores case,
   is no longer reported as refused after it was renamed.
 - **Language servers:** a numeric key in an `lsp` map, which names no

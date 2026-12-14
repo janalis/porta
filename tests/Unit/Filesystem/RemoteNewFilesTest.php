@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\Tests\Unit\Filesystem;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Editor\BufferManager;
 use Porta\Filesystem\ProjectLocation;
@@ -298,5 +299,167 @@ final class RemoteNewFilesTest extends TestCase
         $unserved->rename($this->cache->path('src'), $this->cache->path('dst'), overwrite: true);
 
         $this->assertFileExists($this->cache->path('dst/s.md'));
+    }
+
+    /**
+     * A move refused — theirs is at the name — leaves the server's copy of
+     * ours where it was: what is done next with the file here is not done to
+     * theirs, whether the refusal came before it or it was queued behind.
+     *
+     * @param \Closure(RemoteFilesystem, TempProject, string): void $then
+     * @param array<string, string|null>                           $left path => what the server holds there after, null for nothing
+     */
+    #[DataProvider('afterARefusedMove')]
+    public function testWhatFollowsARefusedMoveIsNotDoneToTheirs(\Closure $then, array $left): void
+    {
+        foreach ([false, true] as $inFlight) {
+            $this->setUp();
+            $files = $this->files();
+            $files->mkdir($this->cache->path('docs')); // never listed: theirs at docs/a.md unseen
+            \array_map(fn (string $file): bool => $files->available($this->cache->path($file), static fn (): null => null), ['other.txt', 'README.md']);
+            $outside = new TempProject();
+            $this->transport->hold = $inFlight;
+
+            $files->rename($this->cache->path('other.txt'), $this->cache->path('docs/a.md'));
+            $then($files, $this->cache, $outside->path('out.md'));
+            $this->transport->release();
+
+            $this->assertSame(
+                ['docs/a.md' => 'a', ...$left],
+                \array_map(
+                    fn (string $path): ?string => \is_file($this->server->path($path)) ? (string) \file_get_contents($this->server->path($path)) : null,
+                    \array_combine($at = ['docs/a.md', ...\array_keys($left)], $at),
+                ),
+                $inFlight ? 'queued behind the move' : 'after the refusal',
+            );
+        }
+    }
+
+    /** @return iterable<string, array{\Closure(RemoteFilesystem, TempProject, string): void, array<string, string|null>}> */
+    public static function afterARefusedMove(): iterable
+    {
+        yield 'deleted' => [static fn (RemoteFilesystem $files, TempProject $cache) => $files->remove($cache->path('docs/a.md')), ['other.txt' => 'other']];
+        yield 'renamed to a free name' => [
+            static fn (RemoteFilesystem $files, TempProject $cache) => $files->rename($cache->path('docs/a.md'), $cache->path('docs/b.md')),
+            ['docs/b.md' => 'other', 'other.txt' => null],
+        ];
+        yield 'renamed twice' => [
+            static function (RemoteFilesystem $files, TempProject $cache): void {
+                $files->rename($cache->path('docs/a.md'), $cache->path('docs/b.md'));
+                $files->rename($cache->path('docs/b.md'), $cache->path('c.md'));
+            },
+            ['docs/b.md' => null, 'c.md' => 'other', 'other.txt' => null],
+        ];
+        yield 'moved out of the project' => [static fn (RemoteFilesystem $files, TempProject $cache, string $out) => $files->rename($cache->path('docs/a.md'), $out), ['other.txt' => 'other']];
+        yield 'moved over' => [
+            static fn (RemoteFilesystem $files, TempProject $cache) => $files->rename($cache->path('README.md'), $cache->path('docs/a.md'), overwrite: true),
+            ['README.md' => "# hi\n", 'other.txt' => 'other'],
+        ];
+    }
+
+    /** A folder refused takes what is in it with it: a file under it is not theirs under that name. */
+    public function testWhatFollowsARefusedFolderMoveIsNotDoneToTheirs(): void
+    {
+        $this->server->write('src/a.md', content: 'ours');
+        $this->server->write('src/b.md', content: 'ours b');
+        $this->server->write('src/c.md', content: 'ours c');
+        $files = $this->files();
+        $files->listed($this->cache->path('src'));
+        $this->server->write('lib/a.md', content: 'theirs');
+        $this->server->write('lib/b.md', content: 'theirs b');
+        $this->server->write('lib/c.md', content: 'theirs c');
+
+        $files->rename($this->cache->path('src'), $this->cache->path('lib'));
+        $files->available($this->cache->path('lib/c.md'), static fn (): null => null);
+        $files->remove($this->cache->path('lib/a.md'));
+        $files->rename($this->cache->path('lib/b.md'), $this->cache->path('b.md'));
+
+        $this->assertSame(
+            ['theirs', 'theirs b', 'theirs c', 'ours b'],
+            \array_map(fn (string $path): string => \is_file($this->server->path($path)) ? (string) \file_get_contents($this->server->path($path)) : '', ['lib/a.md', 'lib/b.md', 'lib/c.md', 'b.md']),
+        );
+        $this->assertSame('ours c', \file_get_contents($this->cache->path('lib/c.md')), 'fetched from where ours is');
+    }
+
+    /** Moved on to a free name it is sent, and no longer unsent; what stays there after is the user's as any file is. */
+    public function testARefusedMoveMadeUnderAFreeNameIsNoLongerUnsent(): void
+    {
+        $files = $this->files();
+        $files->mkdir($this->cache->path('docs'));
+        $files->available($this->cache->path('other.txt'), static fn (): null => null);
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('docs/a.md'));
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
+        $files->listed($this->cache->dir); // the server still has it: back here
+        $files->poll();
+
+        $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
+
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text);
+        $this->assertFileDoesNotExist($this->server->path('other.txt'));
+        $files->dumpFile($this->cache->path('docs/b.md'), content: 'saved');
+        $this->assertSame('saved', \file_get_contents($this->server->path('docs/b.md')), 'no conflict: ours is there');
+        $files->remove($this->cache->path('docs/b.md'));
+        $this->assertFileDoesNotExist($this->server->path('docs/b.md'));
+    }
+
+    /** A save refused after the move was is not sent by the move that follows: unsent still. Saved again over theirs, the name is ours. */
+    public function testASaveRefusedAfterARefusedMoveStaysUnsentAndOneOverTheirsMakesItOurs(): void
+    {
+        $files = $this->files();
+        $files->mkdir($this->cache->path('docs'));
+        $files->available($this->cache->path('other.txt'), static fn (): null => null);
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('docs/a.md'));
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'edited');
+
+        $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'the edit is only here');
+        $this->assertSame('other', \file_get_contents($this->server->path('docs/b.md')));
+
+        $files->rename($this->cache->path('README.md'), $this->cache->path('docs/a.md'));
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'); // as the warning says
+        $this->assertSame('mine', \file_get_contents($this->server->path('docs/a.md')));
+        $files->remove($this->cache->path('docs/a.md'));
+        $this->assertFileDoesNotExist($this->server->path('docs/a.md'), 'overwritten by the user: theirs no more');
+    }
+
+    /** The name it still had, back with a listing and saved: the user's file again, not taken away by moving the other on. */
+    public function testWhatIsSavedWhereARefusedMoveLeftItStays(): void
+    {
+        $files = $this->files();
+        $files->mkdir($this->cache->path('docs'));
+        $files->available($this->cache->path('other.txt'), static fn (): null => null);
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('docs/a.md'));
+        $files->listed($this->cache->dir);
+        $files->poll();
+        $files->available($this->cache->path('other.txt'), static fn (): null => null);
+        $files->dumpFile($this->cache->path('other.txt'), content: 'worked on');
+
+        $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
+
+        $this->assertSame('worked on', \file_get_contents($this->server->path('other.txt')));
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'the one moved on is only here, and said so');
+    }
+
+    /** A folder refused: a copy of what is in it is of ours; once a listing lands theirs here, it is theirs that is removed. */
+    public function testInARefusedFolderACopyIsOfOursAndWhatAListingLandedIsTheirs(): void
+    {
+        $this->server->write('src/c.md', content: 'ours c');
+        $files = $this->files();
+        $files->listed($this->cache->path('src'));
+        $this->server->write('lib/c.md', content: 'theirs c');
+        $this->server->write('lib/d.md', content: 'theirs d');
+        $files->rename($this->cache->path('src'), $this->cache->path('lib'));
+
+        $files->copy($this->cache->path('lib/c.md'), $this->cache->path('copy.md'));
+        $this->assertSame('ours c', \file_get_contents($this->server->path('copy.md')));
+
+        $files->mkdir($this->cache->path('lib')); // as a copy onto it does: made there, so listed again
+        for ($poll = 0; $poll < 10 && !\is_file($this->cache->path('lib/d.md')); ++$poll) {
+            $files->poll();
+        }
+        $this->assertFileExists($this->cache->path('lib/d.md'), 'landed');
+        $files->remove($this->cache->path('lib/d.md'));
+        $this->assertFileDoesNotExist($this->server->path('lib/d.md'), 'seen here as theirs, and removed by the user');
     }
 }
