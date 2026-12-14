@@ -961,15 +961,25 @@ final class RemoteNewFilesTest extends TestCase
         $this->assertSame('ours b', \file_get_contents($this->server->path('src/b.md')));
     }
 
-    /** One that came to the old folder since is not here under the new name: the user's to remove. */
-    public function testWhatCameToTheOldFolderSinceIsRemoved(): void
+    /** Moved on here while the removal of its old name waits, or never opened: that is all the server has of it still. */
+    public function testTheOldNameOfWhatIsNotHereNowIsNotRemoved(): void
     {
         $files = $this->refusedFolder();
-        $this->server->write('src/z.md', content: 'since');
         $this->show($files, 'src');
-        $this->assertFileExists($this->cache->path('src/z.md'), 'shown');
-        $files->remove($this->cache->path('src/z.md'));
-        $this->assertFileDoesNotExist($this->server->path('src/z.md'));
+        $this->lost($files, function () use ($files): void {
+            $files->remove($this->cache->path('src/b.md'));
+            $files->rename($this->cache->path('lib'), $this->cache->path('lib2'));
+        });
+        $this->assertSame('ours b', $this->tree()['lib2/b.md'] ?? $this->tree()['src/b.md'] ?? null, 'queued behind');
+
+        $this->setUp();
+        $this->server->write('src/b.md', content: 'ours b');
+        $files = $this->files();
+        $this->server->write('lib/a.md', content: 'theirs a');
+        $files->rename($this->cache->path('src'), $this->cache->path('lib'));
+        $this->show($files, 'src');
+        $files->remove($this->cache->path('src/b.md'));
+        $this->assertSame('ours b', \file_get_contents($this->server->path('src/b.md')), 'never opened');
     }
 
     /** The old folder's marks go with it: one made anew at its name is the user's. */

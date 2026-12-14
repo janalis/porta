@@ -31,11 +31,6 @@ final class RefusedMoves
     /** @var array<array-key, true> folder here => what the server has in it was not shown yet: theirs may be in it */
     private array $unshown = [];
 
-    /** @param \Closure(string): bool $here whether something is here at a path */
-    public function __construct(
-        private readonly \Closure $here,
-    ) {}
-
     /**
      * $source moved to $target, sent from where the server has it. Onto a
      * name it was $seen to hold it is replaced, but not where what it holds
@@ -46,13 +41,14 @@ final class RefusedMoves
      * when what an earlier move left elsewhere is where it is here again.
      * Refused, it may have been made all the same, its answer lost with the
      * link: what is at $target then is of stamp $of, as what was moved — or,
-     * tried again, is not what was there before, of stamp $over ({@see
-     * unlessMade()}).
+     * tried again, is not what was there before, of stamp $over, null where
+     * that cannot be told: a folder ({@see unlessMade()}).
      *
      * @param \Closure(): void $settled
      *
      * @return \Closure(RemoteTransport, \Closure(?string): void): void
      */
+    // @mago-expect lint:no-boolean-flag-parameter -- whether the server was known to hold $target: the one fact of it the move needs
     public function move(string $source, string $target, bool $seen, ?RemoteStamp $of, ?RemoteStamp $over, \Closure $settled): \Closure
     {
         $tried = false;
@@ -69,7 +65,7 @@ final class RefusedMoves
             $onto = $seen && !$this->hides($target);
             $again = $tried && $onto === $seen; // onto what is not here, refused: theirs is there still
             $tried = true;
-            $made = static fn (RemoteStamp $now): bool => true === $of?->equals($now) || ($again && true !== $over?->equals($now));
+            $made = static fn (RemoteStamp $now): bool => true === $of?->equals($now) || ($again && ($seen ? false : null) === $over?->equals($now));
             match (true) {
                 null === $from => $done(self::onlyHere($source)),
                 $from !== $source && $this->parted($source) => $done($source.' is not on the server as it is here: move what is in it'),
@@ -134,16 +130,20 @@ final class RefusedMoves
         if ([] === $this->there && [] === $this->unshown) {
             return; // nothing was refused: every poll lists
         }
-        $unseen = \array_filter($this->there, \is_null(...)) + $this->unshown;
-        \array_key_exists($dir, $unseen) ? $this->landed($dir) : null;
+        $unseen = \array_diff_key(\array_filter($this->there, \is_null(...)) + $this->unshown, \array_filter($this->there, \is_string(...)));
+        \array_key_exists($dir, $unseen) ? $this->own($dir) : null;
         if ($this->elsewhere($dir)) {
             return; // of what is there at its name here, not of what is here
         }
         $this->unshown = \array_diff_key($this->unshown, [$dir => true]) + ([] === $failed ? [] : \array_fill_keys(\array_keys(\array_intersect_key([$dir => true], $unseen)), value: true));
         $has = \array_map(static fn (string $name): string => RemotePaths::join($dir, $name), $names);
-        $lacks = static fn (int|string $path): bool => !\in_array(RemotePaths::childOf($dir, (string) $path), [null, ...$has], strict: true);
+        // Nor of what is in a folder elsewhere: that is told apart from this name.
+        $lacks = fn (int|string $path): bool => (
+            \in_array($this->at(RemotePaths::parent((string) $path)), [null, RemotePaths::parent((string) $path)], strict: true)
+            && !\in_array(RemotePaths::childOf($dir, (string) $path), [null, ...$has], strict: true)
+        );
         $this->there = \array_filter($this->there, static fn (?string $name, int|string $path): bool => null !== $name || !$lacks($path), \ARRAY_FILTER_USE_BOTH);
-        $this->unshown = \array_filter($this->unshown, static fn (int|string $path): bool => !$lacks($path), \ARRAY_FILTER_USE_KEY);
+        $this->unshown = \array_filter($this->unshown, fn (int|string $path): bool => $this->elsewhere((string) $path) || !$lacks($path), \ARRAY_FILTER_USE_KEY);
     }
 
     /**
@@ -192,8 +192,15 @@ final class RefusedMoves
         return $relative !== $this->at($relative);
     }
 
-    /** What is at $relative here is what the server has there: it was made there, or a listing landed it. */
+    /** The file at $relative here is what the server has there: a listing landed it. */
     public function landed(string $relative): void
+    {
+        $this->own($relative);
+        $this->unshown = RemotePaths::without($this->unshown, $relative); // a file now
+    }
+
+    /** What is at $relative here is what the server has there. */
+    private function own(string $relative): void
     {
         if ([] === $this->there) {
             return; // nothing was refused: a walk lands thousands
@@ -228,7 +235,7 @@ final class RefusedMoves
     private function folder(string $relative, array $unshown): void
     {
         $in = \array_any(RemotePaths::paths($this->unshown), static fn (string $folder): bool => null !== RemoteIndex::moved($relative, $folder, $folder));
-        $this->landed($relative);
+        $this->own($relative);
         $this->unshown += $in ? [$relative => true] : $unshown;
     }
 
@@ -243,7 +250,7 @@ final class RefusedMoves
         ): bool {
             $kept = null === $name ? null : RemoteIndex::moved($relative, $name, (string) $here);
 
-            return $name !== (string) $here && ($in((string) $here) || $in($name) || (null !== $kept && $this->at($kept) === $relative && ($this->here)($kept)));
+            return $name !== (string) $here && ($in((string) $here) || $in($name) || (null !== $kept && $this->at($kept) === $relative));
         });
     }
 
@@ -309,7 +316,7 @@ final class RefusedMoves
         $this->lost($target);
         // Back where it still was, nothing went there.
         $from === $target ? null : $this->went($from, $target, $source);
-        $this->landed($target);
+        $this->own($target);
         // It was elsewhere: what the server has at its name here is someone else's still.
         $this->there += $from === $source || $this->elsewhere($source) ? [] : [$source => null];
     }

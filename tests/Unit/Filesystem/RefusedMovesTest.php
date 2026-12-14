@@ -7,6 +7,7 @@ namespace Porta\Tests\Unit\Filesystem;
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RefusedMoves;
 use Porta\Filesystem\RemoteFile;
+use Porta\Filesystem\RemoteStamp;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\TempProject;
 
@@ -22,7 +23,7 @@ final class RefusedMovesTest extends TestCase
     {
         $this->server = new TempProject(['a' => 'ours', 't' => 'theirs', 'b' => 'b', 'src/x' => 'our x', 'src/y' => 'our y', 'lib/x' => 'their x', '0' => 'zero']);
         $this->transport = new FakeRemoteTransport($this->server->dir);
-        $this->moves = new RefusedMoves(static fn (): bool => true);
+        $this->moves = new RefusedMoves();
     }
 
     public function testMovedBackWhereItStillIsNothingIsSent(): void
@@ -150,7 +151,7 @@ final class RefusedMovesTest extends TestCase
     public function testTriedAgainOntoTheirsItIsNotTakenForMade(): void
     {
         $this->moves->refused('a', 't');
-        $move = $this->moves->move('b', 't', true, null, null, static fn (): null => null);
+        $move = $this->moves->move('b', 't', true, null, new RemoteStamp(1, 1), static fn (): null => null);
         $said = [];
         $told = static function (?string $why) use (&$said): void {
             $said[] = $why;
@@ -226,6 +227,88 @@ final class RefusedMovesTest extends TestCase
         $this->moves->made('src');
 
         $this->assertFalse($this->moves->isTaken('src', null));
+    }
+
+    /** Listed at the name it was refused at, what is shown is theirs: the folder here is elsewhere still. */
+    public function testAFolderElsewhereListedIsElsewhereStill(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('src');
+        $this->moves->refused('src', 'x');
+        $this->moves->listed('x', [], []);
+        $this->removed('x');
+        $this->assertDirectoryExists($this->server->path('src'));
+        $this->assertTrue($this->moves->elsewhere('x'));
+    }
+
+    /** A name lacked says nothing of what is in the folder here of that name, elsewhere there. */
+    public function testAFolderElsewhereLackedKeepsWhatIsToldInIt(): void
+    {
+        $this->moves->refused('src', 'new');
+        $this->moves->named('src');
+        $this->moves->refused('src', 'free');
+        $this->moves->sent('src/x');
+        $this->moves->listed('', ['a', 'b', 'src'], []);
+
+        $this->assertSame('free/x is only here: save it to send it', $this->fetched('free/x'));
+        $this->assertNull($this->move('free/y', 'y', seen: false));
+        $this->moves->listed('src', ['x'], []);
+        $this->assertTrue($this->moves->isTaken('free', null), 'not shown still');
+    }
+
+    /** Over a folder, one there tells nothing: a move that was not made is not taken for made. */
+    public function testAFolderTriedAgainOverAFolderIsNotTakenForMade(): void
+    {
+        $this->transport->fail = ['src lib' => 'Broken pipe'];
+        $move = $this->moves->move('src', 'lib', true, null, null, static fn (): null => null);
+        $said = [];
+        $told = static function (?string $why) use (&$said): void {
+            $said[] = $why;
+        };
+        $move($this->transport, $told);
+        \rename($this->server->path('src'), $this->server->path('gone'));
+        $move($this->transport, $told);
+
+        $this->assertSame(['Broken pipe', 'src: no such file'], $said);
+    }
+
+    /** Onto a free name, a folder there when tried again is the one moved. */
+    public function testAFolderTriedAgainOntoAFreeNameIsMade(): void
+    {
+        $this->transport->fail = ['src free' => 'Broken pipe'];
+        $move = $this->moves->move('src', 'free', false, null, null, static fn (): null => null);
+        $said = [];
+        $told = static function (?string $why) use (&$said): void {
+            $said[] = $why;
+        };
+        $move($this->transport, $told);
+        \rename($this->server->path('src'), $this->server->path('free'));
+        $move($this->transport, $told);
+
+        $this->assertSame(['Broken pipe', null], $said);
+    }
+
+    /** Its name here lacked there, a folder elsewhere and not shown is not shown when it is moved on. */
+    public function testAFolderElsewhereLackedIsNotShownStill(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('src');
+        $this->moves->refused('src', 'x');
+        $this->moves->listed('', ['a', 'src'], []);
+        $this->assertNull($this->move('x', 'free', seen: false));
+
+        $this->notRemoved('free');
+    }
+
+    /** A folder not shown made a file there, landed: shown. */
+    public function testAFileLandedWhereAFolderWasNotShownIsShown(): void
+    {
+        $this->moves->refused('a', 'lib');
+        $this->removed('lib');
+        $this->moves->named('lib');
+        $this->moves->landed('lib');
+
+        $this->assertFalse($this->moves->isTaken('lib', null));
     }
 
     /** A login refused is not asked about: each ask is one more refused. */

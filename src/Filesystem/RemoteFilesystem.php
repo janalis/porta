@@ -151,7 +151,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index = new RemoteIndex($this->realRoot, $fs);
         \array_map($this->index->open(...), \array_filter([null !== $location->remote])); // never for a local project
         $this->queue = new ChangeQueue();
-        $this->marks = new ChangeMarks(fn (string $relative): bool => RemotePaths::present($this->absolute($relative)));
+        $this->marks = new ChangeMarks();
         $this->order = new ListingOrder();
         $this->unwrittenNames = new UnwrittenNames();
         $this->watchers = new FetchWatchers();
@@ -409,7 +409,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // Not settled() — a rename moves the server's file, it does not send what the server refused of it: that
         // stays unsent. Only where it makes a move refused before is nothing left unsent — but a save not landed since.
         $replaced = RemotePaths::stampOf($over);
-        $move = $this->marks->refusedMoves->move($source, $target, null !== $over, $this->index->stamp($target), $replaced, function () use ($target, $queuedAt): void {
+        $move = $this->marks->refusedMoves->move($source, $target, null !== $over, RemotePaths::stampOf($this->index->get($target)), $replaced, function () use ($target, $queuedAt): void {
             $this->unsent = \array_diff_key($this->unsent, \array_diff_key(\array_flip($this->where($target, $queuedAt)), $this->force, $this->written));
         });
         $refused = function (string $why, ?string $now) use ($source, $target): void {

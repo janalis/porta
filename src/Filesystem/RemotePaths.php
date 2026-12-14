@@ -82,13 +82,13 @@ final class RemotePaths
     }
 
     /**
-     * The stamp index entry $entry was listed at, its content fetched here or not.
+     * The stamp index entry $entry was listed at, its content fetched here or not; a folder has none.
      *
      * @param array{dir: bool, size: int, mtime: int, fetched: bool}|null $entry
      */
     public static function stampOf(?array $entry): ?RemoteStamp
     {
-        return null === $entry ? null : new RemoteStamp($entry['size'], $entry['mtime']);
+        return null === $entry || $entry['dir'] ? null : new RemoteStamp($entry['size'], $entry['mtime']);
     }
 
     /** The name directly in folder $dir that $path is, or is under; null when it is in none. */
