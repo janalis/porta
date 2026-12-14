@@ -716,10 +716,7 @@ final class RemoteNewFilesTest extends TestCase
             $files->remove($this->cache->path('docs'));
             $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), $how.': not removed');
 
-            $files->listed($this->cache->dir);
-            $files->poll();
-            $files->listed($this->cache->path('docs'));
-            $files->poll();
+            $this->show($files, 'docs');
             $this->assertFileExists($this->cache->path('docs/a.md'), 'theirs, shown');
             $files->remove($this->cache->path('docs'));
             $this->assertDirectoryDoesNotExist($this->server->path('docs'), 'seen, and removed');
@@ -735,9 +732,8 @@ final class RemoteNewFilesTest extends TestCase
         $files->remove($this->cache->path('docs'));
         $this->assertFileExists($this->server->path('docs/z.md'));
 
-        $files->poll();
-        $files->poll();
-        $this->assertDirectoryExists($this->cache->path('docs'), 'shown again');
+        $this->show($files, 'docs');
+        $this->assertFileExists($this->cache->path('docs/z.md'), 'shown again');
         $files->remove($this->cache->path('docs'));
         $this->assertDirectoryDoesNotExist($this->server->path('docs'));
     }
@@ -805,6 +801,121 @@ final class RemoteNewFilesTest extends TestCase
         $this->assertSame('ours b', \file_get_contents($this->server->path('src/b.md')));
         $files->rename($this->cache->path('b.md'), $this->cache->path('free.md'));
         $this->assertSame('ours b', \file_get_contents($this->server->path('free.md')), 'still found');
+    }
+
+    /** Made again here where theirs may be, a folder is theirs till what is in it was listed: mkdir says yes to one there. */
+    public function testAFolderMadeAgainAtARefusedNameIsNotRemovedUnlisted(): void
+    {
+        $files = $this->refusedFolder();
+        $files->remove($this->cache->path('lib'));
+        $files->mkdir($this->cache->path('lib'));
+        $files->remove($this->cache->path('lib'));
+        $this->assertSame('theirs a', \file_get_contents($this->server->path('lib/a.md')));
+
+        $this->show($files, 'lib');
+        $this->assertFileExists($this->cache->path('lib/a.md'), 'shown');
+        $files->remove($this->cache->path('lib'));
+        $this->assertDirectoryDoesNotExist($this->server->path('lib'), 'then removed');
+    }
+
+    /** Named by its parent's listing only, a folder whose removal was refused is not shown yet: refused again. */
+    public function testAFolderBackUnlistedIsNotRemovedTheSecondTime(): void
+    {
+        $files = $this->refusedFile();
+        $files->remove($this->cache->path('docs'));
+        $files->listed($this->cache->dir);
+        $files->poll();
+        $files->poll();
+        $this->assertDirectoryExists($this->cache->path('docs'), 'back');
+        $files->remove($this->cache->path('docs'));
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')));
+    }
+
+    /** The old name back and shown, it is all the server has of what was kept here under the new one — never fetched, nowhere else. */
+    public function testWhatARefusedMoveKeptHereIsNotRemovedUnderItsOldName(): void
+    {
+        $files = $this->refusedFolder();
+        $this->show($files, 'src');
+        $this->assertFileExists($this->cache->path('src/b.md'), 'shown');
+        $files->remove($this->cache->path('src'));
+        $this->assertSame('ours b', \file_get_contents($this->server->path('src/b.md')));
+        $files->rename($this->cache->path('lib'), $this->cache->path('lib2'));
+        $this->assertSame('ours b', \file_get_contents($this->server->path('lib2/b.md')));
+    }
+
+    public function testAFolderMovedInOverOneHoldingARefusedNameIsNotWrittenOverTheirs(): void
+    {
+        $files = $this->refusedFile();
+        $outside = new TempProject(['in/a.md' => 'from outside']);
+        $files->rename($outside->path('in'), $this->cache->path('docs'), overwrite: true);
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')));
+        $this->assertNotSame('⇅ example.org', $files->statusCells()[0]->text);
+    }
+
+    /** Onto a file that was there all along, one there says nothing of who made the move. */
+    public function testAMoveOverAKnownFileWhoseSourceWentIsNotTakenForMade(): void
+    {
+        $this->server->write('other.txt', content: 'longer than what it goes over');
+        $files = $this->files();
+        $files->available($this->cache->path('other.txt'), static fn (): null => null);
+        $this->lost($files, function () use ($files): void {
+            $files->rename($this->cache->path('other.txt'), $this->cache->path('README.md'), overwrite: true);
+            \unlink($this->server->path('other.txt')); // by someone else
+        });
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'kept: the last copy');
+    }
+
+    /** Only that call's connection lost — the server lists on — a move made is known by what is there: the very file. */
+    public function testAMoveMadeWhoseCallFailedIsNotTakenForRefused(): void
+    {
+        foreach (['b.md', 'README.md'] as $to) {
+            $this->setUp();
+            $files = $this->files();
+            $files->available($this->cache->path('other.txt'), static fn (): null => null);
+            $this->transport->fail['other.txt '.$to] = 'mux_client: Broken pipe';
+            \rename($this->server->path('other.txt'), $this->server->path($to)); // made there
+            $files->rename($this->cache->path('other.txt'), $this->cache->path($to), overwrite: true);
+            $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, $to);
+            $files->remove($this->cache->path($to));
+            $this->assertFileDoesNotExist($this->server->path($to));
+        }
+    }
+
+    /** Moved on at last, it left its old folder: that is removed as any is. */
+    public function testTheFolderAFileLeftAtLastIsRemoved(): void
+    {
+        $files = $this->files();
+        $files->listed($this->cache->path('dst'));
+        $files->mkdir($this->cache->path('docs'));
+        $files->rename($this->cache->path('dst/keep.md'), $this->cache->path('docs/a.md'));
+        $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
+        $this->assertSame('keep', \file_get_contents($this->server->path('docs/b.md')));
+        $files->remove($this->cache->path('dst'));
+        $this->assertDirectoryDoesNotExist($this->server->path('dst'));
+    }
+
+    /** Theirs gone, as its folder's listing says: the folder hides nothing any more. */
+    public function testAFolderListedWithoutTheRefusedNameIsRemoved(): void
+    {
+        $files = $this->refusedFile();
+        $files->remove($this->cache->path('docs/a.md'));
+        \unlink($this->server->path('docs/a.md'));
+        $this->server->write('docs/z.md', content: 'z');
+        $this->show($files, 'docs');
+        $this->assertFileExists($this->cache->path('docs/z.md'), 'listed');
+        $files->remove($this->cache->path('docs'));
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
+    /** $folder shown as the tree shows one opened: its parent's listing, then its own. */
+    private function show(RemoteFilesystem $files, string $folder): void
+    {
+        foreach ([$this->cache->dir, $this->cache->path($folder)] as $path) {
+            for ($poll = 0; $poll < 6; ++$poll) {
+                \is_dir($path) ? $files->listed($path) : null;
+                $files->poll();
+            }
+        }
     }
 
     /** A removal whose link was lost is sent once it is back, also of a file saved in a refused folder. */

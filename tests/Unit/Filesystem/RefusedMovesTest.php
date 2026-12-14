@@ -59,14 +59,12 @@ final class RefusedMovesTest extends TestCase
         $this->assertSame('b', \file_get_contents($this->server->path('t')));
     }
 
-    /** Back with a listing and the user's again — moved, saved, removed or moved over — it is not taken from there by what the refused move left here. */
+    /** Back with a listing and the user's again — moved or saved — it is not taken from there by what the refused move left here. */
     public function testWhatTheUserDidWithTheNameItStillHadIsNotUndone(): void
     {
         $ways = [
             'moved' => fn (): ?string => $this->move('a', 'z', seen: false),
-            'moved over' => fn (): ?string => $this->move('b', 'a', seen: true),
             'saved' => fn () => $this->moves->sent('a'),
-            'removed' => fn () => $this->removed('a'),
         ];
         foreach ($ways as $how => $way) {
             $this->setUp();
@@ -81,6 +79,65 @@ final class RefusedMovesTest extends TestCase
             $this->assertSame('u is only here: save it to send it', $this->fetched('u'), $how);
             $this->assertSame([], $this->transport->calls, $how);
         }
+    }
+
+    /** Back with a listing, it is all the server has of what is kept here under the new name: not removed nor moved over, till that is saved. */
+    public function testWhatIsKeptHereUnderAnotherNameIsNotRemoved(): void
+    {
+        $this->moves->refused('a', 't');
+        $this->moves->landed('a');
+        $this->notRemoved('a');
+        $this->assertSame('a is on the server: not moved over', $this->move('b', 'a', seen: true));
+        $this->assertFileExists($this->server->path('a'));
+        $this->moves->sent('t');
+        $this->removed('a');
+        $this->assertFileDoesNotExist($this->server->path('a'));
+
+        $this->moves->refused('src', 'lib');
+        $this->moves->listed('src', ['x', 'y']);
+        $this->notRemoved('src/y');
+        $this->assertSame('our y', $this->fetched('lib/y'), 'in a folder');
+        $this->moves->sent('lib/y');
+        $this->removed('src/y');
+        $this->assertFileDoesNotExist($this->server->path('src/y'));
+    }
+
+    /** A listing tells of the names it lacks that nothing is there — not of what is elsewhere, nor of one it has and could not land. */
+    public function testAListingTellsOnlyOfTheNamesThatAreNotOurs(): void
+    {
+        $this->moves->refused('a', 't');
+        $this->moves->listed('', ['a', 'b', 'src', 'lib']);
+        $this->assertSame('ours', $this->fetched('t'), 'lacked: elsewhere still');
+
+        $this->removed('t');
+        $this->moves->listed('', ['a', 't']);
+        $this->assertTrue($this->moves->elsewhere('t'), 'there, not landed here');
+        $this->moves->listed('', ['a']);
+        $this->assertFalse($this->moves->elsewhere('t'), 'nothing there');
+
+        $this->moves->refused('src', 'lib');
+        $this->moves->sent('src/x');
+        $this->moves->listed('lib', []);
+        $this->assertSame('lib/x is only here: save it to send it', $this->fetched('lib/x'), 'theirs lacks it, as ours does');
+    }
+
+    /** Shown again, what a refused move left in a folder is all the server has of it. */
+    public function testAFolderWithWhatIsKeptHereUnderAnotherNameIsNotRemoved(): void
+    {
+        $this->moves->refused('src/x', 't');
+        $this->moves->landed('src/x');
+
+        $this->notRemoved('src');
+    }
+
+    /** The name it was left at is another one's here by now: that one is where it was. */
+    public function testMovedOnItLeavesWhatTookItsOldNameHereAlone(): void
+    {
+        $this->moves->refused('a', 't');
+        $this->moves->refused('b', 'a');
+        $this->assertNull($this->move('t', 'free', seen: false));
+
+        $this->assertSame('b', $this->fetched('a'));
     }
 
     public function testAFolderRefusedTakesWhatIsInItAndWhatLandedInItSinceIsThere(): void
@@ -169,13 +226,22 @@ final class RefusedMovesTest extends TestCase
     private function move(string $source, string $target, bool $seen): ?string
     {
         $answer = 'unanswered';
-        $this->moves->move($source, $target, $seen, function (): void {
+        $this->moves->move($source, $target, $seen, null, function (): void {
             ++$this->settled;
         })($this->transport, static function (?string $why) use (&$answer): void {
             $answer = $why;
         });
 
         return $answer;
+    }
+
+    private function notRemoved(string $relative): void
+    {
+        $why = null;
+        $this->moves->remove($relative, isDir: false)($this->transport, static function (?string $said) use (&$why): void {
+            $why = $said;
+        });
+        $this->assertSame($relative.' is not here as the server has it: not removed', $why);
     }
 
     private function removed(string $relative): void

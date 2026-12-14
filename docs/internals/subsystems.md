@@ -348,9 +348,13 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   it, one saved in the old folder — is not moved on whole: refused and said,
   what is in it moved one by one. A move tried again after the link was lost
   and refused, its source gone there and its target there, was made by the
-  first try. Both names stay not ours until a listing or an upload lands at
-  them: a folder holding one is neither removed nor moved over — refused and
-  said, then shown again as the server has it.
+  first try; one refused at once, when what is at the target has the stamp of
+  what was moved. Both names stay not ours until they were shown: a listing
+  landed the file or the folder's content, or lacks the name, or an upload
+  landed there — not for a mkdir, which says yes to a folder that is there.
+  Until then a folder holding one is neither removed nor moved over, nor is
+  the old name, all the server has of what is kept here under the new one:
+  refused and said, then shown again as the server has it.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change
