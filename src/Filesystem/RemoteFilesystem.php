@@ -153,8 +153,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->queue = new ChangeQueue();
         $this->marks = new ChangeMarks($this->realRoot, $fs);
         \array_map($this->marks->refusedMoves->open(...), \array_filter([null !== $location->remote]));
-        // What the session before was refused to move is only here still, as it was then — not one gone from here since.
-        $this->unsent = \array_fill_keys(\array_filter($this->marks->refusedMoves->kept(), fn (string $path): bool => RemotePaths::present($this->absolute($path))), value: '');
         $this->order = new ListingOrder();
         $this->unwrittenNames = new UnwrittenNames();
         $this->watchers = new FetchWatchers();
@@ -287,8 +285,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function requestListing(string $relative): void
     {
         $transport = $this->transport();
-        // What a refused move keeps here is not what is at its name there: theirs is not landed in it.
-        if (\in_array(true, [\array_key_exists($relative, $this->retry), $this->order->goneThere($relative), $this->marks->refusedMoves->elsewhere($relative)], strict: true)) {
+        if (\in_array(true, [\array_key_exists($relative, $this->retry), $this->order->goneThere($relative)], strict: true)) {
             return; // refused: asked again when its retry is due — the tree rebuilds every few seconds; gone there: never
         }
         if (null === $transport || $this->queue->touchesAtOrAbove($relative)) {
@@ -737,8 +734,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $this->ours($entry->name),
                 $this->order->heldBack($entry->name, $ask),
                 $this->marks->changedSince($entry->name, $asked),
-                // Theirs, in a folder a refused move keeps here: that one holds ours.
-                $this->marks->refusedMoves->elsewhere(RemotePaths::parent($entry->name)),
             ];
             if (\in_array(true, $skipped, strict: true)) {
                 continue;
@@ -934,8 +929,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // the server's to land in. Nothing marked: the walk's entries under the folder, asked before, are the server's.
         $this->makeRoom($relative, RemotePaths::notAFolder(...), static fn (): null => null);
         $this->fs->mkdir($path);
-        // New here, it is theirs; one known may be what a refused move brought here.
-        \array_map($this->marks->refusedMoves->named(...), \array_filter([$relative], fn (string $folder): bool => !$this->index->isFolder($folder)));
+        // New here, or not ours by any name, it is theirs; another known may be what a refused move brought here.
+        \array_map($this->marks->refusedMoves->named(...), \array_filter([$relative], fn (string $folder): bool => \in_array(
+            true,
+            [!$this->index->isFolder($folder), $this->marks->refusedMoves->isNowhere($folder)],
+            strict: true,
+        )));
         $this->index->directory($relative);
         $this->unsay($relative); // the server's, here: said again should it fail once more
         $this->order->caughtUp($relative); // a folder now: no copy of a file to come
@@ -1032,7 +1031,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->makeRoom(
             $relative,
             fn (string $path): bool => \in_array(true, [\is_dir($path), \is_link($path), $this->index->isFolder($relative)], strict: true), // a link: known, the server's; else the user's, refused
-            fn (array $went) => $this->markGone([$relative], $went),
+            function (array $went) use ($relative): void {
+                $this->markGone([$relative], $went);
+                $this->marks->refusedMoves->noFolder($relative);
+            },
         );
         // The server's, now: a listing leaves alone what has a change of ours on its way.
         unset($this->written[$relative]);
@@ -1110,7 +1112,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
                 return;
             }
-            if (\in_array(true, [$this->ours($relative), $this->marks->overtaken($relative, $asked), $this->index->isFolder($relative)], strict: true)) {
+            // Only unsent, what was written here stays; a placeholder whose move was refused, nothing written, lands.
+            $kept = !\in_array(false, [$this->ours($relative), null === $this->placeholder($this->absolute($relative))], strict: true);
+            if (\in_array(true, [$kept, $this->queue->touches($relative), $this->marks->overtaken($relative, $asked), $this->index->isFolder($relative)], strict: true)) {
                 // A change of ours is on its way, or made since it was asked — the file, or a folder above
                 // it, written, moved or removed — or a listing since landed a folder by that very name (the
                 // index's, not the disk's: it may not tell cases apart, nor a link from a folder): the server's

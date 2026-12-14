@@ -726,8 +726,8 @@ final class RemoteHitsTest extends TestCase
                 $told[] = 'gives up';
             },
         );
-        $this->assertSame([false, ['gives up']], [$renamed, $told], 'not on the server by that name: nothing to open');
-        $this->assertSame('', \file_get_contents($this->cache->path('lib/Elsewhere.php')));
+        $this->assertSame([false, ['opens']], [$renamed, $told], 'the server has it by its old name');
+        $this->assertSame("<?php\n", \file_get_contents($this->cache->path('lib/Elsewhere.php')));
 
         // Written and removed before its upload went, then found again: what lands is the server's, to fetch.
         $this->server->write('lib/Doomed.php', content: "<?php // again\n");

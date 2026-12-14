@@ -358,12 +358,17 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   refused and said, then shown again as the server has it. While it is
   so, nothing in the old folder is removed, one made or come there since
   neither: no answer tells them apart. A folder back by name only is moved all the same: what it holds goes with it.
-  It outlives the session in `.porta/remote-refused-moves.json`, saved as a
-  change is answered and as a listing lands: the index, read back, calls the
-  new name ours. What it keeps that is here still is unsent in the next session
-  too, and neither a listing nor the walk lands theirs in such a folder. A kill
-  between a move and its refusal is not covered, nor are other refused changes
-  (a save, a make): those are forgotten with the session, as quitting warns.
+  What was known in such a folder before is not shown either: not removed nor
+  moved over, though opened it is fetched by its name there, and shown by that.
+  The old name of a kept folder made again here may be another folder: the kept
+  one is not moved on whole.
+  `.porta/remote-refused-moves.json` tells the next session which names are not
+  ours till shown — the index, read back, calls the new name ours — saved as a
+  change is answered and as a listing lands. Only that: where ours is, is not
+  kept on, as the new session lists both names as the server has them, and a
+  folder taken for ours still would never be listed. A kill between a move and
+  its refusal is not covered. Nor is what else was only here, an edit to what
+  was refused too: forgotten with the session, as quitting warns.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

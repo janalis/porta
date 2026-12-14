@@ -39,31 +39,30 @@ final class RefusedMovesTest extends TestCase
         $this->moves->refused('0', '1');
         $this->moves->refused('a', 't');
         $this->moves->made('t/in');
-        $this->moves->listed('', ['lib'], []);
         $this->moves->refused('src', 'lib');
         $this->moves->refused('lib', 'b');
         $this->moves->named('lib');
         $this->assertFileDoesNotExist($this->cache->path(self::FILE), 'not by each change');
         $this->moves->save();
-        $this->assertSame(['1', 't', 'b'], \array_values(\array_intersect(['1', 't', 'b'], $this->moves->kept())));
 
         $again = $this->again();
-        $this->assertEqualsCanonicalizing($this->moves->kept(), $again->kept());
-        $this->assertTrue($again->elsewhere('1'));
+        foreach (['0', '1', 'a', 't', 'b', 'b/x', 'src', 't/in'] as $name) {
+            $this->assertTrue($again->elsewhere($name) || 't/in' === $name, $name.': not ours till shown');
+        }
         $again->remove('lib', isDir: true)($this->transport, function (?string $why): void {
             $this->assertSame('lib is not here as the server has it: not removed', $why, 'not shown yet');
         });
         $this->assertFileExists($this->server->path('lib/x'));
 
         $again->landed('b/theirs');
-        $this->assertTrue($again->elsewhere('b/x'));
-        $this->assertNotContains('b/theirs', $again->kept(), 'in a folder kept here, but the server\'s by its own name');
+        $again->save();
+        $this->assertFalse($this->again()->elsewhere('b/theirs'), 'in a folder not shown, but landed');
         foreach (['0', '1', 'a', 't', 'b', 'src', 'lib', 't/in', 'b/theirs'] as $shown) {
             $again->landed($shown);
         }
         $again->save();
         $this->assertFileDoesNotExist($this->cache->path(self::FILE));
-        $this->assertSame([], $this->again()->kept());
+        $this->assertFalse($this->again()->elsewhere('t'));
     }
 
     /** Read back, what is no path of the server's is left out, whatever the file holds. */
@@ -73,8 +72,7 @@ final class RefusedMovesTest extends TestCase
         $this->cache->write(self::FILE, content: $json);
 
         $again = $this->again();
-        $this->assertSame([], $again->kept());
-        $this->assertFalse($again->elsewhere('t'));
+        $this->assertFalse($again->elsewhere('a'));
         $again->remove('src', isDir: true)($this->transport, function (?string $why): void {
             $this->assertNull($why);
         });
@@ -85,8 +83,7 @@ final class RefusedMovesTest extends TestCase
     {
         yield 'not JSON' => ['{'];
         yield 'no maps' => ['{"there": "t", "unshown": 3}'];
-        yield 'no names' => ['{"there": {"t": 3, "../t": "a", ".porta/x": null}, "unshown": [3, ["src"]]}'];
-        yield 'no path of the server for it' => ['{"there": {"t": "../a"}}'];
+        yield 'no names' => ['{"there": {"t": 3}, "unshown": [3, ["src"]]}'];
     }
 
     /** Not written — a file where `.porta/` goes — it is by the next save, though nothing changed since; nor does one not removed throw. */
@@ -128,6 +125,99 @@ final class RefusedMovesTest extends TestCase
         $this->cache->write(self::FILE, content: 'untouched');
         $this->moves->save();
         $this->assertSame('untouched', \file_get_contents($this->cache->path(self::FILE)));
+    }
+
+    /** Shown, a folder leaves nothing to tell of the files that landed in it first. */
+    public function testAFolderShownTellsNothingOfWhatLandedInItBefore(): void
+    {
+        $this->moves->refused('a', 'lib');
+        $this->removed('lib');
+        $this->moves->named('lib');
+        \array_map($this->moves->landed(...), ['lib/x', 'a']);
+        $this->moves->save();
+        $this->assertFileExists($this->cache->path(self::FILE));
+
+        $this->moves->listed('lib', ['x'], []);
+        $this->moves->save();
+
+        $this->assertFileDoesNotExist($this->cache->path(self::FILE));
+    }
+
+    /** A folder made in the old one may be another than was kept from there: the kept one is not moved on whole. */
+    public function testAFolderMadeInTheOldOneKeepsTheKeptOneFromMoving(): void
+    {
+        $this->moves->made('src');
+        $this->moves->refused('src', 'kept');
+        $this->moves->made('src/sub');
+        $this->assertSame('kept is not on the server as it is here: move what is in it', $this->move('kept', 'free', seen: false));
+    }
+
+    /** Refused once more elsewhere, what was kept is told apart from the folder made still. */
+    public function testAKeptFolderRefusedAgainIsNotTheOneMade(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->made('src');
+        $this->moves->refused('lib', 'x');
+
+        $this->assertSame('x is not on the server as it is here: move what is in it', $this->move('x', 'free', seen: false));
+    }
+
+    /** In a folder kept here, one of theirs there by its own name: what is in it is nobody's till it is shown. */
+    public function testWhatIsInAFolderOfTheirsNotShownIsNobodys(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('lib/sub');
+
+        $this->assertFalse($this->moves->elsewhere('lib/sub'));
+        $this->assertTrue($this->moves->elsewhere('lib/sub/p'));
+        $this->moves->listed('lib/sub', ['p'], []);
+        $this->assertFalse($this->moves->elsewhere('lib/sub/p'));
+    }
+
+    /** What landed in a folder before it was shown goes by its old name with it: not told apart, it is moved on whole. */
+    public function testAFolderWhoseFilesLandedFirstIsMovedOnWhole(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('src');
+        $this->moves->landed('src/x');
+        $this->moves->refused('src', 'kept');
+        $this->assertSame('our x', $this->fetched('kept/x'));
+        $this->assertSame('our y', $this->fetched('kept/y'), 'in a folder not shown, ours by its old name');
+
+        $this->assertNull($this->move('kept', 'free', seen: false));
+        $this->assertFileExists($this->server->path('free/y'));
+    }
+
+    /** Made in a folder kept here whose content was not shown: one there already says yes too, so it is not shown either. */
+    public function testAFolderMadeInAKeptOneNotShownIsNotRemoved(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('src');
+        $this->moves->refused('src', 'kept');
+        $this->moves->made('kept/new');
+
+        $this->notRemoved('kept/new');
+    }
+
+    /** A file sent where a folder was, one in it not shown: none is to be shown there any more. */
+    public function testAFileSentWhereAFolderHeldOneNotShownIsTheUsers(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('lib/sub');
+        $this->moves->sent('lib');
+
+        $this->assertFalse($this->moves->isTaken('lib', null));
+    }
+
+    /** One the user made, its own move refused, is moved on: it is the one made. */
+    public function testAFolderMadeHereThenRefusedIsMovedOn(): void
+    {
+        $this->moves->refused('a', 't');
+        $this->moves->made('src');
+        $this->moves->refused('src', 'lib');
+
+        $this->assertNull($this->move('lib', 'free', seen: false));
+        $this->assertFileExists($this->server->path('free/x'));
     }
 
     /** The next session's. */
@@ -208,6 +298,7 @@ final class RefusedMovesTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('a'));
 
         $this->moves->refused('src', 'lib');
+        \array_map($this->moves->landed(...), ['src/x', 'src/y']);
         $this->moves->listed('src', ['x', 'y'], []);
         $this->notRemoved('src/y');
         $this->assertSame('our y', $this->fetched('lib/y'), 'in a folder');

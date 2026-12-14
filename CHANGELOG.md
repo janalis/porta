@@ -18,7 +18,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   left alone, and renaming yours to a free name sends your file there. A folder
   whose move was refused, and which changed since, has to be moved on file by
   file, and a folder holding a file of theirs Porta never showed is not deleted
-  until it has. Porta remembers a refused move after a restart too.
+  until it has. This holds after a restart too, when Porta shows both names as
+  the server has them.
+- **Remote projects:** a file never opened, whose move the server refused, can
+  be opened under its new name.
 - **Remote projects:** a rename the server made, but whose answer was lost with
   the connection, is no longer reported as refused when it is tried again.
 - **SSH:** a folder renamed only in case, on a server whose disk ignores case,
