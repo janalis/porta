@@ -42,9 +42,10 @@ final class ChangeMarks
     /** The moves the server refused: where it still has what is here under a new name. */
     public readonly RefusedMoves $refusedMoves;
 
-    public function __construct()
+    /** @param \Closure(string): bool $here whether something is here at a path */
+    public function __construct(\Closure $here)
     {
-        $this->refusedMoves = new RefusedMoves();
+        $this->refusedMoves = new RefusedMoves($here);
     }
 
     /**

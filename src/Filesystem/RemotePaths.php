@@ -82,6 +82,26 @@ final class RemotePaths
     }
 
     /**
+     * The stamp index entry $entry was listed at, its content fetched here or not.
+     *
+     * @param array{dir: bool, size: int, mtime: int, fetched: bool}|null $entry
+     */
+    public static function stampOf(?array $entry): ?RemoteStamp
+    {
+        return null === $entry ? null : new RemoteStamp($entry['size'], $entry['mtime']);
+    }
+
+    /** The name directly in folder $dir that $path is, or is under; null when it is in none. */
+    public static function childOf(string $dir, string $path): ?string
+    {
+        while ('' !== $path && $dir !== self::parent($path)) {
+            $path = self::parent($path);
+        }
+
+        return '' === $path ? null : $path;
+    }
+
+    /**
      * The relative paths an array is keyed by, as strings: PHP turns a key of
      * digits — a top-level `2024/` — into an int, which strict types then
      * refused where a path was asked for, throwing in the middle of a rename.

@@ -22,7 +22,7 @@ final class RefusedMovesTest extends TestCase
     {
         $this->server = new TempProject(['a' => 'ours', 't' => 'theirs', 'b' => 'b', 'src/x' => 'our x', 'src/y' => 'our y', 'lib/x' => 'their x', '0' => 'zero']);
         $this->transport = new FakeRemoteTransport($this->server->dir);
-        $this->moves = new RefusedMoves();
+        $this->moves = new RefusedMoves(static fn (): bool => true);
     }
 
     public function testMovedBackWhereItStillIsNothingIsSent(): void
@@ -94,7 +94,7 @@ final class RefusedMovesTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('a'));
 
         $this->moves->refused('src', 'lib');
-        $this->moves->listed('src', ['x', 'y']);
+        $this->moves->listed('src', ['x', 'y'], []);
         $this->notRemoved('src/y');
         $this->assertSame('our y', $this->fetched('lib/y'), 'in a folder');
         $this->moves->sent('lib/y');
@@ -106,19 +106,135 @@ final class RefusedMovesTest extends TestCase
     public function testAListingTellsOnlyOfTheNamesThatAreNotOurs(): void
     {
         $this->moves->refused('a', 't');
-        $this->moves->listed('', ['a', 'b', 'src', 'lib']);
+        $this->moves->listed('', ['a', 'b', 'src', 'lib'], []);
         $this->assertSame('ours', $this->fetched('t'), 'lacked: elsewhere still');
 
         $this->removed('t');
-        $this->moves->listed('', ['a', 't']);
+        $this->moves->listed('', ['a', 't'], []);
         $this->assertTrue($this->moves->elsewhere('t'), 'there, not landed here');
-        $this->moves->listed('', ['a']);
+        $this->moves->listed('', ['a'], []);
         $this->assertFalse($this->moves->elsewhere('t'), 'nothing there');
 
         $this->moves->refused('src', 'lib');
         $this->moves->sent('src/x');
-        $this->moves->listed('lib', []);
+        $this->moves->listed('lib', [], []);
         $this->assertSame('lib/x is only here: save it to send it', $this->fetched('lib/x'), 'theirs lacks it, as ours does');
+    }
+
+    /** One it could not write here was not shown: the folder is not, till a listing lands whole. */
+    public function testAFolderNotAllWrittenHereIsNotRemoved(): void
+    {
+        $this->moves->refused('a', 'lib');
+        $this->removed('lib');
+        $this->moves->named('lib');
+        $this->moves->listed('lib', ['x'], ['lib/x']);
+        $this->notRemoved('lib');
+
+        $this->moves->listed('lib', ['x'], []);
+        $this->removed('lib');
+        $this->assertDirectoryDoesNotExist($this->server->path('lib'));
+    }
+
+    /** A folder made again at a name that was taken is not removed, nor that left unsaid. */
+    public function testAFolderMadeWhereTheirsMayBeIsNotRemovedUnsaid(): void
+    {
+        $this->moves->refused('a', 'lib');
+        $this->removed('lib');
+        $this->moves->made('lib');
+        $this->notRemoved('lib');
+        $this->moves->made('fresh');
+        $this->assertFalse($this->moves->isTaken('fresh', null));
+    }
+
+    /** Where theirs is known to be, one there says nothing of a move tried again. */
+    public function testTriedAgainOntoTheirsItIsNotTakenForMade(): void
+    {
+        $this->moves->refused('a', 't');
+        $move = $this->moves->move('b', 't', true, null, null, static fn (): null => null);
+        $said = [];
+        $told = static function (?string $why) use (&$said): void {
+            $said[] = $why;
+        };
+        $move($this->transport, $told);
+        \unlink($this->server->path('b'));
+        $move($this->transport, $told);
+
+        $this->assertNotContains(null, $said);
+        $this->assertCount(2, $said);
+    }
+
+    /** Refused in its turn and moved on, a folder not shown is not shown there either. */
+    public function testAFolderNotShownIsNotShownWhereItIsMoved(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('src');
+        $this->moves->refused('src', 'x');
+        $this->assertNull($this->move('x', 'free', seen: false));
+
+        $this->notRemoved('free');
+    }
+
+    /** Its removal refused, a folder not shown is not shown once named again. */
+    public function testAFolderNotShownAndNotRemovedIsNotShownStill(): void
+    {
+        $this->moves->refused('a', 'lib');
+        $this->removed('lib');
+        $this->moves->named('lib');
+        $this->moves->notRemoved('lib');
+        $this->moves->named('lib');
+        $this->notRemoved('lib');
+    }
+
+    /** What lands at the name of a folder not shown, gone from here, is the user's: theirs is no more there. */
+    public function testAFileSentWhereAFolderWasNotShownIsTheUsers(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('src');
+        $this->moves->notRemoved('src');
+        $this->moves->sent('src');
+        $this->assertFalse($this->moves->isTaken('src', null), 'not removed');
+
+        $this->setUp();
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('src');
+        $this->moves->refused('src', 'x');
+        $this->removed('x');
+        $this->moves->sent('x');
+        $this->assertFalse($this->moves->isTaken('x', null), 'gone');
+    }
+
+    /** Marked by what it lacks and what failed only where a refused move left something to be shown. */
+    public function testAListingMarksNothingElse(): void
+    {
+        $this->moves->refused('a', 'lib');
+        $this->moves->listed('src', ['x', 'y'], ['src/x']);
+        $this->assertFalse($this->moves->isTaken('src', null), 'never refused: as any folder');
+
+        $this->removed('lib');
+        $this->moves->named('lib');
+        $this->moves->named('lib/sub');
+        $this->moves->listed('lib', ['x'], []);
+        $this->assertFalse($this->moves->isTaken('lib', null), 'the folder in it went');
+    }
+
+    /** Moved on with what it holds, a folder not shown leaves its name free. */
+    public function testAFolderMadeWhereOneNotShownWentFromIsTheUsers(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('src');
+        $this->assertNull($this->move('lib', 'free', seen: false));
+        $this->moves->made('src');
+
+        $this->assertFalse($this->moves->isTaken('src', null));
+    }
+
+    /** A login refused is not asked about: each ask is one more refused. */
+    public function testALoginRefusedIsNotAskedAbout(): void
+    {
+        $this->transport->fail = ['a free' => FakeRemoteTransport::LOGIN_DENIED];
+
+        $this->assertSame(FakeRemoteTransport::LOGIN_DENIED, $this->move('a', 'free', seen: false));
+        $this->assertSame(['rename a free'], $this->transport->calls);
     }
 
     /** Shown again, what a refused move left in a folder is all the server has of it. */
@@ -226,7 +342,7 @@ final class RefusedMovesTest extends TestCase
     private function move(string $source, string $target, bool $seen): ?string
     {
         $answer = 'unanswered';
-        $this->moves->move($source, $target, $seen, null, function (): void {
+        $this->moves->move($source, $target, $seen, null, null, function (): void {
             ++$this->settled;
         })($this->transport, static function (?string $why) use (&$answer): void {
             $answer = $why;
