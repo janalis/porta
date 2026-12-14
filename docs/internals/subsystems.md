@@ -355,8 +355,9 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   landed there — not for a mkdir, which says yes to a folder that is there.
   Until then a folder holding one is neither removed nor moved over, nor is
   the old name, all the server has of what is kept here under the new one:
-  refused and said, then shown again as the server has it. A folder back by
-  name only is moved all the same: what it holds goes with it.
+  refused and said, then shown again as the server has it. While it is
+  so, nothing in the old folder is removed, one made or come there since
+  neither: no answer tells them apart. A folder back by name only is moved all the same: what it holds goes with it.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

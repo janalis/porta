@@ -312,18 +312,17 @@ final class RefusedMovesTest extends TestCase
         $this->assertFalse($this->moves->isTaken('lib/sub', null), 'all shown');
     }
 
-    /** Made in the old folder since, a folder is the user's, and not one of those kept under the new name — but where it may have been there unseen. */
-    public function testAFolderMadeInTheOldOneIsTheUsers(): void
+    /** Made again once its removal was refused, the old folder is what it was: a make says yes to one there, and it holds what is kept here under the new name. */
+    public function testTheOldFolderMadeAgainHoldsWhatIsKeptHereStill(): void
     {
         $this->moves->refused('src', 'lib');
-        $this->moves->named('src');
-        $this->moves->made('src/early');
-        $this->notRemoved('src/early');
-
         $this->moves->listed('src', ['x', 'y'], []);
-        $this->moves->made('src/new');
-        $this->assertFalse($this->moves->isTaken('src/new', null));
-        $this->assertTrue($this->moves->isTaken('src/x', null), 'the others are kept');
+        $this->notRemoved('src');
+        $this->moves->notRemoved('src');
+        $this->moves->made('src');
+
+        $this->assertSame('our x', $this->fetched('lib/x'));
+        $this->notRemoved('src');
     }
 
     /** A folder not shown made a file there, landed: shown. */

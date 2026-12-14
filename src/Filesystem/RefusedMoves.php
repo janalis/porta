@@ -171,8 +171,6 @@ final class RefusedMoves
     public function made(string $relative): void
     {
         $this->folder($relative, null === $this->at($relative) ? [$relative => true] : []);
-        // Nor is it one of those kept here under another name: they were there before.
-        \array_key_exists($relative, $this->unshown) ? null : $this->sent($relative);
     }
 
     /** Folder $relative is named by the listing of the one above: there, what is in it not shown where it was not the user's. */
