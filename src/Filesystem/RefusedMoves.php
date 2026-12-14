@@ -130,7 +130,10 @@ final class RefusedMoves
         if ([] === $this->there && [] === $this->unshown) {
             return; // nothing was refused: every poll lists
         }
-        $unseen = \array_diff_key(\array_filter($this->there, \is_null(...)) + $this->unshown, \array_filter($this->there, \is_string(...)));
+        $unseen = \array_diff_key(
+            \array_filter($this->there, \is_null(...)) + $this->unshown,
+            \array_filter($this->there, static fn (?string $name, int|string $path): bool => null !== $name && $name !== (string) $path, \ARRAY_FILTER_USE_BOTH),
+        );
         \array_key_exists($dir, $unseen) ? $this->own($dir) : null;
         if ($this->elsewhere($dir)) {
             return; // of what is there at its name here, not of what is here
@@ -168,6 +171,8 @@ final class RefusedMoves
     public function made(string $relative): void
     {
         $this->folder($relative, null === $this->at($relative) ? [$relative => true] : []);
+        // Nor is it one of those kept here under another name: they were there before.
+        \array_key_exists($relative, $this->unshown) ? null : $this->sent($relative);
     }
 
     /** Folder $relative is named by the listing of the one above: there, what is in it not shown where it was not the user's. */

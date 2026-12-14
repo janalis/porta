@@ -300,6 +300,32 @@ final class RefusedMovesTest extends TestCase
         $this->notRemoved('free');
     }
 
+    /** One of theirs in a folder elsewhere, under its own name: not all written here, it is not shown. */
+    public function testAFolderOfTheirsNotAllWrittenHereIsNotShown(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('lib/sub');
+        $this->moves->listed('lib/sub', ['p', 'q'], ['lib/sub/p']);
+        $this->notRemoved('lib/sub');
+
+        $this->moves->listed('lib/sub', ['p', 'q'], []);
+        $this->assertFalse($this->moves->isTaken('lib/sub', null), 'all shown');
+    }
+
+    /** Made in the old folder since, a folder is the user's, and not one of those kept under the new name — but where it may have been there unseen. */
+    public function testAFolderMadeInTheOldOneIsTheUsers(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->named('src');
+        $this->moves->made('src/early');
+        $this->notRemoved('src/early');
+
+        $this->moves->listed('src', ['x', 'y'], []);
+        $this->moves->made('src/new');
+        $this->assertFalse($this->moves->isTaken('src/new', null));
+        $this->assertTrue($this->moves->isTaken('src/x', null), 'the others are kept');
+    }
+
     /** A folder not shown made a file there, landed: shown. */
     public function testAFileLandedWhereAFolderWasNotShownIsShown(): void
     {
