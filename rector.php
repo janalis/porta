@@ -5,8 +5,6 @@ declare(strict_types=1);
 use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
 use Rector\Php80\Rector\Ternary\TernaryToNullsafeCoalesceRector;
 use Rector\CodeQuality\Rector\BooleanNot\SimplifyDeMorganBinaryRector;
-use Rector\CodeQuality\Rector\Identical\StrlenZeroToIdenticalEmptyStringRector;
-use Rector\CodeQuality\Rector\ClassMethod\LocallyCalledStaticMethodToNonStaticRector;
 use Rector\CodeQuality\Rector\Concat\DirnameDirConcatStringToDirectStringPathRector;
 use Rector\CodeQuality\Rector\FuncCall\SortCallLikeNamedArgsRector;
 use Rector\CodeQuality\Rector\If_\ExplicitNullableObjectInstanceRector;
@@ -24,9 +22,7 @@ use Rector\DeadCode\Rector\Property\RemoveUselessVarTagRector;
 use Rector\DeadCode\Rector\Stmt\RemoveUnreachableStatementRector;
 use Rector\Instanceof_\Rector\Ternary\FlipNegatedTernaryInstanceofRector;
 use Rector\Php55\Rector\String_\StringClassNameToClassConstantRector;
-use Rector\Php74\Rector\Closure\ClosureToArrowFunctionRector;
 use Rector\PHPUnit\CodeQuality\Rector\MethodCall\FlipAssertRector;
-use Rector\PHPUnit\CodeQuality\Rector\MethodCall\AssertEqualsOrAssertSameFloatParameterToSpecificMethodsTypeRector;
 use Rector\PHPUnit\CodeQuality\Rector\MethodCall\StringCastAssertStringContainsStringRector;
 use Rector\PHPUnit\PHPUnit60\Rector\ClassMethod\AddDoesNotPerformAssertionToNonAssertingTestRector;
 use Rector\Php53\Rector\Ternary\TernaryToElvisRector;
@@ -57,10 +53,6 @@ return RectorConfig::configure()
         // assignment, and folds a broken parameter list onto one line the
         // formatter will never re-wrap.
         ClassPropertyAssignToConstructorPromotionRector::class,
-        // A closure with a statement body is sometimes the point: plugin files
-        // carry `@mago-expect lint:prefer-arrow-function` where an arrow would
-        // hide an assignment inside an expression.
-        ClosureToArrowFunctionRector::class,
         // Several class-name strings are strings on purpose: a plugin class
         // named from core tests (core keeps no plugin symbol), the arch
         // allowlist, a resolver's positive control, and scanner fixtures whose
@@ -76,10 +68,6 @@ return RectorConfig::configure()
         // namespace edges for the arch gate to record, for no behaviour.
         ExplicitNullableObjectInstanceRector::class,
         FlipNegatedTernaryInstanceofRector::class,
-        // A private static helper is static so a `static fn` can call it;
-        // making it an instance method would force `$this` into closures
-        // that must not capture it.
-        LocallyCalledStaticMethodToNonStaticRector::class,
         // Reordering named arguments to declaration order also reorders
         // their evaluation, and the order they are written in is often the
         // order a reader should meet them.
@@ -125,9 +113,6 @@ return RectorConfig::configure()
         // rule cannot see that, and a test marked as asserting nothing that
         // does assert is risky — failOnRisky makes it a failure.
         AddDoesNotPerformAssertionToNonAssertingTestRector::class,
-        // Turns an exact `assertSame(1.0, $ratio)` into a delta comparison;
-        // those ratios are pinned exactly on purpose.
-        AssertEqualsOrAssertSameFloatParameterToSpecificMethodsTypeRector::class,
         // Wraps already-string arguments in `(string)` because the widget came
         // from getById(); noise, and enough of it tips IdeTest's pinned
         // halstead volume.
@@ -138,19 +123,9 @@ return RectorConfig::configure()
         FlipAssertRector::class,
         // Rector 2.7 creates a nullsafe first-class callable that PHP 8.5
         // rejects, and mago cannot narrow the receiver inside lazy arguments
-        // of a nullsafe call. Keep those two guarded ternaries.
-        // Rector 2.9 also folds `null === $a->p ? $f($x) : $a->p->m($x)` into
-        // `$a->p?->m($x) ?? $f($x)` where m() is void: both then run
-        // (rectorphp/rector#9998).
+        // of a nullsafe call. Keep this guarded ternary.
         TernaryToNullsafeCoalesceRector::class => [
-            __DIR__.'/src/Highlight/CodeHighlighterFactory.php',
             __DIR__.'/src/Markdown/Block/OpenBlock.php',
-            __DIR__.'/src/Run/RunController.php',
-        ],
-        // Rector 2.9 reads `$offset < \strlen($s)` as `0 < \strlen($s)` and
-        // writes `$s !== ''`: a watcher that never cancels (rectorphp/rector#9997).
-        StrlenZeroToIdenticalEmptyStringRector::class => [
-            __DIR__.'/src/Support/AsyncProcess.php',
         ],
         ArrowFunctionDelegatingCallToFirstClassCallableRector::class => [
             __DIR__.'/src/Debug/DebugStateStore.php',
