@@ -15,7 +15,11 @@ versions follow [Semantic Versioning](https://semver.org/).
   that file was done to whatever the server had at the new name. Deleting it,
   or moving it out of the project, deleted someone else's file there; renaming
   it renamed theirs; moving another file onto it replaced theirs. Now theirs is
-  left alone, and renaming yours to a free name sends your file there.
+  left alone, and renaming yours to a free name sends your file there. A folder
+  whose move was refused, and which changed since, has to be moved on file by
+  file.
+- **Remote projects:** a rename the server made, but whose answer was lost with
+  the connection, is no longer reported as refused when it is tried again.
 - **SSH:** a folder renamed only in case, on a server whose disk ignores case,
   is no longer reported as refused after it was renamed.
 - **Language servers:** a numeric key in an `lsp` map, which names no

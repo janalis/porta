@@ -403,9 +403,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $queuedAt = $this->marks->count();
         // Not settled() — a rename moves the server's file, it does not send what the server refused of it: that
-        // stays unsent. Only where it makes a move refused before is nothing left unsent — but a save refused since.
+        // stays unsent. Only where it makes a move refused before is nothing left unsent — but a save not landed since.
         $move = $this->marks->refusedMoves->move($source, $target, $seen, function () use ($target, $queuedAt): void {
-            $this->unsent = \array_diff_key($this->unsent, \array_diff_key(\array_flip($this->where($target, $queuedAt)), $this->force));
+            $this->unsent = \array_diff_key($this->unsent, \array_diff_key(\array_flip($this->where($target, $queuedAt)), $this->force, $this->written));
         });
         $refused = function (string $why, ?string $now) use ($source, $target): void {
             $this->marks->refusedMoves->refused($source, $target);
@@ -921,6 +921,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // the server's to land in. Nothing marked: the walk's entries under the folder, asked before, are the server's.
         $this->makeRoom($relative, RemotePaths::notAFolder(...), static fn (): null => null);
         $this->fs->mkdir($path);
+        // New here, it is theirs; one known may be what a refused move brought here.
+        \array_map($this->marks->refusedMoves->landed(...), \array_filter([$relative], fn (string $folder): bool => !$this->index->isFolder($folder)));
         $this->index->directory($relative);
         $this->unsay($relative); // the server's, here: said again should it fail once more
         $this->order->caughtUp($relative); // a folder now: no copy of a file to come
@@ -1304,7 +1306,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $now = (string) $this->marks->whereNow($relative, $queuedAt);
 
-        return RemotePaths::against(RemotePaths::isNew($this->written, $now), $transport, $otherwise);
+        // Nor over what a refused move left there: someone else's.
+        $new = \in_array(true, [RemotePaths::isNew($this->written, $now), $this->marks->refusedMoves->elsewhere($relative)], strict: true);
+
+        return RemotePaths::against($new, $transport, $otherwise);
     }
 
     /**
@@ -1416,6 +1421,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         // Where the file is now: moved since, its new name; removed, none.
         if (null !== $answer) {
+            $this->marks->refusedMoves->sent($relative);
             \array_map(fn (string $at) => $this->landed($at, $answer), $this->where($relative, $queuedAt));
             $answered(null);
 
@@ -1443,6 +1449,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $now = $this->where($relative, $queuedAt);
             // Ours there: recorded before the queue moves on, so a save of it next is sent against it.
             if ($there->bytes === $bytes) {
+                $this->marks->refusedMoves->sent($relative);
                 \array_map(fn (string $at) => $this->landed($at, $there->stamp), $now);
                 $answered(null);
 
@@ -1494,8 +1501,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->troubled(null);
         unset($this->force[$relative], $this->written[$relative], $this->unsent[$relative], $this->newer[$relative]);
         $this->order->caughtUp($relative); // ours, the server's latest now
-        $this->marks->refusedMoves->lost($relative);
-        $this->marks->refusedMoves->landed($relative);
         $this->index->file($relative, $stamp, fetched: true);
         $this->index->save();
     }
@@ -1540,12 +1545,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $queuedAt = $this->marks->count(); // moved before its make answers, it is listed where it is then
         $this->change(
             $relative,
-            fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, function (?string $error) use ($relative, $answered, $queuedAt): void {
+            fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, function (?string $error) use ($relative, $answered, $queuedAt, $new): void {
                 // Made there — where it is now, not where it was (not what stands at its old name now): sent, and one only asked is listed now, what the server had
                 // in it before it has still. Even with a listing of that name on its way: asked before the make,
                 // or of another folder moved off that name, it may be dropped as out of date.
                 $at = \array_filter($this->where($relative, $queuedAt), static fn (): bool => null === $error);
                 $this->unsent = \array_diff_key($this->unsent, \array_flip($at));
+                // New, it is the server's under its own name — also in a folder a refused move left elsewhere.
+                $this->marks->refusedMoves->made($new, $error);
                 $this->wanted += \array_fill_keys(\array_filter($at, fn (string $folder): bool => false === ($this->listed[$folder] ?? null)), value: true);
                 $answered($error);
             }),
@@ -1566,7 +1573,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index->save();
         $this->change(
             $relative,
-            fn (RemoteTransport $transport, \Closure $answered) => $this->marks->refusedMoves->remove($transport, $relative, $isDir, $answered),
+            $this->marks->refusedMoves->remove($relative, $isDir),
             fn (string $why) => $this->cannotChange($relative, $why),
         );
     }
@@ -1737,6 +1744,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
                             return;
                         }
+                        $this->marks->refusedMoves->sent($target);
                         // The server's stamp wherever it is — a save there since is checked against it, no longer new — and landed
                         // where none was made.
                         \array_map(fn (string $at) => $this->index->file($at, $stamp, fetched: true), $this->where($target, $queuedAt));

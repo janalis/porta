@@ -449,6 +449,7 @@ final class RemoteNewFilesTest extends TestCase
         $files->listed($this->cache->path('src'));
         $this->server->write('lib/c.md', content: 'theirs c');
         $this->server->write('lib/d.md', content: 'theirs d');
+        $this->server->write('lib/sub/e.md', content: 'theirs e');
         $files->rename($this->cache->path('src'), $this->cache->path('lib'));
 
         $files->copy($this->cache->path('lib/c.md'), $this->cache->path('copy.md'));
@@ -461,5 +462,280 @@ final class RemoteNewFilesTest extends TestCase
         $this->assertFileExists($this->cache->path('lib/d.md'), 'landed');
         $files->remove($this->cache->path('lib/d.md'));
         $this->assertFileDoesNotExist($this->server->path('lib/d.md'), 'seen here as theirs, and removed by the user');
+        $files->remove($this->cache->path('lib/sub'));
+        $this->assertDirectoryDoesNotExist($this->server->path('lib/sub'), 'a folder of theirs too');
+        $this->setUp();
+        $files = $this->refusedFolder();
+        $files->mkdir($this->cache->path('lib'));
+        $this->transport->calls = [];
+        $this->transport->fail['lib'] = 'Permission denied'; // what is in it is not listed, only that it is there
+        for ($poll = 0; $poll < 4; ++$poll) {
+            $files->poll();
+        }
+        $this->assertContains('list ', $this->transport->calls);
+        $files->remove($this->cache->path('lib/a.md'));
+        $this->assertSame('theirs a', \file_get_contents($this->server->path('lib/a.md')), 'made and listed again, lib/ is theirs still');
+    }
+
+    /** An upload answered after its file moved on landed under the name it was sent to: what the next move may replace is told by that one. */
+    public function testASaveAnsweredAfterItsFileMovedOnLandedWhereItWasSent(): void
+    {
+        $files = $this->refusedFile();
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('README.md'), content: 'saved');
+        $files->rename($this->cache->path('README.md'), $this->cache->path('docs/a.md'), overwrite: true);
+        $this->transport->release();
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), 'theirs not replaced');
+    }
+
+    public function testASaveOverTheirsAnsweredAfterItsFileMovedOnIsWhatMoves(): void
+    {
+        $files = $this->refusedFile();
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'edited'); // a conflict, said
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'edited');
+        $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
+        $this->transport->release();
+        $this->assertSame(['edited', 'other'], [\file_get_contents($this->server->path('docs/b.md')), \file_get_contents($this->server->path('other.txt'))]);
+    }
+
+    /** Refused for another reason than theirs standing there, a save too is only here: the move that follows does not send it. */
+    public function testASaveTheServerRefusedIsUnsentStillOnceItsFileMovedOn(): void
+    {
+        $files = $this->refusedFile();
+        $this->transport->fail['docs/a.md'] = 'Permission denied';
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'edited');
+
+        $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
+
+        $this->assertSame('other', \file_get_contents($this->server->path('docs/b.md')));
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
+    }
+
+    /**
+     * What a refused folder holds here is no longer what the server's holds
+     * — one saved or deleted in it, one saved in the old one since: it is
+     * not moved on whole, which would leave the first behind, bring the
+     * second back, or take the third away.
+     *
+     * @param \Closure(RemoteFilesystem, TempProject): void $between
+     */
+    #[DataProvider('partingWays')]
+    public function testARefusedFolderChangedSinceIsNotMovedOnWhole(\Closure $between): void
+    {
+        foreach (['lib2', 'src'] as $to) {
+            $this->setUp();
+            $files = $this->refusedFolder();
+            $between($files, $this->cache);
+            $before = $this->tree();
+
+            if (!\is_dir($this->cache->path($to))) {
+                $files->rename($this->cache->path('lib'), $this->cache->path($to));
+                $this->assertSame($before, $this->tree(), $to);
+                $this->assertNotSame('⇅ example.org', $files->statusCells()[0]->text, 'said to be only here');
+            }
+        }
+    }
+
+    /** @return iterable<string, array{\Closure(RemoteFilesystem, TempProject): void}> */
+    public static function partingWays(): iterable
+    {
+        yield 'one made in it' => [static fn (RemoteFilesystem $files, TempProject $cache) => $files->dumpFile($cache->path('lib/new.md'), content: 'new')];
+        yield 'one deleted in it' => [static fn (RemoteFilesystem $files, TempProject $cache) => $files->remove($cache->path('lib/a.md'))];
+        yield 'one saved in the old one' => [
+            static function (RemoteFilesystem $files, TempProject $cache): void {
+                $files->poll();
+                $files->listed($cache->path('src'));
+                $files->available($cache->path('src/a.md'), static fn (): null => null);
+                $files->dumpFile($cache->path('src/a.md'), content: 'worked on');
+            },
+        ];
+    }
+
+    public function testAFileSavedInTheOldFolderIsNotTakenByMovingTheRefusedOnesOn(): void
+    {
+        $files = $this->refusedFolder();
+        $files->poll();
+        $files->listed($this->cache->path('src'));
+        $files->available($this->cache->path('src/a.md'), static fn (): null => null);
+        $files->dumpFile($this->cache->path('src/a.md'), content: 'worked on');
+
+        $files->rename($this->cache->path('lib/a.md'), $this->cache->path('y.md'));
+        $this->assertSame('worked on', \file_get_contents($this->server->path('src/a.md')));
+        $this->assertFileDoesNotExist($this->server->path('y.md'));
+        $files->rename($this->cache->path('lib/b.md'), $this->cache->path('b.md'));
+        $this->assertSame('ours b', \file_get_contents($this->server->path('b.md')), 'the one beside it is');
+    }
+
+    /** One file taken out of a refused folder leaves the two the same: the rest is moved on whole. */
+    public function testARefusedFolderAFileWasMovedOutOfIsMovedOn(): void
+    {
+        $files = $this->refusedFolder();
+        $files->rename($this->cache->path('lib/b.md'), $this->cache->path('b.md'));
+
+        $files->rename($this->cache->path('lib'), $this->cache->path('lib2'));
+
+        $this->assertSame(['ours a', 'ours b', 'theirs a'], [
+            \file_get_contents($this->server->path('lib2/a.md')),
+            \file_get_contents($this->server->path('b.md')),
+            \file_get_contents($this->server->path('lib/a.md')),
+        ]);
+        $this->assertDirectoryDoesNotExist($this->server->path('src'));
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text);
+    }
+
+    /** A folder made in the refused one is there, in theirs: renamed and removed there. */
+    public function testAFolderMadeInARefusedOneIsTheServers(): void
+    {
+        $files = $this->refusedFolder();
+        $files->mkdir($this->cache->path('lib/made'));
+        $this->assertDirectoryExists($this->server->path('lib/made'));
+        $files->rename($this->cache->path('lib/made'), $this->cache->path('lib/renamed'));
+        $this->assertDirectoryExists($this->server->path('lib/renamed'));
+        $files->remove($this->cache->path('lib/renamed'));
+        $this->assertDirectoryDoesNotExist($this->server->path('lib/renamed'));
+        $this->assertSame('theirs a', \file_get_contents($this->server->path('lib/a.md')));
+    }
+
+    /** A move made there whose answer the link lost is refused when tried again: it was made, all the same. */
+    public function testAMoveMadeWhoseAnswerWasLostIsNotTakenForRefused(): void
+    {
+        $files = $this->files();
+        $this->lost($files, function () use ($files): void {
+            $files->rename($this->cache->path('other.txt'), $this->cache->path('b.md'));
+            \rename($this->server->path('other.txt'), $this->server->path('b.md')); // made there
+        });
+
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing unsent');
+        $files->remove($this->cache->path('b.md'));
+        $this->assertFileDoesNotExist($this->server->path('b.md'));
+    }
+
+    /** Tried again and refused with the file where it was: refused — as it is where that cannot be told. */
+    public function testAMoveRefusedWhenTriedAgainIsRefused(): void
+    {
+        foreach ([false, true] as $unlisted) {
+            $this->setUp();
+            $files = $this->files();
+            $files->mkdir($this->cache->path('docs'));
+            $files->listed($this->cache->path('dst'));
+            $this->lost($files, function () use ($files, $unlisted): void {
+                $files->rename($this->cache->path('dst/keep.md'), $this->cache->path('docs/a.md'));
+                $this->transport->fail = $unlisted ? ['dst' => 'Permission denied'] : [];
+            });
+            $files->remove($this->cache->path('docs/a.md'));
+            $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')));
+            $this->assertSame('keep', \file_get_contents($this->server->path('dst/keep.md')));
+        }
+    }
+
+    /** Refused at once with its file gone there, nothing of ours made it: refused. */
+    public function testAMoveOfWhatSomeoneRemovedIsRefused(): void
+    {
+        $files = $this->files();
+        $files->available($this->cache->path('other.txt'), static fn (): null => null);
+        \unlink($this->server->path('other.txt'));
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('b.md'));
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'only here');
+    }
+
+    public function testACopyOntoARefusedNameIsNotWrittenOverTheirs(): void
+    {
+        $files = $this->refusedFile();
+        $files->copy($this->cache->path('README.md'), $this->cache->path('docs/a.md')); // never fetched: copied from the server's
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')));
+        $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')));
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'the copy is only here');
+    }
+
+    /** Theirs the same as what is saved here, it is the user's own from then on — as a copy that landed is. */
+    public function testWhatLandedOnARefusedNameIsTheUsers(): void
+    {
+        $ways = [
+            'saved' => fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('docs/a.md'), content: 'a'),
+            'copied' => function (RemoteFilesystem $files): void {
+                \unlink($this->server->path('docs/a.md')); // theirs went meanwhile
+                $files->copy($this->cache->path('README.md'), $this->cache->path('docs/a.md'));
+            },
+        ];
+        foreach ($ways as $how => $way) {
+            $this->setUp();
+            $files = $this->refusedFile();
+            $way($files);
+            $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, $how);
+            $this->assertFileExists($this->server->path('docs/a.md'));
+            $files->remove($this->cache->path('docs/a.md'));
+            $this->assertFileDoesNotExist($this->server->path('docs/a.md'), $how);
+        }
+    }
+
+    public function testAFolderTheServerRefusedToMakeInARefusedOneIsNotItsOwn(): void
+    {
+        $files = $this->refusedFolder();
+        $this->server->write('lib/made', content: 'theirs');
+        $this->transport->fail['lib/made'] = 'File exists';
+        $files->mkdir($this->cache->path('lib/made'));
+        $files->remove($this->cache->path('lib/made'));
+        $this->assertSame('theirs', \file_get_contents($this->server->path('lib/made')));
+    }
+
+    /** A removal whose link was lost is sent once it is back, also of a file saved in a refused folder. */
+    public function testARemovalInARefusedFolderIsTriedAgain(): void
+    {
+        $files = $this->refusedFolder();
+        $files->dumpFile($this->cache->path('lib/new.md'), content: 'new');
+        $this->assertFileExists($this->server->path('lib/new.md'));
+
+        $this->lost($files, fn () => $files->remove($this->cache->path('lib/new.md')));
+
+        $this->assertFileDoesNotExist($this->server->path('lib/new.md'));
+    }
+
+    /** $while with the link down, then up again: what was asked is tried again. */
+    private function lost(RemoteFilesystem $files, \Closure $while): void
+    {
+        $this->transport->down = 'Broken pipe';
+        $while();
+        $this->transport->down = null;
+        $files->reconnect();
+    }
+
+    /** other.txt moved onto docs/a.md, which is theirs: refused. */
+    private function refusedFile(): RemoteFilesystem
+    {
+        $files = $this->files();
+        $files->mkdir($this->cache->path('docs'));
+        $files->available($this->cache->path('other.txt'), static fn (): null => null);
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('docs/a.md'));
+
+        return $files;
+    }
+
+    /** src/ moved onto lib/, which is theirs: refused. */
+    private function refusedFolder(): RemoteFilesystem
+    {
+        $this->server->write('src/a.md', content: 'ours a');
+        $this->server->write('src/b.md', content: 'ours b');
+        $files = $this->files();
+        $files->listed($this->cache->path('src'));
+        $this->server->write('lib/a.md', content: 'theirs a');
+        $files->rename($this->cache->path('src'), $this->cache->path('lib'));
+
+        return $files;
+    }
+
+    /** @return array<string, string> every file on the server => its text */
+    private function tree(): array
+    {
+        $tree = [];
+        foreach (['src', 'lib', 'lib2'] as $folder) {
+            foreach (\is_dir($this->server->path($folder)) ? RemotePaths::names($this->server->path($folder)) : [] as $name) {
+                $tree[$folder.'/'.$name] = (string) \file_get_contents($this->server->path($folder.'/'.$name));
+            }
+        }
+
+        return $tree;
     }
 }

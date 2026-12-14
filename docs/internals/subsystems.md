@@ -342,7 +342,12 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   move still on its way does not know yet. Moved on, it is sent from its old
   name; removed, nothing is sent, and the old name comes back with a listing;
   moved over, the new name counts as unseen. Once the user moves, saves or
-  removes the old name, what the refused move left is only here.
+  removes the old name, what the refused move left is only here. It is told by
+  the name a change was sent under, once the server said yes. A refused folder
+  whose content here and there parted since — one saved, made or deleted in
+  it, one saved in the old folder — is not moved on whole: refused and said,
+  what is in it moved one by one. A move tried again after the link was lost
+  and refused, its source gone there, was made by the first try.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

@@ -63,7 +63,7 @@ final class RefusedMovesTest extends TestCase
         $ways = [
             'moved' => fn (): ?string => $this->move('a', 'z', seen: false),
             'moved over' => fn (): ?string => $this->move('b', 'a', seen: true),
-            'saved' => fn () => $this->moves->lost('a'),
+            'saved' => fn () => $this->moves->sent('a'),
             'removed' => fn () => $this->removed('a'),
         ];
         foreach ($ways as $how => $way) {
@@ -115,6 +115,17 @@ final class RefusedMovesTest extends TestCase
         $this->assertSame('our y', $this->fetched('lib/y'));
     }
 
+    public function testAFolderAFileWasMovedBackFromIsNotMovedOnWithIt(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->assertNull($this->move('lib/y', 'src/y', seen: false));
+
+        $this->assertSame('lib is not on the server as it is here: move what is in it', $this->move('lib', 'free', seen: false));
+        $this->assertSame([], $this->transport->calls);
+        $this->assertNull($this->move('lib/x', 'x', seen: false), 'what is in it is');
+        $this->assertSame('our x', \file_get_contents($this->server->path('x')));
+    }
+
     public function testAFileNamedZeroIsFollowed(): void
     {
         $this->moves->refused('a', '0');
@@ -139,7 +150,7 @@ final class RefusedMovesTest extends TestCase
     private function removed(string $relative): void
     {
         $answer = 'unanswered';
-        $this->moves->remove($this->transport, $relative, isDir: false, answered: static function (?string $why) use (&$answer): void {
+        $this->moves->remove($relative, isDir: false)($this->transport, static function (?string $why) use (&$answer): void {
             $answer = $why;
         });
         $this->assertNull($answer);
