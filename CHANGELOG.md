@@ -27,9 +27,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   on disk under your edits.
 - **Claude Code:** a proposal you edit back to the file's own text (or, for a
   new file, empty) and keep is put back, which is how the CLI takes it: it
-  writes nothing. On a CRLF file,
-  Porta used to wait for that write, and turned down every later proposal for
-  the file until your next prompt.
+  writes nothing. On a CRLF file, Porta used to wait for that write, and
+  turned down every later proposal for the file until your next prompt.
+- **Claude Code:** the count `closeAllDiffTabs` answers includes proposals
+  whose remote file was still being fetched; they were turned down uncounted.
 
 ### Added
 
