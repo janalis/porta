@@ -16,6 +16,7 @@ use Porta\Filesystem\RemoteTransportSource;
 use Porta\I18n\Translator;
 use Porta\Search\FileIndex;
 use Porta\Tests\Support\FakeRemoteTransport;
+use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\TempProject;
 use Porta\Tests\Support\TestTui;
 use Porta\Widget\StatusBarWidget;
@@ -31,6 +32,8 @@ use Symfony\Component\Filesystem\Exception\IOException;
  */
 final class RemoteNewFilesTest extends TestCase
 {
+    use PumpsLoop;
+
     /** Held for the test's length: dropped, a TempProject deletes its tree. */
     private TempProject $server;
     private TempProject $cache;
@@ -1028,6 +1031,118 @@ final class RemoteNewFilesTest extends TestCase
         $this->lost($files, fn () => $files->remove($this->cache->path('lib/new.md')));
 
         $this->assertFileDoesNotExist($this->server->path('lib/new.md'));
+    }
+
+    /**
+     * What a refused move left is told the next session too: the index, read
+     * back, calls the new name ours, and nothing is listed yet.
+     *
+     * @param \Closure(RemoteFilesystem, TempProject): void $then
+     * @param array<string, string|null>                    $left path there => its text, null for none
+     */
+    #[DataProvider('followingARestart')]
+    public function testARefusedMoveIsRememberedTheNextSession(string $refused, \Closure $then, array $left): void
+    {
+        'folder' === $refused ? $this->refusedFolder() : $this->refusedFile();
+
+        $then($this->transport->filesystem($this->cache->dir), $this->cache);
+
+        foreach ($left as $path => $text) {
+            $this->assertSame($text, \is_file($this->server->path($path)) ? \file_get_contents($this->server->path($path)) : null, $path);
+        }
+    }
+
+    /** @return iterable<string, array{string, \Closure(RemoteFilesystem, TempProject): void, array<string, string|null>}> */
+    public static function followingARestart(): iterable
+    {
+        yield 'the file removed' => [
+            'file',
+            static fn (RemoteFilesystem $files, TempProject $cache) => $files->remove($cache->path('docs/a.md')),
+            ['docs/a.md' => 'a', 'other.txt' => 'other'],
+        ];
+        yield 'the file renamed' => [
+            'file',
+            static fn (RemoteFilesystem $files, TempProject $cache) => $files->rename($cache->path('docs/a.md'), $cache->path('docs/b.md')),
+            ['docs/a.md' => 'a', 'docs/b.md' => 'other', 'other.txt' => null],
+        ];
+        yield 'another moved over it' => [
+            'file',
+            static fn (RemoteFilesystem $files, TempProject $cache) => $files->rename($cache->path('README.md'), $cache->path('docs/a.md'), overwrite: true),
+            ['docs/a.md' => 'a', 'README.md' => "# hi\n"],
+        ];
+        yield 'the folder removed' => [
+            'folder',
+            static fn (RemoteFilesystem $files, TempProject $cache) => $files->remove($cache->path('lib')),
+            ['lib/a.md' => 'theirs a', 'src/a.md' => 'ours a'],
+        ];
+        yield 'the folder renamed' => [
+            'folder',
+            static fn (RemoteFilesystem $files, TempProject $cache) => $files->rename($cache->path('lib'), $cache->path('lib2')),
+            ['lib/a.md' => 'theirs a', 'lib2/a.md' => 'ours a', 'src/a.md' => null],
+        ];
+        yield 'a file in the folder removed' => [
+            'folder',
+            static fn (RemoteFilesystem $files, TempProject $cache) => $files->remove($cache->path('lib/a.md')),
+            ['lib/a.md' => 'theirs a', 'src/a.md' => 'ours a'],
+        ];
+    }
+
+    /** Out of reach as the session begins, what was removed is sent once it is back: no listing said meanwhile whose it is. */
+    public function testARefusedMoveIsRememberedWhereTheNextSessionBeginsOutOfReach(): void
+    {
+        $this->refusedFile();
+        $files = $this->transport->filesystem($this->cache->dir);
+
+        $this->lost($files, fn () => $files->remove($this->cache->path('docs/a.md')));
+
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')));
+    }
+
+    /** Opened, or walked, the next session: a refused folder holds what it held here still, not theirs — and moves on whole. */
+    public function testARefusedFolderIsNotMixedWithTheirsTheNextSession(): void
+    {
+        $this->server->write('src/sub/in.md', content: 'ours in');
+        $this->refusedFolder();
+        $this->server->write('lib/c.md', content: 'theirs c');
+        $this->server->write('lib/sub/d.md', content: 'theirs d');
+        $this->transport->walks = true;
+        $files = $this->transport->filesystem($this->cache->dir);
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'only here still');
+
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('lib'));
+        $files->listed($this->cache->path('lib/sub'));
+        for ($poll = 0; $poll < 6; ++$poll) {
+            $files->poll();
+        }
+        $this->await(fn (): bool => \is_file($this->cache->path('src/sub/in.md')), what: 'the walk landed, ours back at its old name');
+
+        $this->assertSame(['a.md', 'b.md', 'sub'], RemotePaths::names($this->cache->path('lib')));
+        $this->assertSame([], RemotePaths::names($this->cache->path('lib/sub')));
+        $files->rename($this->cache->path('lib'), $this->cache->path('lib2'));
+        $this->assertSame('ours in', \file_get_contents($this->server->path('lib2/sub/in.md')));
+        $this->assertSame('theirs c', \file_get_contents($this->server->path('lib/c.md')));
+        $this->assertSame('⇅ example.org', $files->statusCells()[0]->text);
+        $this->show($files, 'lib');
+        $this->show($files, 'lib/sub');
+        $this->assertFileExists($this->cache->path('lib/c.md'), 'theirs, shown');
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-refused-moves.json'), 'nothing left to remember');
+    }
+
+    /** Gone from here between the sessions, nothing of it is unsent: theirs lands, and is theirs to remove. */
+    public function testARefusedFileGoneBetweenTheSessionsIsTheirsOnceListed(): void
+    {
+        $this->refusedFile();
+        \unlink($this->cache->path('docs/a.md'));
+
+        $files = $this->transport->filesystem($this->cache->dir);
+        $this->assertSame(0, $files->pending());
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $this->assertFileExists($this->cache->path('docs/a.md'));
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-refused-moves.json'));
+        $files->remove($this->cache->path('docs/a.md'));
+        $this->assertFileDoesNotExist($this->server->path('docs/a.md'));
     }
 
     /** $while with the link down, then up again: what was asked is tried again. */

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Porta\Filesystem;
 
+use Symfony\Component\Filesystem\Filesystem;
+
 /**
  * Each change of ours to a remote project numbered — as it is queued, and
  * again as the server answers it — and each path it touched, and the folder
@@ -42,9 +44,9 @@ final class ChangeMarks
     /** The moves the server refused: where it still has what is here under a new name. */
     public readonly RefusedMoves $refusedMoves;
 
-    public function __construct()
+    public function __construct(string $root, Filesystem $fs)
     {
-        $this->refusedMoves = new RefusedMoves();
+        $this->refusedMoves = new RefusedMoves($root, $fs);
     }
 
     /**

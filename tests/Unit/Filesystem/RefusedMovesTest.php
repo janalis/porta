@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace Porta\Tests\Unit\Filesystem;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RefusedMoves;
 use Porta\Filesystem\RemoteFile;
 use Porta\Filesystem\RemoteStamp;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\TempProject;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
 
 /** What is sent for a name here, once a move to it, or of a folder above it, was refused. */
 final class RefusedMovesTest extends TestCase
 {
+    private const string FILE = '.porta/remote-refused-moves.json';
+
     private TempProject $server;
+    private TempProject $cache;
     private FakeRemoteTransport $transport;
     private RefusedMoves $moves;
     private int $settled = 0;
@@ -23,7 +29,114 @@ final class RefusedMovesTest extends TestCase
     {
         $this->server = new TempProject(['a' => 'ours', 't' => 'theirs', 'b' => 'b', 'src/x' => 'our x', 'src/y' => 'our y', 'lib/x' => 'their x', '0' => 'zero']);
         $this->transport = new FakeRemoteTransport($this->server->dir);
-        $this->moves = new RefusedMoves();
+        $this->cache = new TempProject();
+        $this->moves = new RefusedMoves($this->cache->dir, new Filesystem());
+    }
+
+    /** Kept for the next session, a folder not shown and a name of digits too; gone once nothing is left to tell. */
+    public function testWhatItIsToldOutlivesTheSessionUntilNothingIsLeft(): void
+    {
+        $this->moves->refused('0', '1');
+        $this->moves->refused('a', 't');
+        $this->moves->made('t/in');
+        $this->moves->listed('', ['lib'], []);
+        $this->moves->refused('src', 'lib');
+        $this->moves->refused('lib', 'b');
+        $this->moves->named('lib');
+        $this->assertFileDoesNotExist($this->cache->path(self::FILE), 'not by each change');
+        $this->moves->save();
+        $this->assertSame(['1', 't', 'b'], \array_values(\array_intersect(['1', 't', 'b'], $this->moves->kept())));
+
+        $again = $this->again();
+        $this->assertEqualsCanonicalizing($this->moves->kept(), $again->kept());
+        $this->assertTrue($again->elsewhere('1'));
+        $again->remove('lib', isDir: true)($this->transport, function (?string $why): void {
+            $this->assertSame('lib is not here as the server has it: not removed', $why, 'not shown yet');
+        });
+        $this->assertFileExists($this->server->path('lib/x'));
+
+        $again->landed('b/theirs');
+        $this->assertTrue($again->elsewhere('b/x'));
+        $this->assertNotContains('b/theirs', $again->kept(), 'in a folder kept here, but the server\'s by its own name');
+        foreach (['0', '1', 'a', 't', 'b', 'src', 'lib', 't/in', 'b/theirs'] as $shown) {
+            $again->landed($shown);
+        }
+        $again->save();
+        $this->assertFileDoesNotExist($this->cache->path(self::FILE));
+        $this->assertSame([], $this->again()->kept());
+    }
+
+    /** Read back, what is no path of the server's is left out, whatever the file holds. */
+    #[DataProvider('filesOfOthers')]
+    public function testWhatItCannotReadItLeavesOut(string $json): void
+    {
+        $this->cache->write(self::FILE, content: $json);
+
+        $again = $this->again();
+        $this->assertSame([], $again->kept());
+        $this->assertFalse($again->elsewhere('t'));
+        $again->remove('src', isDir: true)($this->transport, function (?string $why): void {
+            $this->assertNull($why);
+        });
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function filesOfOthers(): iterable
+    {
+        yield 'not JSON' => ['{'];
+        yield 'no maps' => ['{"there": "t", "unshown": 3}'];
+        yield 'no names' => ['{"there": {"t": 3, "../t": "a", ".porta/x": null}, "unshown": [3, ["src"]]}'];
+        yield 'no path of the server for it' => ['{"there": {"t": "../a"}}'];
+    }
+
+    /** Not written — a file where `.porta/` goes — it is by the next save, though nothing changed since; nor does one not removed throw. */
+    public function testAFailedSaveIsTriedAgainByTheNext(): void
+    {
+        $this->cache->write('.porta', content: 'in the way');
+        $this->moves->refused('a', 't');
+        $this->moves->save();
+        $this->assertFileDoesNotExist($this->cache->path(self::FILE));
+        \unlink($this->cache->path('.porta'));
+        $this->moves->save();
+        $this->assertTrue($this->again()->elsewhere('t'));
+
+        $stuck = new class extends Filesystem {
+            public bool $stuck = true;
+
+            #[\Override]
+            public function remove(string|iterable $files): void
+            {
+                $this->stuck ? throw new IOException('busy') : parent::remove($files);
+            }
+        };
+        $again = new RefusedMoves($this->cache->dir, $stuck);
+        $again->open();
+        $again->landed('t');
+        $again->landed('a');
+        $again->save();
+        $this->assertFileExists($this->cache->path(self::FILE));
+        $stuck->stuck = false;
+        $again->save();
+        $this->assertFileDoesNotExist($this->cache->path(self::FILE));
+    }
+
+    /** Nothing changed, nothing written: every listing saves. */
+    public function testASaveOfWhatTheFileSaysWritesNothing(): void
+    {
+        $this->moves->refused('a', 't');
+        $this->moves->save();
+        $this->cache->write(self::FILE, content: 'untouched');
+        $this->moves->save();
+        $this->assertSame('untouched', \file_get_contents($this->cache->path(self::FILE)));
+    }
+
+    /** The next session's. */
+    private function again(): RefusedMoves
+    {
+        $again = new RefusedMoves($this->cache->dir, new Filesystem());
+        $again->open();
+
+        return $again;
     }
 
     public function testMovedBackWhereItStillIsNothingIsSent(): void

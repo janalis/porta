@@ -151,7 +151,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index = new RemoteIndex($this->realRoot, $fs);
         \array_map($this->index->open(...), \array_filter([null !== $location->remote])); // never for a local project
         $this->queue = new ChangeQueue();
-        $this->marks = new ChangeMarks();
+        $this->marks = new ChangeMarks($this->realRoot, $fs);
+        \array_map($this->marks->refusedMoves->open(...), \array_filter([null !== $location->remote]));
+        // What the session before was refused to move is only here still, as it was then — not one gone from here since.
+        $this->unsent = \array_fill_keys(\array_filter($this->marks->refusedMoves->kept(), fn (string $path): bool => RemotePaths::present($this->absolute($path))), value: '');
         $this->order = new ListingOrder();
         $this->unwrittenNames = new UnwrittenNames();
         $this->watchers = new FetchWatchers();
@@ -284,7 +287,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function requestListing(string $relative): void
     {
         $transport = $this->transport();
-        if (\in_array(true, [\array_key_exists($relative, $this->retry), $this->order->goneThere($relative)], strict: true)) {
+        // What a refused move keeps here is not what is at its name there: theirs is not landed in it.
+        if (\in_array(true, [\array_key_exists($relative, $this->retry), $this->order->goneThere($relative), $this->marks->refusedMoves->elsewhere($relative)], strict: true)) {
             return; // refused: asked again when its retry is due — the tree rebuilds every few seconds; gone there: never
         }
         if (null === $transport || $this->queue->touchesAtOrAbove($relative)) {
@@ -733,6 +737,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $this->ours($entry->name),
                 $this->order->heldBack($entry->name, $ask),
                 $this->marks->changedSince($entry->name, $asked),
+                // Theirs, in a folder a refused move keeps here: that one holds ours.
+                $this->marks->refusedMoves->elsewhere(RemotePaths::parent($entry->name)),
             ];
             if (\in_array(true, $skipped, strict: true)) {
                 continue;
@@ -862,6 +868,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // A folder gone there and kept here holds only the user's: asked for, it would be refused each time and said.
         $this->order->keptHere($dir, $this->here(\array_values(\array_filter($unnamed))));
         $this->index->save();
+        $this->marks->refusedMoves->save();
         $this->notWritten($failed, $dir);
     }
 
@@ -1843,6 +1850,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             // The cell counts what is on its way: one fewer once answered.
             $done = function () use ($next, $touched): void {
                 $this->marks->mark($touched);
+                $this->marks->refusedMoves->save(); // whatever the answer told
                 $next();
                 $this->cellChanged();
             };

@@ -1052,6 +1052,12 @@ final class RemoteFilesystemTest extends TestCase
 
     public function testALocalProjectIsNeverTheServers(): void
     {
+        // What a server's copy, opened so, was refused to move is nothing to it.
+        $this->cache->write('a.md', content: 'a');
+        $this->cache->write('.porta/remote-refused-moves.json', content: '{"there": {"a.md": "b.md"}, "unshown": []}');
+        $this->assertSame(1, $this->files()->pending());
+        $this->assertSame(0, $this->files(spec: null)->pending());
+
         $files = $this->files(spec: null);
 
         $files->dumpFile($this->cache->path('a.txt'), content: 'x');

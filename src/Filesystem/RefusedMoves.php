@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Porta\Filesystem;
 
+use Porta\Support\JsonFile;
+use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
+use Symfony\Component\Filesystem\Filesystem;
+
 /**
  * Where the server has what is here under another name: a move it refused was
  * made here and not there, so the name it landed at here is someone else's
@@ -22,6 +26,11 @@ namespace Porta\Filesystem;
  * yes to a folder that is there, nor its name in the listing of the folder
  * above, nor a removal refused. A folder there whose content was not shown
  * ({@see $unshown}) is moved with it, but not removed nor moved over.
+ *
+ * Kept beside the {@see RemoteIndex}, which calls the new name ours in the
+ * next session too. Written by {@see save()}, not by each change: a listing
+ * lands thousands of names. What a walk lands is not waited for: never a
+ * name kept here, and the next session asks of the others anew.
  */
 final class RefusedMoves
 {
@@ -30,6 +39,57 @@ final class RefusedMoves
 
     /** @var array<array-key, true> folder here => what the server has in it was not shown yet: theirs may be in it */
     private array $unshown = [];
+
+    /** @var array{array<array-key, string|null>, array<array-key, true>} what the file says: {@see $there}, {@see $unshown} */
+    private array $saved = [[], []];
+
+    /** Where they are kept, in the project: Porta's own. */
+    private const string FILE = '.porta/remote-refused-moves.json';
+
+    public function __construct(
+        private readonly string $root,
+        private readonly Filesystem $fs,
+    ) {}
+
+    /** The project is a remote one, opening: what the session before left is read. */
+    public function open(): void
+    {
+        $read = JsonFile::read($this->root.'/'.self::FILE) ?? [];
+        $there = \is_array($read['there'] ?? null) ? $read['there'] : [];
+        $unshown = \is_array($read['unshown'] ?? null) ? $read['unshown'] : [];
+        // @mago-expect analysis:mixed-assignment -- a decoded file: each entry is narrowed here
+        foreach ($there as $path => $name) {
+            if (!RemotePaths::syncable((string) $path) || !(null === $name || (\is_string($name) && RemotePaths::syncable($name)))) {
+                continue;
+            }
+            $this->there[$path] = $name;
+        }
+        $this->unshown = \array_fill_keys(\array_filter($unshown, \is_string(...)), value: true);
+        $this->saved = [$this->there, $this->unshown];
+    }
+
+    /** Write what changed since the last save; nothing left to tell, no file. One that fails is tried again by the next: a save never throws into the loop. */
+    public function save(): void
+    {
+        $now = [$this->there, $this->unshown];
+        if ($now === $this->saved) {
+            return;
+        }
+        // @mago-expect lint:no-empty-catch-clause -- left over, it is tried again at the next save
+        try {
+            $file = $this->root.'/'.self::FILE;
+            $left = [[], []] === $now ? null : ['there' => $this->there, 'unshown' => RemotePaths::paths($this->unshown)];
+            null === $left ? JsonFile::removeInProject($this->fs, $this->root, $file) : null;
+            $this->saved = null === $left || JsonFile::writeInProject($this->fs, $this->root, $file, $left) ? $now : $this->saved;
+        } catch (IOExceptionInterface) {
+        }
+    }
+
+    /** @return list<string> what is here under another name than the server has it: what a refused move moved */
+    public function kept(): array
+    {
+        return RemotePaths::paths(\array_filter($this->there, static fn (?string $name, int|string $path): bool => null !== $name && $name !== (string) $path, \ARRAY_FILTER_USE_BOTH));
+    }
 
     /**
      * $source moved to $target, sent from where the server has it. Onto a
