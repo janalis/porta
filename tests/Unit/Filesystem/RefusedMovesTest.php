@@ -30,7 +30,7 @@ final class RefusedMovesTest extends TestCase
         $this->moves->refused('a', 't');
 
         $this->assertNull($this->move('t', 'a', seen: true));
-        $this->assertSame([], $this->transport->calls);
+        $this->assertSame(['list '], $this->transport->calls, 'asked whether it is there still');
         $this->assertSame(1, $this->settled, 'told: nothing is unsent of it');
         $this->assertSame('ours', $this->fetched('a'));
         $this->assertNull($this->move('a', 'free', seen: false));
@@ -44,6 +44,8 @@ final class RefusedMovesTest extends TestCase
         $this->moves->refused('t', 'b');
 
         $this->assertSame('ours', $this->fetched('b'));
+        $this->assertSame('t is only here: save it to send it', $this->fetched('t'), 'theirs, not shown yet');
+        $this->moves->landed('t');
         $this->assertSame('theirs', $this->fetched('t'), 'nothing of ours at the first name any more');
     }
 
@@ -69,6 +71,7 @@ final class RefusedMovesTest extends TestCase
         foreach ($ways as $how => $way) {
             $this->setUp();
             $this->moves->refused('a', 't');
+            $this->moves->landed('a'); // back with a listing
             $way();
             $this->transport->calls = [];
 
@@ -104,7 +107,8 @@ final class RefusedMovesTest extends TestCase
         $this->assertSame('our x', $this->fetched('new/x'));
         $this->removed('new/x');
         $this->assertSame('their x', \file_get_contents($this->server->path('new/x')));
-        $this->assertSame('their x', $this->fetched('new/x'), 'gone here: the name is nobody\'s');
+        $this->moves->landed('new/x');
+        $this->assertSame('their x', $this->fetched('new/x'), 'shown since');
     }
 
     public function testAFolderRefusedWhereOneWasMovedOverSaysNothingOfWhatThatHeld(): void
@@ -121,9 +125,36 @@ final class RefusedMovesTest extends TestCase
         $this->assertNull($this->move('lib/y', 'src/y', seen: false));
 
         $this->assertSame('lib is not on the server as it is here: move what is in it', $this->move('lib', 'free', seen: false));
-        $this->assertSame([], $this->transport->calls);
+        $this->assertSame(['list src'], $this->transport->calls, 'only asked, for the one moved back');
         $this->assertNull($this->move('lib/x', 'x', seen: false), 'what is in it is');
         $this->assertSame('our x', \file_get_contents($this->server->path('x')));
+    }
+
+    public function testANameInARefusedFolderIsNotMovedOver(): void
+    {
+        $this->moves->refused('src', 'lib');
+
+        $this->assertSame('lib/x is on the server: not moved over', $this->move('b', 'lib/x', seen: true));
+    }
+
+    /** Removed, a refused folder leaves nothing known of what had landed in it. */
+    public function testARefusedFolderRemovedTakesWhatIsKnownInItAlong(): void
+    {
+        $this->moves->refused('src', 'lib');
+        $this->moves->landed('lib/x');
+        $this->removed('lib');
+
+        $this->assertSame('lib/x is only here: save it to send it', $this->fetched('lib/x'));
+        $this->assertSame('their x', \file_get_contents($this->server->path('lib/x')));
+    }
+
+    /** A move that was made leaves nothing at its old name: the folder that was in goes as any does. */
+    public function testAMoveMadeDoesNotKeepItsFolder(): void
+    {
+        $this->assertNull($this->move('src/x', 'free', seen: false));
+        $this->removed('src');
+
+        $this->assertDirectoryDoesNotExist($this->server->path('src'));
     }
 
     public function testAFileNamedZeroIsFollowed(): void

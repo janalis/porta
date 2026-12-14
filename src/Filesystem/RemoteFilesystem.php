@@ -1574,7 +1574,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->change(
             $relative,
             $this->marks->refusedMoves->remove($relative, $isDir),
-            fn (string $why) => $this->cannotChange($relative, $why),
+            function (string $why) use ($relative): void {
+                $this->marks->refusedMoves->notRemoved($relative);
+                $this->cannotChange($relative, $why);
+            },
         );
     }
 
@@ -1723,6 +1726,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     }
                     $this->stubsNoMore($target, $queuedAt); // written
                     $wrote = true;
+                    $this->written += \array_fill_keys($at, value: false); // here, till it lands there
                     // Over what is there — a copy over a file — with no stamp to check, so never refused as a
                     // conflict; new here, against nothing: refused, it is checked as a refused save is.
                     $bytes = $answer->bytes;

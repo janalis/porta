@@ -347,7 +347,10 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   whose content here and there parted since — one saved, made or deleted in
   it, one saved in the old folder — is not moved on whole: refused and said,
   what is in it moved one by one. A move tried again after the link was lost
-  and refused, its source gone there, was made by the first try.
+  and refused, its source gone there and its target there, was made by the
+  first try. Both names stay not ours until a listing or an upload lands at
+  them: a folder holding one is neither removed nor moved over — refused and
+  said, then shown again as the server has it.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

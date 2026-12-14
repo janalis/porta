@@ -681,6 +681,132 @@ final class RemoteNewFilesTest extends TestCase
         $this->assertSame('theirs', \file_get_contents($this->server->path('lib/made')));
     }
 
+    public function testAFileMovedInOntoARefusedNameIsNotWrittenOverTheirs(): void
+    {
+        $files = $this->refusedFile();
+        $outside = new TempProject(['x.md' => 'from outside']);
+
+        $files->rename($outside->path('x.md'), $this->cache->path('docs/a.md'), overwrite: true);
+
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')));
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'only here');
+    }
+
+    /**
+     * A folder holding a refused name holds someone else's file there, never
+     * shown here: neither removed with it nor replaced with it — until a
+     * listing showed it.
+     */
+    public function testAFolderHoldingARefusedNameIsNotRemovedWithWhatWasNeverShown(): void
+    {
+        foreach (['held', 'removed', 'moved on'] as $how) {
+            $this->setUp();
+            $files = $this->refusedFile();
+            'removed' === $how ? $files->remove($this->cache->path('docs/a.md')) : null;
+            'moved on' === $how ? $files->rename($this->cache->path('docs/a.md'), $this->cache->path('b.md')) : null;
+            $files->listed($this->cache->path('dst'));
+            $files->rename($this->cache->path('dst'), $this->cache->path('docs'), overwrite: true);
+            $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), $how.': not replaced');
+            $this->assertSame('keep', \file_get_contents($this->server->path('dst/keep.md')), $how);
+
+            $this->setUp();
+            $files = $this->refusedFile();
+            'removed' === $how ? $files->remove($this->cache->path('docs/a.md')) : null;
+            'moved on' === $how ? $files->rename($this->cache->path('docs/a.md'), $this->cache->path('b.md')) : null;
+            $files->remove($this->cache->path('docs'));
+            $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), $how.': not removed');
+
+            $files->listed($this->cache->dir);
+            $files->poll();
+            $files->listed($this->cache->path('docs'));
+            $files->poll();
+            $this->assertFileExists($this->cache->path('docs/a.md'), 'theirs, shown');
+            $files->remove($this->cache->path('docs'));
+            $this->assertDirectoryDoesNotExist($this->server->path('docs'), 'seen, and removed');
+        }
+    }
+
+    /** Refused once for it, the folder is shown again as it is there: removed then, whatever stood at that name since. */
+    public function testAFolderShownAgainIsRemoved(): void
+    {
+        $files = $this->refusedFile();
+        \unlink($this->server->path('docs/a.md'));
+        $this->server->write('docs/z.md', content: 'z');
+        $files->remove($this->cache->path('docs'));
+        $this->assertFileExists($this->server->path('docs/z.md'));
+
+        $files->poll();
+        $files->poll();
+        $this->assertDirectoryExists($this->cache->path('docs'), 'shown again');
+        $files->remove($this->cache->path('docs'));
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
+    /** What a refused move left in its folder is there still, and the only copy there: the folder is not removed with it. */
+    public function testAFolderARefusedMoveLeftItsFileInIsNotRemovedWithIt(): void
+    {
+        $files = $this->files();
+        $files->listed($this->cache->path('dst'));
+        $files->mkdir($this->cache->path('docs'));
+        $files->rename($this->cache->path('dst/keep.md'), $this->cache->path('docs/a.md'));
+        $files->remove($this->cache->path('dst'));
+        $this->assertSame('keep', \file_get_contents($this->server->path('dst/keep.md')));
+    }
+
+    /** Its source gone while the link was down, and nothing at the new name: the first try did not make it. */
+    public function testAMoveWhoseSourceWentMeanwhileIsNotTakenForMade(): void
+    {
+        foreach ([[], ['docs' => 'Permission denied']] as $fail) {
+            $this->setUp();
+            $files = $this->files();
+            $files->mkdir($this->cache->path('docs'));
+            $files->available($this->cache->path('other.txt'), static fn (): null => null);
+            $this->lost($files, function () use ($files, $fail): void {
+                $files->rename($this->cache->path('other.txt'), $this->cache->path('docs/b.md'));
+                \unlink($this->server->path('other.txt')); // by someone else
+                $this->transport->fail = $fail;
+            });
+            $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text, 'kept');
+        }
+    }
+
+    /** Moved back to a name the server no longer has, it is only here: kept, not taken away by the next listing. */
+    public function testAMoveBackToWhatWentThereIsStillUnsent(): void
+    {
+        $files = $this->files();
+        $files->available($this->cache->path('other.txt'), static fn (): null => null);
+        \unlink($this->server->path('other.txt'));
+        $files->rename($this->cache->path('other.txt'), $this->cache->path('b.md'));
+        $files->rename($this->cache->path('b.md'), $this->cache->path('other.txt'));
+        for ($poll = 0; $poll < 4; ++$poll) {
+            $files->poll();
+        }
+        $this->assertSame('other', \file_get_contents($this->cache->path('other.txt')), 'the last copy');
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
+    }
+
+    public function testACopyTheServerRefusedIsUnsentStillOnceItMovedOn(): void
+    {
+        $files = $this->refusedFile();
+        $this->transport->fail['docs/a.md'] = 'Disk quota exceeded';
+        $files->copy($this->cache->path('README.md'), $this->cache->path('docs/a.md'));
+        $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
+        $this->assertSame(["# hi\n", 'other'], [\file_get_contents($this->cache->path('docs/b.md')), \file_get_contents($this->server->path('docs/b.md'))]);
+        $this->assertSame('⇅ example.org ⇡1', $files->statusCells()[0]->text);
+    }
+
+    /** One moved out of a refused folder and refused again is in the old one still: the rest is not moved without it. */
+    public function testARefusedFolderAFileWasRefusedOutOfIsNotMovedBackWhole(): void
+    {
+        $files = $this->refusedFolder();
+        $this->server->write('b.md', content: 'theirs b');
+        $files->rename($this->cache->path('lib/b.md'), $this->cache->path('b.md'));
+        $files->rename($this->cache->path('lib'), $this->cache->path('lib2'));
+        $this->assertSame('ours b', \file_get_contents($this->server->path('src/b.md')));
+        $files->rename($this->cache->path('b.md'), $this->cache->path('free.md'));
+        $this->assertSame('ours b', \file_get_contents($this->server->path('free.md')), 'still found');
+    }
+
     /** A removal whose link was lost is sent once it is back, also of a file saved in a refused folder. */
     public function testARemovalInARefusedFolderIsTriedAgain(): void
     {
