@@ -1573,37 +1573,42 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // New to the index in one not landed yet: asked, not seen — not listed before its make lands.
         $new = \array_filter([$relative], fn (string $folder): bool => !$this->index->isFolder($folder));
         $made = \array_filter($new, fn (string $folder): bool => true === ($this->listed[RemotePaths::parent($folder)] ?? null));
-        // New here, or not ours by any name — a make of it refused — made only where nothing is: a make says
-        // yes to a folder someone made there since, whose content was never shown.
-        $strict = \array_filter([$relative], fn (string $folder): bool => \in_array(true, [!$this->index->isFolder($folder), $this->marks->refusedMoves->isNowhere($folder)], strict: true));
+        // New here, or a make of it refused, made only where nothing is: a make says yes to a folder someone
+        // made there since, whose content was never shown. Asked again after the link dropped, plainly: the
+        // first may have made it, its answer lost — refused over our own, it would be taken for theirs.
+        $strict = \array_filter([$relative], fn (string $folder): bool => \in_array(true, [!$this->index->isFolder($folder), $this->marks->refusedMoves->isUnmade($folder)], strict: true));
+        $tries = 0;
         $this->index->directory($relative);
         $this->index->save();
         $this->listed = \array_fill_keys($made, value: true) + $this->listed + \array_fill_keys($new, value: false);
         $queuedAt = $this->marks->count(); // moved before its make answers, it is listed where it is then
         $this->change(
             $relative,
-            fn (RemoteTransport $transport, \Closure $answered) => [$transport->mkdir(...), $transport->mkdirOntoNothing(...)][\count($strict)]($relative, function (?string $error) use (
-                $relative,
-                $answered,
-                $queuedAt,
-                $strict,
-            ): void {
-                // Made there — where it is now, not where it was (not what stands at its old name now): sent, and one only asked is listed now, what the server had
-                // in it before it has still. Even with a listing of that name on its way: asked before the make,
-                // or of another folder moved off that name, it may be dropped as out of date.
-                $at = \array_filter($this->where($relative, $queuedAt), static fn (): bool => null === $error);
-                $this->unsent = \array_diff_key($this->unsent, \array_flip($at));
-                // New, it is the server's under its own name — also in a folder a refused move left elsewhere.
-                \array_map($this->marks->refusedMoves->made(...), \array_filter($strict, static fn (): bool => null === $error));
-                // Refused, what is there is shown as the server has it: listed, not taken for empty.
-                $unmade = \array_filter($strict, static fn (): bool => null !== $error);
-                \array_map($this->marks->refusedMoves->unmade(...), $unmade);
-                $this->listed = \array_diff_key($this->listed, \array_flip($unmade));
-                $this->wanted += \array_fill_keys($unmade, value: true);
-                $this->wanted += \array_fill_keys(\array_filter($at, fn (string $folder): bool => false === ($this->listed[$folder] ?? null)), value: true);
-                $answered($error);
-            }),
-            fn (string $why, ?string $now) => $this->keep($relative, $now, $why),
+            function (RemoteTransport $transport, \Closure $answered) use ($relative, $queuedAt, $strict, &$tries): void {
+                [$transport->mkdir(...), $transport->mkdirOntoNothing(...)][\count($strict) * (int) (0 === $tries++)]($relative, function (?string $error) use (
+                    $relative,
+                    $answered,
+                    $queuedAt,
+                    $strict,
+                ): void {
+                    // Made there — where it is now, not where it was (not what stands at its old name now): sent, and one only asked is listed now, what the server had
+                    // in it before it has still. Even with a listing of that name on its way: asked before the make,
+                    // or of another folder moved off that name, it may be dropped as out of date.
+                    $at = \array_filter($this->where($relative, $queuedAt), static fn (): bool => null === $error);
+                    $this->unsent = \array_diff_key($this->unsent, \array_flip($at));
+                    // New, it is the server's under its own name — also in a folder a refused move left elsewhere.
+                    \array_map($this->marks->refusedMoves->made(...), \array_filter($strict, static fn (): bool => null === $error));
+                    $this->wanted += \array_fill_keys(\array_filter($at, fn (string $folder): bool => false === ($this->listed[$folder] ?? null)), value: true);
+                    $answered($error);
+                });
+            },
+            function (string $why, ?string $now) use ($relative, $strict): void {
+                // Refused, not lost with the link: what is there is shown as the server has it, listed, not taken for empty.
+                \array_map($this->marks->refusedMoves->unmade(...), $strict);
+                $this->listed = \array_diff_key($this->listed, \array_flip($strict));
+                $this->wanted += \array_fill_keys($strict, value: true);
+                $this->keep($relative, $now, $why);
+            },
         );
     }
 

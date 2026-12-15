@@ -293,10 +293,12 @@ final class RefusedMoves
         return \array_key_exists($relative, $this->unmade);
     }
 
-    /** $relative, whose make was refused, could not be listed either: kept here, unsent, nothing more asked of it. */
+    /** $relative, whose make was refused, could not be listed either: nothing there to be someone's — kept here, unsent, as any refused make. */
     public function notUnmade(string $relative): void
     {
-        unset($this->unmade[$relative]);
+        if (\array_key_exists($relative, $this->unmade)) {
+            unset($this->unmade[$relative], $this->there[$relative]);
+        }
     }
 
     /** Folder $relative, new here, made there: by its own name — one there already says yes too, where something may be that was not shown. */

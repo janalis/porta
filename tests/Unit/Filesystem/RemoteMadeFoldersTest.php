@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteFilesystem;
 use Porta\Tests\Support\FakeRemoteTransport;
+use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
@@ -22,6 +23,7 @@ use Symfony\Component\Filesystem\Filesystem;
  */
 final class RemoteMadeFoldersTest extends TestCase
 {
+    use PumpsLoop;
     use StatusReads;
 
     /** Held for the test's length: dropped, a TempProject deletes its tree. */
@@ -98,6 +100,53 @@ final class RemoteMadeFoldersTest extends TestCase
                 'mkdir',
             ))), $how);
         }
+    }
+
+    /**
+     * The link lost during the make — its answer lost with it, the folder made
+     * there or not: asked again once the link is back, it is ours, said as
+     * nothing, and removed when the user removes it.
+     */
+    #[DataProvider('madeOrNot')]
+    public function testAFolderWhoseMakeTheLinkLostIsOurs(string $how): void
+    {
+        $files = $this->files();
+        $this->transport->down = 'Network is unreachable';
+        $files->mkdir($this->cache->path('docs/new'));
+        'made' === $how ? \mkdir($this->server->path('docs/new')) : null;
+        $this->transport->down = null;
+        $this->await(static fn (): bool => 0 === $files->pending(), what: 'the backoff, then the make');
+
+        $this->assertStringNotContainsString('not made over', $this->flashText($this->status));
+        $files->remove($this->cache->path('docs/new'));
+        $this->assertDirectoryDoesNotExist($this->server->path('docs/new'), 'ours: removed');
+        $files->close();
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function madeOrNot(): iterable
+    {
+        yield 'made, its answer lost' => ['made'];
+        yield 'never made' => ['not made'];
+    }
+
+    /**
+     * Refused, not over anything — no folder there to list either — a make
+     * leaves no mark: a save in it makes it, and removing it removes it.
+     */
+    public function testAFolderWhoseMakeWasRefusedOverNothingIsOursOnceMade(): void
+    {
+        $files = $this->files();
+        $this->transport->fail['docs/new'] = 'Permission denied';
+        $files->mkdir($this->cache->path('docs/new'));
+        $files->poll(); // what the tree waits on comes alone: not docs/, whose listing would say nothing is there
+        $this->assertSame(['mkdir docs/new', 'list docs/new'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_contains($call, 'docs/new'))));
+
+        $files->dumpFile($this->cache->path('docs/new/a.md'), content: 'mine');
+        $files->remove($this->cache->path('docs/new'));
+        $this->settle($files);
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs/new'), 'ours: removed');
     }
 
     /** Removing the folder above, or moving a folder over it, does not take theirs either. */

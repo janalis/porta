@@ -383,7 +383,8 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   name is marked as a refused new file is — not removed, moved or moved over
   with the folder here — and the folder is listed at once: there, what it holds
   is shown and the make is done; a listing refused too is not said again, the
-  make kept unsent as any refused make.
+  mark dropped, the make kept unsent as any refused make. A make asked again
+  after the link dropped is a plain one: the first may have made it.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

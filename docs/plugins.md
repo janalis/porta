@@ -365,7 +365,11 @@ The transport extends `Porta\Filesystem\RemoteTransport`:
   so a file someone else put there is not replaced without a word. A rename
   that only changes case arrives here too: on a server that ignores case, what
   is at `$to` is then `$from`, which is no refusal. By default it is a plain
-  `rename()`.
+  `rename()`. Override `mkdirOntoNothing($path, $done)` as well, so that it
+  makes the folders above `$path` and refuses, with a failure string, when
+  anything is at `$path` itself. Core calls it to make a folder new in Porta,
+  so a folder someone else made at that name is not taken for yours, and
+  deleted with yours. By default it is a plain `mkdir()`.
 - **Processes:** a transport that drives a command-line tool extends
   `Porta\Filesystem\CommandTransport`. It gets `run()`, `failure()` and
   `close()`.
