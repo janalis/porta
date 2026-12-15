@@ -22,6 +22,14 @@ versions follow [Semantic Versioning](https://semver.org/).
   the server has them.
 - **Remote projects:** a file never opened, whose move the server refused, can
   be opened under its new name.
+- **Remote projects:** deleting or renaming a new file the server had refused,
+  because someone has a file at that name, deleted or renamed theirs. It is now
+  done to yours alone.
+- **Remote projects:** "save again to overwrite" counts only for the file it was
+  said of. Moved onto a name where the server has another file, yours replaced
+  that one at the next save, with no warning.
+- **Remote projects:** deleting a new file before it was sent no longer reports
+  that the server could not delete it.
 - **Remote projects:** a rename the server made, but whose answer was lost with
   the connection, is no longer reported as refused when it is tried again.
 - **SSH:** a folder renamed only in case, on a server whose disk ignores case,

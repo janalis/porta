@@ -60,7 +60,7 @@ final class RemoteHitsTest extends TestCase
         $this->assertFileDoesNotExist($this->cache->path('lib/Gone.php'), 'removed here, its removal on its way');
         $this->assertFileDoesNotExist($this->cache->path('.porta/history/x.snap'), "Porta's own state is never the server's");
         $this->transport->release();
-        $this->assertFileDoesNotExist($this->server->path('lib/Gone.php'), 'and it landed');
+        $this->assertSame("<?php\n", \file_get_contents($this->server->path('lib/Gone.php')), 'theirs, never shown here: not what was removed');
         $this->transport->calls = [];
 
         $opened = false;

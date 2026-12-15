@@ -415,6 +415,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         });
         $refused = function (string $why, ?string $now) use ($source, $target): void {
             $this->marks->refusedMoves->refused($source, $target);
+            // "Save again to overwrite" was said of what is at the old name, not of what is at this one.
+            $this->force = RemotePaths::withoutEach($this->force, \array_values(\array_filter([$now], \is_string(...))));
             $this->keep($target, $now, $why);
         };
         $this->change($target, $move, $refused, $source);
@@ -1255,9 +1257,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->bytes[$id] = $bytes;
         $this->saveOf[$id] = $this->saved;
         $queuedAt = $this->marks->count(); // a move from now on seals it: its answer follows the file
+        $new = RemotePaths::isNew($this->written, $relative);
         $this->change(
             $relative,
-            function (RemoteTransport $transport, \Closure $answered) use ($relative, $id, $queuedAt): void {
+            function (RemoteTransport $transport, \Closure $answered) use ($relative, $id, $queuedAt, $new): void {
                 if (\array_key_exists($id, $this->dropped)) {
                     unset($this->dropped[$id], $this->bytes[$id], $this->saveOf[$id]);
                     $answered(null);
@@ -1268,8 +1271,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 // and a try again after the link was lost sends the same bytes.
                 $this->uploading = \array_diff($this->uploading, [$id]); // wherever it is
                 $bytes = $this->bytes[$id] ?? '';
-                $expected = $this->expected($transport, $relative, $queuedAt, $this->saveOf[$id] ?? 0);
-                $transport->put($relative, $bytes, $expected, function (RemoteStamp|string|null $answer) use ($relative, $id, $bytes, $answered, $transport, $queuedAt): void {
+                $expected = $this->expected($transport, $relative, $queuedAt, $this->saveOf[$id] ?? 0, $new);
+                $transport->put($relative, $bytes, $expected, function (RemoteStamp|string|null $answer) use ($relative, $id, $bytes, $expected, $answered, $transport, $queuedAt): void {
+                    $this->marks->refusedMoves->answered($relative, $expected, $answer);
                     if (\is_string($answer)) {
                         $answered($answer);
 
@@ -1307,24 +1311,26 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * user had not seen it. A file new here is sent against nothing, to a
      * transport that refuses then ({@see RemoteTransport::refusesOverwrite()}).
      */
-    private function expected(RemoteTransport $transport, string $relative, int $queuedAt, int $save): ?RemoteStamp
+    private function expected(RemoteTransport $transport, string $relative, int $queuedAt, int $save, bool $new): ?RemoteStamp
     {
         $now = (string) $this->marks->whereNow($relative, $queuedAt); // gone: '', the root, which has no stamp
 
-        return $save > ($this->force[$now] ?? \PHP_INT_MAX) ? null : $this->againstNothing($transport, $relative, $queuedAt, $this->index->stamp($now));
+        return $save > ($this->force[$now] ?? \PHP_INT_MAX) ? null : $this->againstNothing($transport, $relative, $queuedAt, $new, $this->index->stamp($now));
     }
 
     /**
      * {@see RemoteStamp::absent()} for $relative, queued at number $queuedAt,
-     * where it is now new here ({@see $written}) and $transport refuses then;
-     * else $otherwise.
+     * where it is now new here ({@see $written}) and $transport refuses then
+     * — gone since, where it was $new as it was queued; else $otherwise.
      */
-    private function againstNothing(RemoteTransport $transport, string $relative, int $queuedAt, ?RemoteStamp $otherwise = null): ?RemoteStamp
+    private function againstNothing(RemoteTransport $transport, string $relative, int $queuedAt, bool $new, ?RemoteStamp $otherwise = null): ?RemoteStamp
     {
         $now = (string) $this->marks->whereNow($relative, $queuedAt);
 
+        // Gone, with one of ours landed there before it: that one is what it goes over.
+        $gone = !\in_array(false, [$new, $this->marks->refusedMoves->neverSent($relative)], strict: true);
         // Nor over what a refused move left there: someone else's.
-        $new = \in_array(true, [RemotePaths::isNew($this->written, $now), $this->marks->refusedMoves->isTaken($relative, $otherwise)], strict: true);
+        $new = \in_array(true, [RemotePaths::isNew(['' => $gone] + $this->written, $now), $this->marks->refusedMoves->isTaken($relative, $otherwise)], strict: true);
 
         return RemotePaths::against($new, $transport, $otherwise);
     }
@@ -1580,6 +1586,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     private function removeRemote(string $relative, bool $isDir): void
     {
         $this->marks->moving($relative, to: null);
+        $new = RemotePaths::isNew($this->written, $relative);
         // Removed here: a save of it still queued is not sent over the server's copy unchecked, and
         // what the server refused of it, or is to be overwritten, went with it.
         $this->drop($relative);
@@ -1590,7 +1597,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index->save();
         $this->change(
             $relative,
-            $this->marks->refusedMoves->remove($relative, $isDir),
+            $this->marks->refusedMoves->remove($relative, $isDir, $new),
             function (string $why) use ($relative): void {
                 $this->marks->refusedMoves->notRemoved($relative);
                 $this->cannotChange($relative, $why);
@@ -1724,10 +1731,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $wrote = false; // by any try: a retry that cannot read the original again leaves what one wrote here
         $queuedAt = $this->marks->count(); // moved or removed before it lands, the copy follows it here
         $savedAt = $this->saved; // saved there since, it lands under that save
+        $new = RemotePaths::isNew($this->written, $target);
         $this->change(
             $target,
-            function (RemoteTransport $transport, \Closure $answered) use ($source, $target, &$wrote, $queuedAt, $savedAt): void {
-                $this->marks->refusedMoves->fetch($transport, $source, function (RemoteFile|string $answer) use ($transport, $target, $answered, &$wrote, $queuedAt, $savedAt): void {
+            function (RemoteTransport $transport, \Closure $answered) use ($source, $target, &$wrote, $queuedAt, $savedAt, $new): void {
+                $this->marks->refusedMoves->fetch($transport, $source, function (RemoteFile|string $answer) use ($transport, $target, $answered, &$wrote, $queuedAt, $savedAt, $new): void {
                     if (\is_string($answer)) {
                         $answered($answer);
 
@@ -1747,14 +1755,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     // Over what is there — a copy over a file — with no stamp to check, so never refused as a
                     // conflict; new here, against nothing: refused, it is checked as a refused save is.
                     $bytes = $answer->bytes;
-                    $transport->put($target, $bytes, expected: $this->againstNothing($transport, $target, $queuedAt), done: function (RemoteStamp|string|null $stamp) use (
-                        $transport,
-                        $target,
-                        $bytes,
-                        $answered,
-                        $queuedAt,
-                        $savedAt,
-                    ): void {
+                    $expected = $this->againstNothing($transport, $target, $queuedAt, $new);
+                    $transport->put($target, $bytes, $expected, done: function (RemoteStamp|string|null $stamp) use ($expected, $transport, $target, $bytes, $answered, $queuedAt, $savedAt): void {
+                        $this->marks->refusedMoves->answered($target, $expected, $stamp);
                         if (\is_string($stamp)) {
                             $answered($stamp);
 

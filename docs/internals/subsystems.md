@@ -369,6 +369,13 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   folder taken for ours still would never be listed. A kill between a move and
   its refusal is not covered. Nor is what else was only here, an edit to what
   was refused too: forgotten with the session, as quitting warns.
+- A new file refused because someone has one at its name leaves that one not
+  shown, as a refused move does: removed or renamed, only the one here is. Removed
+  before any upload of it was answered, its removal is sent only if one landed
+  since — told by the server's name, carried by a rename, cleared by a removal and by a
+  listing that lacks it.
+  The overwrite a conflict's warning allows is of the file at that name: a
+  refused move does not take it to the next one.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

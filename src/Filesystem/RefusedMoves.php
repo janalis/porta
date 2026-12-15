@@ -40,6 +40,9 @@ final class RefusedMoves
     /** @var array<array-key, true> folder here => what the server has in it was not shown yet: theirs may be in it */
     private array $unshown = [];
 
+    /** @var array<array-key, true> file an upload of ours landed at this session, by the server's name for it now */
+    private array $sent = [];
+
     /** @var array<array-key, true> folder made here this session, not moved as itself since: what the server has at that name may be this one, not what is kept from there */
     private array $remade = [];
 
@@ -152,17 +155,23 @@ final class RefusedMoves
      * not what was here: nothing is sent, and what was ours, where it still
      * is, comes back with the next listing. A folder that holds such a name
      * is refused: what is there was never shown here, or is all the server
-     * has of what is kept here under another name.
+     * has of what is kept here under another name. One $new here, no upload of it
+     * landed as it was removed, is sent only if one landed since: what is there
+     * else was never shown.
      *
      * @return \Closure(RemoteTransport, \Closure(?string): void): void
      */
-    public function remove(string $relative, bool $isDir): \Closure
+    public function remove(string $relative, bool $isDir, bool $new = false): \Closure
     {
-        return function (RemoteTransport $transport, \Closure $answered) use ($relative, $isDir): void {
+        return function (RemoteTransport $transport, \Closure $answered) use ($relative, $isDir, $new): void {
             match (true) {
                 $this->elsewhere($relative) => $answered($this->gone($relative)),
+                $new && $this->neverSent($relative) => $answered(null),
                 $this->hides($relative) => $answered($relative.' is not here as the server has it: not removed'),
-                default => $transport->remove($relative, $isDir, $answered),
+                default => $transport->remove($relative, $isDir, function (?string $why) use ($relative, $answered): void {
+                    $this->sent = null === $why ? RemotePaths::without($this->sent, $relative) : $this->sent;
+                    $answered($why);
+                }),
             };
         };
     }
@@ -185,7 +194,7 @@ final class RefusedMoves
      */
     public function listed(string $dir, array $names, array $failed): void
     {
-        if ([] === $this->there && [] === $this->unshown) {
+        if ([] === $this->there && [] === $this->unshown && [] === $this->sent) {
             return; // nothing was refused: every poll lists
         }
         $has = \array_map(static fn (string $name): string => RemotePaths::join($dir, $name), $names);
@@ -194,11 +203,13 @@ final class RefusedMoves
             \array_filter($this->there, static fn (?string $name, int|string $path): bool => null !== $name && $name !== (string) $path, \ARRAY_FILTER_USE_BOTH),
         );
         \array_key_exists($dir, $unseen) ? $this->own($dir) : null;
+        $stands = \array_fill_keys(['', ...$has], value: true); // '': of another folder, not lacked by this one
+        // Ours is gone, by the server's name: this listing is of what is there at $dir, kept here or not.
+        $this->sent = \array_filter($this->sent, static fn (int|string $path): bool => \array_key_exists((string) RemotePaths::childOf($dir, (string) $path), $stands), \ARRAY_FILTER_USE_KEY);
         if ($this->elsewhere($dir)) {
             return; // of what is there at its name here, not of what is here
         }
         $this->unshown = \array_diff_key($this->unshown, [$dir => true]) + ([] === $failed ? [] : \array_fill_keys(\array_keys(\array_intersect_key([$dir => true], $unseen)), value: true));
-        $stands = \array_fill_keys(['', ...$has], value: true); // '': of another folder, not lacked by this one
         // Nor of what is in a folder elsewhere: that is told apart from this name.
         $lacks = fn (int|string $path): bool => (
             \in_array($this->at(RemotePaths::parent((string) $path)), [null, RemotePaths::parent((string) $path)], strict: true)
@@ -245,6 +256,24 @@ final class RefusedMoves
         $this->lost($relative);
         $this->noFolder($relative);
         $this->landed($relative);
+        $this->sent[$relative] = true;
+    }
+
+    /** Whether no upload of ours landed at $relative this session, that still stands there. */
+    public function neverSent(string $relative): bool
+    {
+        return !\array_key_exists($relative, $this->sent);
+    }
+
+    /**
+     * An upload to $relative, sent against $expected, answered: refused
+     * against nothing — null — someone else's is there, not shown here.
+     */
+    public function answered(string $relative, ?RemoteStamp $expected, RemoteStamp|string|null $answer): void
+    {
+        if (null === $answer && true === $expected?->isAbsent() && !$this->elsewhere($relative)) {
+            $this->there[$relative] = null;
+        }
     }
 
     /** Folder $relative, new here, made there: by its own name — one there already says yes too, where something may be that was not shown. */
@@ -443,6 +472,7 @@ final class RefusedMoves
     private function went(string $from, string $target, string $source): void
     {
         $inIt = \array_filter($this->there, static fn (?string $name): bool => null !== $name && $name !== $from && null !== RemoteIndex::moved($name, $from, $from));
+        $this->sent = RemotePaths::movedKeys($this->sent, $from, $target); // ours still, by its new name
         $this->lost($from);
         $this->there = \array_map(static fn (?string $name): ?string => RemoteIndex::moved((string) $name, $from, $target), $inIt) + $this->there;
         unset($this->there[$source]);

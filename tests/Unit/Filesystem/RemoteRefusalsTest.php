@@ -811,7 +811,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->assertSame('Cannot change other.txt on the server: denied', $this->flashText($status));
     }
 
-    public function testARemoveOfAFileTheServerNeverGotIsSaidOnceWhenRefused(): void
+    public function testARemoveOfAFileTheServerNeverGotIsNotSent(): void
     {
         $status = new StatusBarWidget();
         $files = $this->transport->filesystem($this->cache->dir, $status);
@@ -820,14 +820,12 @@ final class RemoteRefusalsTest extends TestCase
         $files->mkdir($this->cache->path('n')); // on its way first
         $files->dumpFile($this->cache->path('docs/other.txt'), content: 'x'); // queued behind it: dropped by the remove
         $files->remove($this->cache->path('docs/other.txt'));
-        $this->transport->fail['docs/other.txt'] = 'docs/other.txt: 550 No such file'; // as FTP's DELE answers
 
         $this->transport->release();
 
-        // Known wrong, and the lesser one: telling it apart from a refusal takes a listing that can hide what is there.
-        $this->assertSame('Cannot change docs/other.txt on the server: docs/other.txt: 550 No such file', $this->flashText($status));
+        $this->assertSame('', $this->flashText($status), 'nothing was asked, so nothing refused');
         $this->assertSame(0, $files->pending(), 'nothing kept, nothing lost');
-        $this->assertSame(['remove docs/other.txt'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'remove '))));
+        $this->assertNotContains('remove docs/other.txt', $this->transport->calls, 'what someone has there was never shown');
     }
 
     public function testASaveQueuedBeforeItsFileWasRemovedIsNotSent(): void
