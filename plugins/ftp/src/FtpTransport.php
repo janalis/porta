@@ -163,9 +163,11 @@ final class FtpTransport extends CommandTransport
      * written: not one step on the server, as a stamped put is not either.
      *
      * HEAD sees neither a link to nothing nor one to a folder, and no listing
-     * shows a link, so what HEAD calls nothing is looked for in its folder's
-     * own listing too — one MLSD more for a new file, none for a save over
-     * one known: the upload's RNTO would replace a link, and it is someone's.
+     * Porta shows holds a link, so what HEAD calls nothing is looked for in
+     * its folder's own MLSD too — one more for a new file, none for a save
+     * over one known: the upload's RNTO would replace a link, and it is
+     * someone's. Only a link that MLSD lists: a daemon that leaves out a link
+     * to nothing (pure-ftpd does) hides it from this too.
      *
      * @param \Closure(RemoteStamp|string|null): void $done
      */
@@ -185,11 +187,17 @@ final class FtpTransport extends CommandTransport
      * $then, when the folder $to is in lists nothing of its name — any
      * spelling of it but $from itself, renamed in case: a daemon on a disk
      * that ignores case renames over another spelling. Its folder not
-     * listed (9) holds nothing seen. Something there is said to $done: null
-     * when $from is null (a write against nothing, refused as {@see put()}
-     * says), why when it is a move; a listing refused otherwise is why.
+     * listed (9) holds nothing seen. Something there is said to $done: why,
+     * for a move; null for a write against nothing ($from null), refused as
+     * {@see put()} says. A listing refused otherwise is why.
      *
-     * @param \Closure(): void      $then
+     * A write is HEAD-asked first, which finds a file of another spelling
+     * where the disk ignores case: of the rest, only a folder or a link is
+     * taken — a file of another spelling on a disk that tells case apart is
+     * another file, as over SSH — and a 550 to MLSD (curl's 19, a folder
+     * one may write into and not list) holds nothing seen, as HEAD said.
+     *
+     * @param \Closure(): void        $then
      * @param \Closure(?string): void $done
      */
     private function ontoNothing(?string $from, string $to, \Closure $then, \Closure $done): void
@@ -197,11 +205,18 @@ final class FtpTransport extends CommandTransport
         $dir = \dirname($to);
         $itself = null !== $from && \dirname($from) === $dir ? \basename($from) : null;
         $this->curl(['-X', 'MLSD'], $this->directoryUrl('.' === $dir ? '' : $dir), static function (int $code, string $out, string $err) use ($from, $to, $itself, $then, $done): void {
-            $names = 0 === $code ? \array_map(static fn (array $typed): string => $typed[1]->name, self::typed($out)) : [];
-            $taken = \array_filter($names, static fn (string $name): bool => $name !== $itself && \mb_strtolower($name) === \mb_strtolower(\basename($to)));
+            $name = \basename($to);
+            $taken = \array_filter(
+                0 === $code ? self::typed($out) : [],
+                static fn (array $typed): bool => (
+                    $typed[1]->name !== $itself
+                    && \mb_strtolower($typed[1]->name) === \mb_strtolower($name)
+                    && \in_array(true, [null !== $from, $typed[1]->name === $name, 'file' !== $typed[0]], strict: true)
+                ),
+            );
             match (true) {
                 [] !== $taken => $done(null === $from ? null : $to.' is on the server: not moved over'),
-                \in_array($code, [0, 9], strict: true) => $then(),
+                \in_array($code, null === $from ? [0, 9, 19] : [0, 9], strict: true) => $then(),
                 default => $done(self::failure($code, $err)),
             };
         });

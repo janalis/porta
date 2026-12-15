@@ -271,7 +271,7 @@ final class FtpTransportTest extends TestCase
         $this->assertSame('shared', \file_get_contents($shared->path('keep.txt')));
         $this->assertSame([], [...((array) \glob($this->server->dir.'/.porta*')), ...((array) \glob($this->server->path('src/.porta*')))]);
 
-        \putenv('FAKE_FTP_MLSD_DENIED=1');
+        \putenv('FAKE_FTP_MLSD_DENIED=8');
         try {
             $answer = $this->answer(fn (\Closure $done) => $this->transport->put('src/New.php', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
         } finally {
@@ -279,6 +279,61 @@ final class FtpTransportTest extends TestCase
         }
         $this->assertSame('curl: (8) Weird server reply', $answer, 'not told what its folder holds: not written');
         $this->assertFileDoesNotExist($this->server->path('src/New.php'));
+    }
+
+    /**
+     * On a server that tells case apart, a file of another spelling is
+     * another file: written beside it, as over SSH. A folder or a link of
+     * another spelling is not written over: a daemon on a disk that ignores
+     * case would replace it, and HEAD sees neither. A folder one may write
+     * into but not list (MLSD 550: curl's 19) is written into, as HEAD said.
+     */
+    public function testAWriteAgainstNothingIsMadeBesideAnotherSpellingOfAFileAndIntoAFolderThatWillNotList(): void
+    {
+        \symlink('/nonexistent', $this->server->path('src/Other.php'));
+        $misses = $this->server->dir.'.misses';
+        \file_put_contents($misses, data: $this->server->path('src/app.php'));
+        \putenv('FAKE_FTP_HEAD_MISSES='.$misses);
+        try {
+            $app = $this->answer(fn (\Closure $done) => $this->transport->put('src/app.php', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
+        } finally {
+            \putenv('FAKE_FTP_HEAD_MISSES');
+        }
+        $folder = $this->answer(fn (\Closure $done) => $this->transport->put('SRC', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
+        $link = $this->answer(fn (\Closure $done) => $this->transport->put('src/other.php', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
+        $this->assertInstanceOf(RemoteStamp::class, $app, 'another spelling of a file: another file');
+        $this->assertFileDoesNotExist($misses, 'its HEAD was asked');
+        $this->assertSame('mine', \file_get_contents($this->server->path('src/App.php')), 'this disk ignores case: written over the one HEAD missed');
+        $this->assertNull($folder, 'another spelling of a folder: not written over');
+        $this->assertDirectoryExists($this->server->path('src'));
+        $this->assertNull($link, 'another spelling of a link: not written over');
+        $this->assertSame('/nonexistent', \readlink($this->server->path('src/Other.php')));
+
+        \putenv('FAKE_FTP_MLSD_DENIED=19');
+        try {
+            $answer = $this->answer(fn (\Closure $done) => $this->transport->put('src/New.php', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
+        } finally {
+            \putenv('FAKE_FTP_MLSD_DENIED');
+        }
+        $this->assertInstanceOf(RemoteStamp::class, $answer, 'a folder one may not list: written, as before the listing was asked');
+        $this->assertSame('mine', \file_get_contents($this->server->path('src/New.php')));
+
+        \putenv('FAKE_FTP_MLSD_DENIED=19');
+        try {
+            $moved = $this->answer(fn (\Closure $done) => $this->transport->renameOntoNothing('README.md', to: 'src/Moved.md', done: $done));
+        } finally {
+            \putenv('FAKE_FTP_MLSD_DENIED');
+        }
+        $this->assertSame('curl: (19) RETR response: 550', $moved, 'a move still asks to see its folder');
+        \file_put_contents($misses, data: $this->server->path('README.md'));
+        \putenv('FAKE_FTP_HEAD_MISSES='.$misses);
+        try {
+            $over = $this->answer(fn (\Closure $done) => $this->transport->put('README.md', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
+        } finally {
+            \putenv('FAKE_FTP_HEAD_MISSES');
+        }
+        $this->assertNull($over, 'a file at the very name its listing shows, HEAD missing it: not written over');
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')));
     }
 
     /** Onto nothing, a move is refused over a file there and made where none is. */

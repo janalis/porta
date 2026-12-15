@@ -123,12 +123,20 @@ if ($opt['upload']) {
     '' === (string) getenv('FAKE_FTP_HEAD_DENIED') || fail(8, 'Weird server reply');
     is_dir(dirname($path)) || fail(9, 'Server denied you to change to the given directory');
     is_file($path) || fail(19, 'Given file does not exist');
+    // FAKE_FTP_HEAD_MISSES, when set, is a file naming the path the next HEAD of it answers is not there — a server
+    // on a disk that tells case apart, asked another spelling of a file this disk would find; that HEAD removes the file.
+    if ('' !== ($misses = (string) getenv('FAKE_FTP_HEAD_MISSES')) && is_file($misses) && $path === (string) file_get_contents($misses)) {
+        unlink($misses);
+        fail(19, 'Given file does not exist');
+    }
     clearstatcache();
     $out = 'Last-Modified: '.gmdate('D, d M Y H:i:s', (int) filemtime($path))." GMT\r\nContent-Length: ".filesize($path)."\r\nAccept-ranges: bytes\r\n";
 } elseif ($isDir) {
     (is_dir($path) && is_readable($path)) || fail(9, 'Server denied you to change to the given directory');
-    // FAKE_FTP_MLSD_DENIED, when set, is a server that will not list a folder it has.
-    '' === (string) getenv('FAKE_FTP_MLSD_DENIED') || !$opt['mlsd'] || fail(8, 'Weird server reply');
+    // FAKE_FTP_MLSD_DENIED, when set, is a server that will not list a folder it has: the curl exit code it
+    // gives — 19 is a 550 to MLSD, a folder one may write into but not list; any other, a server that misbehaves.
+    $denied = (int) getenv('FAKE_FTP_MLSD_DENIED');
+    0 === $denied || !$opt['mlsd'] || fail($denied, 19 === $denied ? 'RETR response: 550' : 'Weird server reply');
     if ($opt['mlsd']) {
         // FAKE_FTP_DOTS_TYPED, when set, is a server that types `.` and `..` as any folder.
         $dots = '' === (string) getenv('FAKE_FTP_DOTS_TYPED') ? ['cdir', 'pdir'] : ['dir', 'dir'];
