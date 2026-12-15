@@ -303,7 +303,7 @@ final class FtpTransportTest extends TestCase
         $link = $this->answer(fn (\Closure $done) => $this->transport->put('src/other.php', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
         $this->assertInstanceOf(RemoteStamp::class, $app, 'another spelling of a file: another file');
         $this->assertFileDoesNotExist($misses, 'its HEAD was asked');
-        $this->assertSame('mine', \file_get_contents($this->server->path('src/App.php')), 'this disk ignores case: written over the one HEAD missed');
+        $this->assertSame('mine', \file_get_contents($this->server->path('src/app.php')), 'beside App.php, or over it where this disk ignores case');
         $this->assertNull($folder, 'another spelling of a folder: not written over');
         $this->assertDirectoryExists($this->server->path('src'));
         $this->assertNull($link, 'another spelling of a link: not written over');
