@@ -71,7 +71,7 @@ final class OpenBlock
 
     public function addContent(MappedText $line): void
     {
-        $this->content = null === $this->content ? $line : $this->content->append(MappedText::verbatim("\n", $this->content->source(\strlen($this->content->text) - 1) + 1))->append($line);
+        $this->content = $this->content?->append(MappedText::verbatim("\n", $this->content->source(\strlen($this->content->text) - 1) + 1))->append($line) ?? $line;
     }
 
     /** Whether a blank line separates this block from the sibling after it. */
