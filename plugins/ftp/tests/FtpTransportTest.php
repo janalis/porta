@@ -336,6 +336,22 @@ final class FtpTransportTest extends TestCase
         $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')));
     }
 
+    /** Onto nothing, a folder is made with those above it, and refused over anything there — someone's folder too. */
+    public function testAFolderMadeOntoNothingIsRefusedOverAnythingThere(): void
+    {
+        $this->server->write('theirs/in.txt', content: 'theirs');
+        \symlink('/nonexistent', $this->server->path('dangling'));
+        foreach (['theirs', 'README.md', 'dangling'] as $there) {
+            $this->assertNotNull($this->answer(fn (\Closure $done) => $this->transport->mkdirOntoNothing($there, $done)), $there);
+        }
+        $this->assertSame(['in.txt'], \array_values(\array_diff((array) \scandir($this->server->path('theirs')), ['.', '..'])));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')));
+        $this->assertTrue(\is_link($this->server->path('dangling')));
+        $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->mkdirOntoNothing('deep/new', $done)));
+        $this->assertDirectoryExists($this->server->path('deep/new'), 'the folder above made too');
+        $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->mkdirOntoNothing('deep/other', $done)), 'the folder above there already');
+    }
+
     /** Onto nothing, a move is refused over a file there and made where none is. */
     public function testAMoveOntoNothingIsRefusedOverAFileThere(): void
     {

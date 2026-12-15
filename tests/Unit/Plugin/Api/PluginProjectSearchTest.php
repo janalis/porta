@@ -55,6 +55,7 @@ final class PluginProjectSearchTest extends TestCase
         $manager = new PluginManager(new EventDispatcher(), new PluginSettings($cache->dir, []));
         $manager->wireRuntime(TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget(), remote: $remote = $transport->filesystem($cache->dir)));
         $api = $manager->api('demo', $cache->dir, new PluginSettings($cache->dir, []));
+        $remote->listed($cache->dir); // as the tree does first: src/ is the server's, made again, not made over
         $remote->mkdir($cache->path('src')); // a change of ours there BEFORE the search: its hits are not stale
         $this->found($api->projectSearch(), 'needle');
         $transport->fail['src/B.php'] = 'permission denied';

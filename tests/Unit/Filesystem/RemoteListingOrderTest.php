@@ -333,11 +333,14 @@ final class RemoteListingOrderTest extends TestCase
         $this->transport->fail['made'] = 'Permission denied';
         $files->mkdir($this->cache->path('made')); // refused: kept here
 
-        foreach (\range(1, end: 4) as $round) {
+        foreach (\range(1, end: 40) as $round) {
             $files->poll();
         }
 
-        $this->assertNotContains('list made', $this->transport->calls, 'not there: the server would say nothing is');
+        // Once, in case the make was refused because someone's folder is there: its listing refused too, not asked again.
+        $this->assertSame(1, \array_count_values($this->transport->calls)['list made'] ?? 0, 'not there: the server would say nothing is');
+        $this->assertSame(1, $files->pending(), 'kept here, unsent');
+        $this->assertStringContainsString('Permission denied', $this->flashText($status));
     }
 
     public function testAWalkOlderThanAListingDoesNotUndoWhatTheListingSaw(): void

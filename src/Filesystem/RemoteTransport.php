@@ -109,6 +109,20 @@ abstract class RemoteTransport
     }
 
     /**
+     * {@see mkdir()} of a folder new here — none at its name the last time its
+     * folder was listed, or never listed — so nothing may be there: a make
+     * says yes to a folder someone made since, whose content was never shown,
+     * and removed here it would go with it. A transport that can refuses
+     * anything there; by default, a plain make.
+     *
+     * @param \Closure(?string): void $done null on success
+     */
+    public function mkdirOntoNothing(string $path, \Closure $done): void
+    {
+        $this->mkdir($path, $done);
+    }
+
+    /**
      * Delete $path — with everything in it, when it is a directory.
      *
      * @param \Closure(?string): void $done null on success

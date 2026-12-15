@@ -59,12 +59,16 @@ trait ExercisesTransport
         $this->assertDirectoriesAreRemovedWithWhatTheyHold($transport, $server);
     }
 
-    /** A deep directory made at once, and made again without complaint. */
+    /** A deep directory made at once, and made again without complaint — but not onto nothing. */
     private function assertDirectoriesAreMade(RemoteTransport $transport, TempProject $server): void
     {
         Assert::assertNull($this->answer(static fn (\Closure $done) => $transport->mkdir('a/b/c', $done)));
         Assert::assertDirectoryExists($server->path('a/b/c'));
         Assert::assertNull($this->answer(static fn (\Closure $done) => $transport->mkdir('a/b', $done)), 'one already there is fine');
+        Assert::assertNull($this->answer(static fn (\Closure $done) => $transport->mkdirOntoNothing('a/b/d/e', $done)), 'onto nothing, those above it made too');
+        Assert::assertDirectoryExists($server->path('a/b/d/e'));
+        Assert::assertNotNull($this->answer(static fn (\Closure $done) => $transport->mkdirOntoNothing('a/b', $done)), 'onto nothing: one there is refused');
+        Assert::assertDirectoryExists($server->path('a/b/c'), 'and what it holds is left');
     }
 
     /** `src` moved into a directory that does not exist yet. */

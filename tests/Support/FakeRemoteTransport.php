@@ -150,6 +150,20 @@ final class FakeRemoteTransport extends RemoteTransport
         });
     }
 
+    /** As the ssh plugin's: anything at the name — a folder too — is refused, not made into. */
+    #[\Override]
+    public function mkdirOntoNothing(string $path, \Closure $done): void
+    {
+        $this->answer('mkdir', $path, $done, function () use ($path): ?string {
+            if (\file_exists($this->at($path)) || \is_link($this->at($path))) {
+                return $path.' is on the server: not made over';
+            }
+            \mkdir($this->at($path), recursive: true);
+
+            return null;
+        });
+    }
+
     #[\Override]
     public function rename(string $from, string $to, \Closure $done): void
     {

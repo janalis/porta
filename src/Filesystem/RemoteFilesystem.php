@@ -305,7 +305,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $relative = $this->relative($path);
         $fresh = RemotePaths::fresh($relative, $path, $this->seen(...)); // read before it is written
+        $above = \array_slice(RemotePaths::toMake($this->realRoot, $relative), offset: 0, length: -1); // before: the folders this makes
         $this->anew($relative, fn () => $this->fs->dumpFile($path, $content));
+        // Made as a mkdir makes them, before the upload would on its way: onto nothing, so not someone's taken for ours.
+        \array_map($this->mkdirs(...), $above);
         if (null !== $relative) {
             $this->written[$relative] = RemotePaths::isNew($this->written, $relative, made: [] !== $fresh); // new until it lands
             $this->upload($relative, $content);
@@ -440,7 +443,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         RemotePaths::refuseUncopyable($source, $this->whyNotCopied($source, $target));
         $relative = $this->relative($target);
         $fresh = RemotePaths::fresh($relative, $source, $this->seen(...)); // read before it is made: a merge brings some
+        $above = \array_slice(RemotePaths::toMake($this->realRoot, $relative), offset: 0, length: -1); // as dumpFile()'s
         $this->anew($relative, fn () => $this->copyHere($source, $target));
+        \array_map($this->mkdirs(...), $above);
         if (null !== $relative) {
             $this->uploadTree($relative, $source, $fresh);
         }
@@ -573,8 +578,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         }
         // Not one a change of ours is on its way to, or to a folder it is in: a folder made or moved here is not
         // there yet, and what the server says of one removed is out of date before it lands. Asked by a later poll.
-        // A make the server refused is kept here, not there: not listed either.
-        $unsent = RemotePaths::paths($this->unsent); // once a poll, not once a folder
+        // A make the server refused is kept here, not there: not listed either — but one refused because
+        // the name was taken, nothing of ours in it: what is there is shown.
+        $unsent = \array_values(\array_filter(RemotePaths::paths($this->unsent), fn (string $path): bool => !$this->marks->refusedMoves->isUnmade($path))); // once a poll, not once a folder
         $onItsWay = fn (string $dir): bool => \in_array(
             true,
             [
@@ -801,7 +807,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         $where = $this->where($relative, $asked);
                         $now = $this->here($where); // one gone from here meanwhile: nothing to say of it, nor held back once back
                         $this->retry = \array_diff_key($this->retry, \array_flip($where));
-                        \array_map(fn (string $at) => $this->refusedAgain($at, $answer), $now);
+                        // One whose make was refused, not there either: kept here, unsent, as any refused make — not said twice.
+                        $unmade = \array_filter($now, $this->marks->refusedMoves->isUnmade(...));
+                        \array_map($this->marks->refusedMoves->notUnmade(...), $unmade);
+                        \array_map(fn (string $at) => $this->refusedAgain($at, $answer), \array_diff($now, $unmade));
                     },
                 );
 
@@ -859,6 +868,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             }
             $unnamed[] = [true, true, true, true] === \array_slice($theirs, offset: 0, length: 4) ? $relative : null; // one ours refused in it or not
         }
+        // A folder there where a make of it was refused: what the make asked for is there.
+        $this->unsent = \array_diff_key($this->unsent, \array_flip(\array_filter([$dir], $this->marks->refusedMoves->isUnmade(...))));
         $this->marks->refusedMoves->listed($dir, \array_map(\strval(...), \array_keys($seen)), \array_values(\array_filter($failed, \is_string(...))));
         // Gone there and here: an answer about one, asked before and still on its way, lands nothing.
         $failed = [...$failed, ...$this->takeAwayKnown($gone, fn (array $went) => $this->markGone($gone, $went))];
@@ -1562,21 +1573,33 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // New to the index in one not landed yet: asked, not seen — not listed before its make lands.
         $new = \array_filter([$relative], fn (string $folder): bool => !$this->index->isFolder($folder));
         $made = \array_filter($new, fn (string $folder): bool => true === ($this->listed[RemotePaths::parent($folder)] ?? null));
+        // New here, or not ours by any name — a make of it refused — made only where nothing is: a make says
+        // yes to a folder someone made there since, whose content was never shown.
+        $strict = \array_filter([$relative], fn (string $folder): bool => \in_array(true, [!$this->index->isFolder($folder), $this->marks->refusedMoves->isNowhere($folder)], strict: true));
         $this->index->directory($relative);
         $this->index->save();
         $this->listed = \array_fill_keys($made, value: true) + $this->listed + \array_fill_keys($new, value: false);
-        \array_map($this->marks->refusedMoves->making(...), $new); // what someone has at its name was not shown
         $queuedAt = $this->marks->count(); // moved before its make answers, it is listed where it is then
         $this->change(
             $relative,
-            fn (RemoteTransport $transport, \Closure $answered) => $transport->mkdir($relative, function (?string $error) use ($relative, $answered, $queuedAt, $new): void {
+            fn (RemoteTransport $transport, \Closure $answered) => [$transport->mkdir(...), $transport->mkdirOntoNothing(...)][\count($strict)]($relative, function (?string $error) use (
+                $relative,
+                $answered,
+                $queuedAt,
+                $strict,
+            ): void {
                 // Made there — where it is now, not where it was (not what stands at its old name now): sent, and one only asked is listed now, what the server had
                 // in it before it has still. Even with a listing of that name on its way: asked before the make,
                 // or of another folder moved off that name, it may be dropped as out of date.
                 $at = \array_filter($this->where($relative, $queuedAt), static fn (): bool => null === $error);
                 $this->unsent = \array_diff_key($this->unsent, \array_flip($at));
                 // New, it is the server's under its own name — also in a folder a refused move left elsewhere.
-                \array_map($this->marks->refusedMoves->made(...), \array_filter($new, static fn (): bool => null === $error));
+                \array_map($this->marks->refusedMoves->made(...), \array_filter($strict, static fn (): bool => null === $error));
+                // Refused, what is there is shown as the server has it: listed, not taken for empty.
+                $unmade = \array_filter($strict, static fn (): bool => null !== $error);
+                \array_map($this->marks->refusedMoves->unmade(...), $unmade);
+                $this->listed = \array_diff_key($this->listed, \array_flip($unmade));
+                $this->wanted += \array_fill_keys($unmade, value: true);
                 $this->wanted += \array_fill_keys(\array_filter($at, fn (string $folder): bool => false === ($this->listed[$folder] ?? null)), value: true);
                 $answered($error);
             }),

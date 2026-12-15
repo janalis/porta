@@ -376,12 +376,14 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   listing that lacks it.
   The overwrite a conflict's warning allows is of the file at that name: a
   refused move does not take it to the next one.
-- A folder made here is not shown as the server has it until it is listed: a
-  make says yes to a folder someone made there since, and is refused over a
-  file. Removed before a listing of it landed whole, it is listed first, and
-  removed only if it holds nothing, or only files an upload of ours landed at;
-  else refused and said, and shown again as the server has it. A listing it
-  cannot get — a file there — removes nothing. The mark moves with a rename.
+- A folder new here — the index never knew it, or a make of it was refused —
+  is made with `RemoteTransport::mkdirOntoNothing()`, as a save or copy makes
+  the folders above it before its upload would: a plain make says yes to a
+  folder someone made there since, whose content was never shown. Refused, the
+  name is marked as a refused new file is — not removed, moved or moved over
+  with the folder here — and the folder is listed at once: there, what it holds
+  is shown and the make is done; a listing refused too is not said again, the
+  make kept unsent as any refused make.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

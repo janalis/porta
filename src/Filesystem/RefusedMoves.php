@@ -46,11 +46,8 @@ final class RefusedMoves
     /** @var array<array-key, true> folder made here this session, not moved as itself since: what the server has at that name may be this one, not what is kept from there */
     private array $remade = [];
 
-    /**
-     * @var array<array-key, true> folder made here this session, not listed since: a make says yes to a folder that
-     *                             is there, and is refused over a file — what someone has at that name was never shown
-     */
-    private array $fresh = [];
+    /** @var array<array-key, true> folder new here whose make was refused, not listed since: nothing of ours in it */
+    private array $unmade = [];
 
     /** @var array{array<array-key, string|null>, array<array-key, true>} what the file says: {@see $there}, {@see $unshown} */
     private array $saved = [[], []];
@@ -174,49 +171,12 @@ final class RefusedMoves
                 $this->elsewhere($relative) => $answered($this->gone($relative)),
                 $new && $this->neverSent($relative) => $answered(null),
                 $this->hides($relative) => $answered($relative.' is not here as the server has it: not removed'),
-                $isDir && \array_key_exists($relative, $this->fresh) => $transport->list(
-                    $relative,
-                    /** @param list<RemoteEntry>|string $entries */
-                    function (array|string $entries) use ($transport, $relative, $answered): void {
-                        match (true) {
-                            \is_string($entries) => $answered($entries),
-                            [] !== $this->theirs($relative, $entries) => $answered($relative.' holds what the server has that was not shown here: not removed'),
-                            default => $this->removeOurs($transport, $relative, isDir: true, answered: $answered),
-                        };
-                    },
-                ),
-                default => $this->removeOurs($transport, $relative, $isDir, $answered),
+                default => $transport->remove($relative, $isDir, function (?string $why) use ($relative, $answered): void {
+                    $this->sent = null === $why ? RemotePaths::without($this->sent, $relative) : $this->sent;
+                    $answered($why);
+                }),
             };
         };
-    }
-
-    /**
-     * What $entries — the listing of folder $relative, made here and not
-     * listed since — holds that is not ours: anything but a file an upload
-     * of ours landed at, a folder in it too.
-     *
-     * @param list<RemoteEntry> $entries
-     *
-     * @return list<RemoteEntry>
-     */
-    private function theirs(string $relative, array $entries): array
-    {
-        return \array_values(\array_filter($entries, fn (RemoteEntry $entry): bool => $this->neverSent(RemotePaths::join($relative, $entry->name))));
-    }
-
-    /** @param \Closure(?string): void $answered */
-    private function removeOurs(RemoteTransport $transport, string $relative, bool $isDir, \Closure $answered): void
-    {
-        $transport->remove($relative, $isDir, function (?string $why) use ($relative, $answered): void {
-            $this->sent = null === $why ? RemotePaths::without($this->sent, $relative) : $this->sent;
-            $answered($why);
-        });
-    }
-
-    /** Folder $relative is made here: what the server has at its name is not shown till it is listed. */
-    public function making(string $relative): void
-    {
-        $this->fresh[$relative] = true;
     }
 
     /** The removal of folder $relative refused for good: gone from here, what is there at the names it held is not here. */
@@ -237,8 +197,7 @@ final class RefusedMoves
      */
     public function listed(string $dir, array $names, array $failed): void
     {
-        // Listed whole: what the server has in a folder made here is shown.
-        $this->fresh = [] === $failed ? \array_diff_key($this->fresh, [$dir => true]) : $this->fresh;
+        unset($this->unmade[$dir]); // a folder there: listed, shown
         if ([] === $this->there && [] === $this->unshown && [] === $this->sent) {
             return; // nothing was refused: every poll lists
         }
@@ -321,9 +280,29 @@ final class RefusedMoves
         }
     }
 
+    /** A make of $relative, new here, was refused: what the server has at its name, if anything, is not ours, nor shown. */
+    public function unmade(string $relative): void
+    {
+        $this->there[$relative] = null; // sent under its own name, and refused there: by none
+        $this->unmade[$relative] = true;
+    }
+
+    /** Whether $relative is a folder whose make was refused, not listed since: nothing of ours in it to overwrite. */
+    public function isUnmade(string $relative): bool
+    {
+        return \array_key_exists($relative, $this->unmade);
+    }
+
+    /** $relative, whose make was refused, could not be listed either: kept here, unsent, nothing more asked of it. */
+    public function notUnmade(string $relative): void
+    {
+        unset($this->unmade[$relative]);
+    }
+
     /** Folder $relative, new here, made there: by its own name — one there already says yes too, where something may be that was not shown. */
     public function made(string $relative): void
     {
+        $this->notUnmade($relative);
         $this->folder($relative, null === $this->at($relative) ? [$relative => true] : []);
         $this->remade[$relative] = true;
     }
@@ -518,7 +497,6 @@ final class RefusedMoves
     {
         $inIt = \array_filter($this->there, static fn (?string $name): bool => null !== $name && $name !== $from && null !== RemoteIndex::moved($name, $from, $from));
         $this->sent = RemotePaths::movedKeys($this->sent, $from, $target); // ours still, by its new name
-        $this->fresh = RemotePaths::movedKeys($this->fresh, $from, $target);
         $this->lost($from);
         $this->there = \array_map(static fn (?string $name): ?string => RemoteIndex::moved((string) $name, $from, $target), $inIt) + $this->there;
         unset($this->there[$source]);

@@ -588,6 +588,22 @@ final class RemoteNewFilesTest extends TestCase
     }
 
     /** A folder made in the refused one is there, in theirs: renamed and removed there. */
+    /** Made in a refused folder over theirs unseen: refused, and theirs is not removed, nor moved, with the folder here. */
+    public function testAFolderMadeInARefusedOneOverTheirsIsLeftThem(): void
+    {
+        $files = $this->refusedFolder();
+        $this->server->write('lib/made/theirs.md', content: 'theirs');
+        $files->mkdir($this->cache->path('lib/made'));
+        $files->rename($this->cache->path('lib/made'), $this->cache->path('lib/renamed'));
+        $files->remove($this->cache->path('lib/renamed'));
+        $files->mkdir($this->cache->path('lib/again'));
+        $this->server->write('lib/again/theirs.md', content: 'theirs');
+        $files->remove($this->cache->path('lib'));
+
+        $this->assertSame('theirs', \file_get_contents($this->server->path('lib/made/theirs.md')));
+        $this->assertSame('theirs a', \file_get_contents($this->server->path('lib/a.md')));
+    }
+
     public function testAFolderMadeInARefusedOneIsTheServers(): void
     {
         $files = $this->refusedFolder();

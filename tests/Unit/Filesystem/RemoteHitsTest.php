@@ -130,6 +130,7 @@ final class RemoteHitsTest extends TestCase
 
         // Moved, or removed and answered, while the server's grep ran: the
         // hit names what was there as the search began.
+        $this->files->mkdir($this->cache->path('side')); // there before: a folder made since is listed, not landed in
         $asked = $this->files->changes();
         $this->files->dumpFile($this->cache->path('side/z.php'), content: 'beside a hit: no change to it');
         $this->files->mkdir($this->cache->path('a'));

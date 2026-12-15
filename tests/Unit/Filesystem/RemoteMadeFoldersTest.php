@@ -8,31 +8,40 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Filesystem\RemoteFilesystem;
 use Porta\Tests\Support\FakeRemoteTransport;
+use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
+use Porta\Widget\StatusBarWidget;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * A folder made here at a name someone took on the server since it was last
- * listed: a make says yes to a folder that is there, and is refused over a
- * file. What they have there was never shown, so removing the folder here
- * does not remove it — and what is in it is shown once the make lands.
+ * listed: a plain make says yes to a folder that is there, whose content was
+ * never shown. A folder new here is made only where nothing is; refused, what
+ * is at its name is not ours till shown — not removed, moved or moved over
+ * with the folder here.
  */
 final class RemoteMadeFoldersTest extends TestCase
 {
+    use StatusReads;
+
     /** Held for the test's length: dropped, a TempProject deletes its tree. */
     private TempProject $server;
     private TempProject $cache;
     private FakeRemoteTransport $transport;
+    private StatusBarWidget $status;
 
     protected function setUp(): void
     {
         $this->server = new TempProject(['README.md' => "# hi\n", 'docs/a.md' => 'a']);
         $this->cache = new TempProject();
         $this->transport = new FakeRemoteTransport($this->server->dir);
+        $this->status = new StatusBarWidget();
     }
 
     /**
-     * Their folder there, unseen — a file in it, or only a folder — made
-     * here, then removed, at once or each answered as it goes: theirs stands.
+     * Theirs there, unseen — a folder with a file in it, one with only a
+     * folder, or a file — made here, then removed, at once or each answered
+     * as it goes: theirs stands.
      */
     #[DataProvider('heldWithWhatIsTheirs')]
     public function testAFolderMadeOverTheirsUnseenIsNotRemovedWithIt(bool $held, string $theirs): void
@@ -48,65 +57,18 @@ final class RemoteMadeFoldersTest extends TestCase
         $this->settle($files);
 
         $this->assertFileExists($this->server->path($theirs));
+        $this->assertContains('mkdir docs/new', $this->transport->calls);
+        $this->assertNotContains('rmdir docs/new', $this->transport->calls, 'never made there: nothing of ours to remove');
     }
 
     /** @return iterable<string, array{bool, string}> */
     public static function heldWithWhatIsTheirs(): iterable
     {
         foreach (self::answered() as $when => [$held]) {
-            yield "a file, {$when}" => [$held, 'docs/new/theirs.md'];
-            yield "a folder, {$when}" => [$held, 'docs/new/sub/deep.md'];
+            yield "a file in a folder, {$when}" => [$held, 'docs/new/theirs.md'];
+            yield "a folder in a folder, {$when}" => [$held, 'docs/new/sub/deep.md'];
+            yield "a file, {$when}" => [$held, 'docs/new'];
         }
-    }
-
-    /** Moved before it is listed, the folder made over theirs is theirs still under its new name. */
-    public function testAFolderMadeOverTheirsAndMovedIsNotRemovedWithIt(): void
-    {
-        $files = $this->files();
-        $this->server->write('docs/new/theirs.md', content: 'theirs');
-        $this->transport->hold = true;
-
-        $files->mkdir($this->cache->path('docs/new'));
-        $files->rename($this->cache->path('docs/new'), $this->cache->path('docs/moved'));
-        $files->remove($this->cache->path('docs/moved'));
-        $this->transport->hold = false;
-        $this->transport->release();
-        $this->settle($files);
-
-        $this->assertFileExists($this->server->path('docs/moved/theirs.md'));
-    }
-
-    /** A listing that could not write one name here did not show it: the folder is not removed with it. */
-    public function testAFolderMadeOverTheirsListedInPartIsNotRemovedWithIt(): void
-    {
-        $files = $this->files();
-        $this->server->write('docs/new/x/y.md', content: 'theirs');
-        $files->mkdir($this->cache->path('docs/new'));
-        \symlink('/nowhere', $this->cache->path('docs/new/x'));
-        $this->settle($files);
-
-        $files->remove($this->cache->path('docs/new'));
-        $this->settle($files);
-
-        $this->assertFileExists($this->server->path('docs/new/x/y.md'));
-    }
-
-    /** Their file at its name, unseen: the make is refused, and the folder never made there is not removed there. */
-    #[DataProvider('answered')]
-    public function testAFolderWhoseMakeWasRefusedIsNotRemovedThere(bool $held): void
-    {
-        $files = $this->files();
-        $this->server->write('docs/new', content: 'their file');
-        $this->transport->fail['docs/new'] = 'File exists';
-        $this->transport->hold = $held;
-
-        $files->mkdir($this->cache->path('docs/new'));
-        $files->remove($this->cache->path('docs/new'));
-        $this->transport->hold = false;
-        $this->transport->release();
-        $this->settle($files);
-
-        $this->assertSame('their file', \file_get_contents($this->server->path('docs/new')));
     }
 
     /** @return iterable<string, array{bool}> */
@@ -116,31 +78,120 @@ final class RemoteMadeFoldersTest extends TestCase
         yield 'both asked before any answer' => [true];
     }
 
-    /** Made over their folder, what is in it is shown once the make lands — then it is theirs to remove, shown. */
-    public function testWhatIsInAFolderMadeOverTheirsIsShown(): void
+    /** A file saved or copied into a folder new here makes it as a mkdir would: theirs at its name, unseen, is not removed with it. */
+    public function testAFolderMadeByASaveOrACopyOverTheirsIsNotRemovedWithIt(): void
+    {
+        foreach (['saved', 'copied'] as $how) {
+            $this->setUp();
+            $files = $this->files();
+            $this->server->write('docs/new/deeper/theirs.md', content: 'theirs');
+
+            'saved' === $how
+                ? $files->dumpFile($this->cache->path('docs/new/deeper/in.md'), content: 'mine')
+                : $files->copy($this->cache->path('docs/a.md'), $this->cache->path('docs/new/deeper/in.md'));
+            $files->remove($this->cache->path('docs/new'));
+            $this->settle($files);
+
+            $this->assertSame('theirs', \file_get_contents($this->server->path('docs/new/deeper/theirs.md')), $how);
+            $this->assertSame(['mkdir docs/new', 'mkdir docs/new/deeper'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with(
+                $call,
+                'mkdir',
+            ))), $how);
+        }
+    }
+
+    /** Removing the folder above, or moving a folder over it, does not take theirs either. */
+    public function testAFolderAboveOrOverOneMadeOverTheirsIsNotRemovedWithIt(): void
+    {
+        foreach (['the folder above removed', 'a folder moved over it'] as $what) {
+            $this->setUp();
+            $files = $this->files();
+            $this->server->write('docs/new/theirs.md', content: 'theirs');
+            $files->mkdir($this->cache->path('docs/old'));
+
+            $files->mkdir($this->cache->path('docs/new'));
+            'a folder moved over it' === $what
+                ? $files->rename($this->cache->path('docs/old'), $this->cache->path('docs/new'), overwrite: true)
+                : $files->remove($this->cache->path('docs'));
+            $this->settle($files);
+
+            $this->assertSame('theirs', \file_get_contents($this->server->path('docs/new/theirs.md')), $what);
+        }
+    }
+
+    /** Renamed, the folder made over theirs is only here: theirs stays where it is, and is not removed under the new name. */
+    public function testAFolderMadeOverTheirsAndRenamedLeavesTheirs(): void
     {
         $files = $this->files();
         $this->server->write('docs/new/theirs.md', content: 'theirs');
 
         $files->mkdir($this->cache->path('docs/new'));
+        $files->rename($this->cache->path('docs/new'), $this->cache->path('docs/moved'));
+        $files->remove($this->cache->path('docs/moved'));
+        $this->settle($files);
+
+        $this->assertSame('theirs', \file_get_contents($this->server->path('docs/new/theirs.md')));
+    }
+
+    /** Refused, theirs is shown as the server has it — the make done, a folder is there — then it is the user's to remove, shown. */
+    public function testWhatIsInAFolderMadeOverTheirsIsShown(): void
+    {
+        $files = $this->files();
+        $this->server->write('docs/new/theirs.md', content: 'theirs');
+
+        $this->transport->hold = true;
+        $files->mkdir($this->cache->path('docs/new'));
+        $this->assertTrue($files->listed($this->cache->path('docs/new')), 'made here: nothing in it to ask for');
+        $this->transport->release();
+        $this->assertFalse($files->listed($this->cache->path('docs/new')), 'refused: what is there is asked for');
+        $this->transport->hold = false;
         $this->settle($files);
 
         $this->assertFileExists($this->cache->path('docs/new/theirs.md'));
+        $this->assertSame(0, $files->pending(), 'a folder is there: what the make asked for');
+        $this->assertListingRefusedIsSaid($files, 'docs/new');
         $files->remove($this->cache->path('docs/new'));
         $this->assertDirectoryDoesNotExist($this->server->path('docs/new'), 'shown: removed as the user asked');
     }
 
-    /** Ours only — empty, or holding what we saved in it — a folder made and removed goes from the server, however quickly. */
+    /** Refused over theirs, then made once they took it away: ours, a listing of it refused is said as any. */
+    public function testAFolderMadeOnceTheirsWentIsOurs(): void
+    {
+        $files = $this->files();
+        $this->server->write('docs/new/theirs.md', content: 'theirs');
+        $files->mkdir($this->cache->path('docs/new'));
+        new Filesystem()->remove($this->server->path('docs/new'));
+        $files->mkdir($this->cache->path('docs/new'));
+        $this->assertDirectoryExists($this->server->path('docs/new'), 'asked again, made');
+
+        $this->assertListingRefusedIsSaid($files, 'docs/new');
+    }
+
+    private function assertListingRefusedIsSaid(RemoteFilesystem $files, string $folder): void
+    {
+        $this->transport->fail[$folder] = 'Permission denied';
+        $this->transport->calls = [];
+        for ($poll = 0; $poll < 20 && !\in_array("list {$folder}", $this->transport->calls, strict: true); ++$poll) {
+            $files->poll();
+        }
+        $this->assertContains("list {$folder}", $this->transport->calls);
+        $this->assertStringContainsString("Cannot read {$folder}", $this->flashText($this->status), 'a folder there: its listing refused is said');
+    }
+
+    /**
+     * Ours only — empty, holding a folder of ours, or a file we saved in it —
+     * a folder made and removed goes from the server, however quickly.
+     */
     #[DataProvider('answered')]
     public function testAFolderOfOursMadeAndRemovedGoes(bool $held): void
     {
-        foreach (['empty', 'with a file of ours'] as $what) {
+        foreach (['empty', 'with a folder of ours', 'with a file of ours'] as $what) {
             $this->setUp();
             $files = $this->files();
             $this->transport->hold = $held;
 
-            $files->mkdir($this->cache->path('docs/new'));
-            'empty' === $what ? null : $files->dumpFile($this->cache->path('docs/new/in.md'), content: 'mine');
+            $files->mkdir($this->cache->path('with a folder of ours' === $what ? 'docs/new/sub' : 'docs/new'));
+            'with a file of ours' === $what ? $files->dumpFile($this->cache->path('docs/new/in.md'), content: 'mine') : null;
             $files->remove($this->cache->path('docs/new'));
             $this->transport->hold = false;
             $this->transport->release();
@@ -154,7 +205,7 @@ final class RemoteMadeFoldersTest extends TestCase
     /** The root and docs/ listed: what the server has there is known. */
     private function files(): RemoteFilesystem
     {
-        $files = $this->transport->filesystem($this->cache->dir);
+        $files = $this->transport->filesystem($this->cache->dir, $this->status);
         $files->listed($this->cache->dir);
         $files->listed($this->cache->path('docs'));
 

@@ -318,6 +318,18 @@ final class FtpTransport extends CommandTransport
         $this->quote(self::ancestry($this->spec->remotePath($path)), $done);
     }
 
+    /**
+     * {@see mkdir()} where nothing is: the folders above it made as they may
+     * be, its own MKD not allowed to fail — a server refuses MKD over anything
+     * there. Any other refusal is said the same: nothing made, nothing lost.
+     */
+    #[\Override]
+    public function mkdirOntoNothing(string $path, \Closure $done): void
+    {
+        $remote = $this->spec->remotePath($path);
+        $this->quote([...\array_slice(self::ancestry($remote), offset: 0, length: -1), 'MKD '.$remote], $done);
+    }
+
     #[\Override]
     public function rename(string $from, string $to, \Closure $done): void
     {

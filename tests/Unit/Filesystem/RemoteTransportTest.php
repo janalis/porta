@@ -36,29 +36,41 @@ final class RemoteTransportTest extends TestCase
         $this->assertFalse($bare->replacesFolders());
     }
 
-    /** One that cannot tell whether a name is taken moves onto it as it always did: a plain rename. */
-    public function testARenameOntoNothingIsAPlainOneUnlessTheTransportSaysOtherwise(): void
+    /** One that cannot tell whether a name is taken moves and makes onto it as it always did: a plain rename, a plain make. */
+    public function testARenameOrAMakeOntoNothingIsAPlainOneUnlessTheTransportSaysOtherwise(): void
     {
         $renames = new class extends RemoteTransport {
             use NoOpTransportVerbs;
 
             /** @var list<string> */
-            public array $moved = [];
+            public array $done = [];
 
             #[\Override]
             public function rename(string $from, string $to, \Closure $done): void
             {
-                $this->moved[] = $from.' '.$to;
+                $this->done[] = $from.' '.$to;
                 $done(null);
             }
+
+            #[\Override]
+            public function mkdir(string $path, \Closure $done): void
+            {
+                $this->done[] = 'mkdir '.$path;
+                $done('made');
+            }
         };
-        $answer = 'unanswered';
+        $answers = [];
+        $answered = static function (?string $why) use (&$answers): void {
+            $answers[] = $why;
+        };
 
-        $renames->renameOntoNothing('a.md', 'docs/a.md', static function (?string $why) use (&$answer): void {
-            $answer = $why;
-        });
+        $renames->renameOntoNothing('a.md', 'docs/a.md', $answered);
+        $renames->mkdirOntoNothing('docs/new', $answered);
 
-        $this->assertSame([['a.md docs/a.md'], null], [$renames->moved, $answer]);
+        $this->assertSame([
+            ['a.md docs/a.md', 'mkdir docs/new'],
+            [null,             'made'],
+        ], [$renames->done, $answers]);
     }
 
     /**
