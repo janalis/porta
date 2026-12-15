@@ -127,6 +127,8 @@ if ($opt['upload']) {
     $out = 'Last-Modified: '.gmdate('D, d M Y H:i:s', (int) filemtime($path))." GMT\r\nContent-Length: ".filesize($path)."\r\nAccept-ranges: bytes\r\n";
 } elseif ($isDir) {
     (is_dir($path) && is_readable($path)) || fail(9, 'Server denied you to change to the given directory');
+    // FAKE_FTP_MLSD_DENIED, when set, is a server that will not list a folder it has.
+    '' === (string) getenv('FAKE_FTP_MLSD_DENIED') || !$opt['mlsd'] || fail(8, 'Weird server reply');
     if ($opt['mlsd']) {
         // FAKE_FTP_DOTS_TYPED, when set, is a server that types `.` and `..` as any folder.
         $dots = '' === (string) getenv('FAKE_FTP_DOTS_TYPED') ? ['cdir', 'pdir'] : ['dir', 'dir'];

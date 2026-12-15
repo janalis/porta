@@ -243,6 +243,44 @@ final class FtpTransportTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('other.txt'));
     }
 
+    /**
+     * Against nothing, a write is refused over a link there too — one to
+     * nothing, to a folder, to a file, in any case — though HEAD sees the
+     * first two as nothing and no listing shows any: the link is someone's.
+     * A folder that will not be listed is not written into blind.
+     */
+    public function testAWriteAgainstNothingIsRefusedOverALinkThere(): void
+    {
+        $shared = new TempProject(['keep.txt' => 'shared']);
+        \symlink('/nonexistent', $this->server->path('dangling'));
+        \symlink($shared->dir, $this->server->path('lib'));
+        \symlink($shared->path('keep.txt'), $this->server->path('keep.txt'));
+        \symlink('/nonexistent', $this->server->path('src/Other.php'));
+
+        foreach (['dangling', 'lib', 'keep.txt', 'src/other.php'] as $there) {
+            $this->assertNull(
+                $this->answer(fn (\Closure $done) => $this->transport->put($there, bytes: 'mine', expected: RemoteStamp::absent(), done: $done)),
+                "{$there}: someone's link, not written over",
+            );
+        }
+        $this->assertSame(['/nonexistent', $shared->dir, $shared->path('keep.txt'), '/nonexistent'], \array_map(
+            fn (string $link): string => (string) \readlink($this->server->path($link)),
+            ['dangling', 'lib', 'keep.txt', 'src/Other.php'],
+        ));
+        $this->assertSame(['keep.txt'], \array_values(\array_diff((array) \scandir($shared->dir), ['.', '..'])));
+        $this->assertSame('shared', \file_get_contents($shared->path('keep.txt')));
+        $this->assertSame([], [...((array) \glob($this->server->dir.'/.porta*')), ...((array) \glob($this->server->path('src/.porta*')))]);
+
+        \putenv('FAKE_FTP_MLSD_DENIED=1');
+        try {
+            $answer = $this->answer(fn (\Closure $done) => $this->transport->put('src/New.php', bytes: 'mine', expected: RemoteStamp::absent(), done: $done));
+        } finally {
+            \putenv('FAKE_FTP_MLSD_DENIED');
+        }
+        $this->assertSame('curl: (8) Weird server reply', $answer, 'not told what its folder holds: not written');
+        $this->assertFileDoesNotExist($this->server->path('src/New.php'));
+    }
+
     /** Onto nothing, a move is refused over a file there and made where none is. */
     public function testAMoveOntoNothingIsRefusedOverAFileThere(): void
     {

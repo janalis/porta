@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **FTP projects:** making a file at a name where the server has a symbolic
+  link — one Porta never shows, whether it points at nothing or at a folder —
+  no longer replaces the link. The write is refused and said, and the file is
+  kept in Porta, unsent, as over SSH.
+
 ## [0.2.4] - 2026-12-15
 
 ### Fixed

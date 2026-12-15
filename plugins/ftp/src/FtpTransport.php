@@ -162,15 +162,46 @@ final class FtpTransport extends CommandTransport
      * will not say a file's size and time still says it has one. Asked, then
      * written: not one step on the server, as a stamped put is not either.
      *
+     * HEAD sees neither a link to nothing nor one to a folder, and no listing
+     * shows a link, so what HEAD calls nothing is looked for in its folder's
+     * own listing too — one MLSD more for a new file, none for a save over
+     * one known: the upload's RNTO would replace a link, and it is someone's.
+     *
      * @param \Closure(RemoteStamp|string|null): void $done
      */
     private function uploadNew(string $path, string $bytes, \Closure $done): void
     {
         $this->curl(['--head'], $this->url($path), function (int $code, string $out, string $err) use ($path, $bytes, $done): void {
             match (true) {
-                // Its folder not there either (9: no CWD into it) — the upload makes it.
-                \in_array($code, [...self::GONE, 9], strict: true) => $this->upload($path, $bytes, $done),
+                9 === $code => $this->upload($path, $bytes, $done), // its folder not there either (no CWD into it): the upload makes it
+                \in_array($code, self::GONE, strict: true) => $this->ontoNothing(null, $path, fn () => $this->upload($path, $bytes, $done), $done),
                 0 === $code => $done(null), // something there: someone else's
+                default => $done(self::failure($code, $err)),
+            };
+        });
+    }
+
+    /**
+     * $then, when the folder $to is in lists nothing of its name — any
+     * spelling of it but $from itself, renamed in case: a daemon on a disk
+     * that ignores case renames over another spelling. Its folder not
+     * listed (9) holds nothing seen. Something there is said to $done: null
+     * when $from is null (a write against nothing, refused as {@see put()}
+     * says), why when it is a move; a listing refused otherwise is why.
+     *
+     * @param \Closure(): void      $then
+     * @param \Closure(?string): void $done
+     */
+    private function ontoNothing(?string $from, string $to, \Closure $then, \Closure $done): void
+    {
+        $dir = \dirname($to);
+        $itself = null !== $from && \dirname($from) === $dir ? \basename($from) : null;
+        $this->curl(['-X', 'MLSD'], $this->directoryUrl('.' === $dir ? '' : $dir), static function (int $code, string $out, string $err) use ($from, $to, $itself, $then, $done): void {
+            $names = 0 === $code ? \array_map(static fn (array $typed): string => $typed[1]->name, self::typed($out)) : [];
+            $taken = \array_filter($names, static fn (string $name): bool => $name !== $itself && \mb_strtolower($name) === \mb_strtolower(\basename($to)));
+            match (true) {
+                [] !== $taken => $done(null === $from ? null : $to.' is on the server: not moved over'),
+                \in_array($code, [0, 9], strict: true) => $then(),
                 default => $done(self::failure($code, $err)),
             };
         });
@@ -179,28 +210,16 @@ final class FtpTransport extends CommandTransport
     /**
      * {@see rename()} onto nothing: the folder it lands in is listed, not the
      * name HEAD-asked — HEAD sees neither a folder nor a link to nothing
-     * there. Any spelling of it is taken but the file itself, renamed in
-     * case: a daemon on a disk that ignores case renames over another
-     * spelling, and one on a disk that does not is refused a move it could
-     * make — said, nothing lost — only when the other spelling is there. Its folder not
-     * listed (9) holds nothing seen. Then RNFR and RNTO only, never {@see
+     * there ({@see ontoNothing()}). One on a disk that does not ignore case
+     * is refused a move it could make — said, nothing lost — only when the
+     * other spelling is there. Then RNFR and RNTO only, never {@see
      * replace()}'s set-aside and DELE: what a server refuses to move onto is
      * someone's, and stays.
      */
     #[\Override]
     public function renameOntoNothing(string $from, string $to, \Closure $done): void
     {
-        $dir = \dirname($to);
-        $itself = \dirname($from) === $dir ? \basename($from) : null;
-        $this->curl(['-X', 'MLSD'], $this->directoryUrl('.' === $dir ? '' : $dir), function (int $code, string $out, string $err) use ($from, $to, $itself, $done): void {
-            $names = 0 === $code ? \array_map(static fn (array $typed): string => $typed[1]->name, self::typed($out)) : [];
-            $taken = \array_filter($names, static fn (string $name): bool => $name !== $itself && \mb_strtolower($name) === \mb_strtolower(\basename($to)));
-            match (true) {
-                [] !== $taken => $done($to.' is on the server: not moved over'),
-                \in_array($code, [0, 9], strict: true) => $this->quote($this->moving($from, $to), $done),
-                default => $done(self::failure($code, $err)),
-            };
-        });
+        $this->ontoNothing($from, $to, fn () => $this->quote($this->moving($from, $to), $done), $done);
     }
 
     /** {@see uploadNew()}: a file there is refused, not written over. */
