@@ -708,7 +708,8 @@ final class RemoteFilesystemTest extends TestCase
         $this->transport->release();
 
         $this->assertDirectoryDoesNotExist($this->server->path('a'));
-        $this->assertSame(['mkdir a', 'rmdir a'], $this->transport->calls, 'the save, still queued, went with it');
+        // Made here and not listed since: what it holds is looked at before it goes.
+        $this->assertSame(['mkdir a', 'list a', 'rmdir a'], $this->transport->calls, 'the save, still queued, went with it');
     }
 
     public function testAMadeDirectoryReachesTheServerAndIsKnownListed(): void

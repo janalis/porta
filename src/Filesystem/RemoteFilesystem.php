@@ -1565,6 +1565,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index->directory($relative);
         $this->index->save();
         $this->listed = \array_fill_keys($made, value: true) + $this->listed + \array_fill_keys($new, value: false);
+        \array_map($this->marks->refusedMoves->making(...), $new); // what someone has at its name was not shown
         $queuedAt = $this->marks->count(); // moved before its make answers, it is listed where it is then
         $this->change(
             $relative,

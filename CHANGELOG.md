@@ -7,6 +7,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Remote projects:** deleting a folder you had just made no longer deletes
+  what someone else put at that name on the server since Porta last looked.
+  Over SSH, making the folder quietly reused their folder, or was refused over
+  their file, and deleting yours then removed theirs with everything in it.
+  Now a folder made in Porta is checked before it is deleted, until Porta has
+  shown what is in it: if it holds anything that is not yours, it is kept and
+  Porta says so.
 - **FTP projects:** making a file at a name where the server has a symbolic
   link — one Porta never shows, whether it points at nothing or at a folder —
   no longer replaces the link, on servers whose folder listings include links

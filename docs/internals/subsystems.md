@@ -376,6 +376,12 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   listing that lacks it.
   The overwrite a conflict's warning allows is of the file at that name: a
   refused move does not take it to the next one.
+- A folder made here is not shown as the server has it until it is listed: a
+  make says yes to a folder someone made there since, and is refused over a
+  file. Removed before a listing of it landed whole, it is listed first, and
+  removed only if it holds nothing, or only files an upload of ours landed at;
+  else refused and said, and shown again as the server has it. A listing it
+  cannot get — a file there — removes nothing. The mark moves with a rename.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change
