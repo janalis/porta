@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-15
+
 ### Fixed
 
 - **Remote projects:** a file moved onto a name Porta never saw on the server,
