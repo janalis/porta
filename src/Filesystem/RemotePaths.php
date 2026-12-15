@@ -269,6 +269,22 @@ final class RemotePaths
     }
 
     /**
+     * The folders a file written at $relative is made in, top down: those not
+     * here yet, and above them those here whose make the server refused —
+     * {@see toMake()} goes by what is here, and they are.
+     *
+     * @param \Closure(string): bool $refused
+     *
+     * @return list<string>
+     */
+    public static function above(string $root, ?string $relative, \Closure $refused): array
+    {
+        $refusedAbove = \array_filter(\array_map(\strval(...), \array_keys(self::withFolders([self::parent((string) $relative)]))), $refused);
+
+        return [...\array_reverse($refusedAbove), ...\array_slice(self::toMake($root, $relative), offset: 0, length: -1)];
+    }
+
+    /**
      * What a move would lose is refused before anything moves: what in
      * $path — or $path itself — $unfetched says is lost, and a folder in it
      * that cannot be listed, whose names cannot be asked. A link in it moves

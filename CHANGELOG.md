@@ -12,8 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   Porta last looked. Making the folder, or saving or copying a file into it,
   quietly reused their folder, and deleting yours then removed theirs with
   everything in it. Now a folder new in Porta is made on the server only where
-  nothing is: if the name is taken, Porta says so, leaves theirs alone, and
-  shows what is in it.
+  nothing is: if the name is taken, Porta says so and leaves theirs alone —
+  a file, or a folder Porta may not read, too — and shows what is in it.
 - **FTP projects:** making a file at a name where the server has a symbolic
   link — one Porta never shows, whether it points at nothing or at a folder —
   no longer replaces the link, on servers whose folder listings include links

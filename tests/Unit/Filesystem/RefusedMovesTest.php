@@ -277,7 +277,7 @@ final class RefusedMovesTest extends TestCase
             $way();
             $this->transport->calls = [];
 
-            $this->assertSame('t is only here: save it to send it', $this->move('t', 'u', seen: false), $how);
+            $this->assertSame('t is only here: save it, or what is in it, to send it', $this->move('t', 'u', seen: false), $how);
             $this->assertSame('t is only here: save it to send it', $this->fetched('t'), $how);
             $this->moves->refused('t', 'u');
             $this->assertSame('u is only here: save it to send it', $this->fetched('u'), $how);

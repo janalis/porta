@@ -1444,6 +1444,7 @@ final class RemoteFilesystemTest extends TestCase
         $this->transport->fail['docs'] = 'Permission denied';
         $this->transport->fail['docs/guide.md'] = 'Permission denied';
         $files->mkdir($this->cache->path('docs'));
+        $this->transport->fail['docs'] = 'Permission denied'; // asked again by the save: refused again
         $files->dumpFile($this->cache->path('docs/guide.md'), content: 'mine');
 
         $files->poll();

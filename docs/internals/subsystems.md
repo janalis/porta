@@ -381,10 +381,13 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   the folders above it before its upload would: a plain make says yes to a
   folder someone made there since, whose content was never shown. Refused, the
   name is marked as a refused new file is — not removed, moved or moved over
-  with the folder here — and the folder is listed at once: there, what it holds
-  is shown and the make is done; a listing refused too is not said again, the
-  mark dropped, the make kept unsent as any refused make. A make asked again
-  after the link dropped is a plain one: the first may have made it.
+  with the folder here, under the name it was moved to meanwhile too — and the
+  folder is listed at once: there, what it holds is shown and the make is done.
+  A listing refused too is not said again, and keeps the mark: no answer tells
+  a folder one may not read, or a file, from nothing there. The make is kept
+  unsent as any refused make, and a save or copy into the folder asks it again,
+  onto nothing: made, the mark goes. A make asked again after the link dropped
+  is a plain one: the first may have made it.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

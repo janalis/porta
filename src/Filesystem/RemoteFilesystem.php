@@ -305,9 +305,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     {
         $relative = $this->relative($path);
         $fresh = RemotePaths::fresh($relative, $path, $this->seen(...)); // read before it is written
-        $above = \array_slice(RemotePaths::toMake($this->realRoot, $relative), offset: 0, length: -1); // before: the folders this makes
+        $above = RemotePaths::above($this->realRoot, $relative, $this->marks->refusedMoves->isUnmade(...)); // before: the folders this makes
         $this->anew($relative, fn () => $this->fs->dumpFile($path, $content));
-        // Made as a mkdir makes them, before the upload would on its way: onto nothing, so not someone's taken for ours.
+        // Made as a mkdir makes them, before the upload would on its way: onto nothing, so not someone's taken for ours —
+        // one whose make was refused asked again so: made, it is ours.
         \array_map($this->mkdirs(...), $above);
         if (null !== $relative) {
             $this->written[$relative] = RemotePaths::isNew($this->written, $relative, made: [] !== $fresh); // new until it lands
@@ -443,7 +444,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         RemotePaths::refuseUncopyable($source, $this->whyNotCopied($source, $target));
         $relative = $this->relative($target);
         $fresh = RemotePaths::fresh($relative, $source, $this->seen(...)); // read before it is made: a merge brings some
-        $above = \array_slice(RemotePaths::toMake($this->realRoot, $relative), offset: 0, length: -1); // as dumpFile()'s
+        $above = RemotePaths::above($this->realRoot, $relative, $this->marks->refusedMoves->isUnmade(...)); // as dumpFile()'s
         $this->anew($relative, fn () => $this->copyHere($source, $target));
         \array_map($this->mkdirs(...), $above);
         if (null !== $relative) {
@@ -807,10 +808,10 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                         $where = $this->where($relative, $asked);
                         $now = $this->here($where); // one gone from here meanwhile: nothing to say of it, nor held back once back
                         $this->retry = \array_diff_key($this->retry, \array_flip($where));
-                        // One whose make was refused, not there either: kept here, unsent, as any refused make — not said twice.
-                        $unmade = \array_filter($now, $this->marks->refusedMoves->isUnmade(...));
-                        \array_map($this->marks->refusedMoves->notUnmade(...), $unmade);
-                        \array_map(fn (string $at) => $this->refusedAgain($at, $answer), \array_diff($now, $unmade));
+                        // One whose make was refused: a folder one may not read, a file — or nothing, which no answer tells
+                        // apart from those. Not taken for nothing, then: theirs till made. Kept here, unsent, as any refused
+                        // make — not said twice.
+                        \array_map(fn (string $at) => $this->refusedAgain($at, $answer), \array_filter($now, fn (string $at): bool => !$this->marks->refusedMoves->isUnmade($at)));
                     },
                 );
 
@@ -1604,9 +1605,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             },
             function (string $why, ?string $now) use ($relative, $strict): void {
                 // Refused, not lost with the link: what is there is shown as the server has it, listed, not taken for empty.
-                \array_map($this->marks->refusedMoves->unmade(...), $strict);
-                $this->listed = \array_diff_key($this->listed, \array_flip($strict));
-                $this->wanted += \array_fill_keys($strict, value: true);
+                // Moved here meanwhile, not made there under its new name either: what is there is not ours.
+                $marked = [...$strict, ...\array_slice(\array_filter([$now]), offset: 0, length: \count($strict))];
+                \array_map($this->marks->refusedMoves->unmade(...), $marked);
+                $this->listed = \array_diff_key($this->listed, \array_flip($marked));
+                $this->wanted += \array_fill_keys($marked, value: true);
                 $this->keep($relative, $now, $why);
             },
         );
