@@ -1719,6 +1719,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $new = RemotePaths::isNew($this->written, $relative);
         // Removed here: a save of it still queued is not sent over the server's copy unchecked, and
         // what the server refused of it, or is to be overwritten, went with it.
+        // A file as it was last fetched or saved: removed only if the server's still is. Not with a change of it on its
+        // way, whose answer the index never gets now, nor once its conflict was said: removed knowing, as a save then overwrites.
+        $expected = [$this->index->stamp($relative), null][(int) \in_array(true, [$isDir, $this->queue->touches($relative), \array_key_exists($relative, $this->force)], strict: true)];
         $this->drop($relative);
         $this->forgetPaths($relative);
         $this->forgetListings($relative); // no longer there to list
@@ -1727,7 +1730,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index->save();
         $this->change(
             $relative,
-            $this->marks->refusedMoves->remove($relative, $isDir, $new),
+            $this->marks->refusedMoves->remove($relative, $isDir, $new, $expected),
             function (string $why) use ($relative): void {
                 $this->marks->refusedMoves->notRemoved($relative);
                 $this->cannotChange($relative, $why);

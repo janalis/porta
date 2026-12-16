@@ -37,7 +37,7 @@ final class RemoteTransportTest extends TestCase
     }
 
     /** One that cannot tell whether a name is taken moves and makes onto it as it always did: a plain rename, a plain make. */
-    public function testARenameOrAMakeOntoNothingIsAPlainOneUnlessTheTransportSaysOtherwise(): void
+    public function testARenameOrAMakeOntoNothingOrARemovalAgainstAStampIsAPlainOneUnlessTheTransportSaysOtherwise(): void
     {
         $renames = new class extends RemoteTransport {
             use NoOpTransportVerbs;
@@ -58,6 +58,13 @@ final class RemoteTransportTest extends TestCase
                 $this->done[] = 'mkdir '.$path;
                 $done('made');
             }
+
+            #[\Override]
+            public function remove(string $path, bool $isDir, \Closure $done): void
+            {
+                $this->done[] = 'remove '.$path.' '.\var_export($isDir, return: true);
+                $done('removed');
+            }
         };
         $answers = [];
         $answered = static function (?string $why) use (&$answers): void {
@@ -66,10 +73,11 @@ final class RemoteTransportTest extends TestCase
 
         $renames->renameOntoNothing('a.md', 'docs/a.md', $answered);
         $renames->mkdirOntoNothing('docs/new', $answered);
+        $renames->removeUnchanged('docs/old.md', new RemoteStamp(1, 2), $answered);
 
         $this->assertSame([
-            ['a.md docs/a.md', 'mkdir docs/new'],
-            [null,             'made'],
+            ['a.md docs/a.md', 'mkdir docs/new', 'remove docs/old.md false'],
+            [null,             'made',           'removed'],
         ], [$renames->done, $answers]);
     }
 

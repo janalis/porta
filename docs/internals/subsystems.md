@@ -427,6 +427,13 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   unsent as any refused make, and a save or copy into the folder asks it again,
   onto nothing: made, the mark goes. A make asked again after the link dropped
   is a plain one: the first may have made it.
+- A file removed here is removed there with `RemoteTransport::removeUnchanged()`,
+  against the stamp the index had for it, so a save someone made since the
+  last listing is refused, said, and shown again by the next listing. Not
+  checked: a folder; a file never fetched, whose stamp the index does not
+  hold; one with a change of it on its way, whose answer the index will not
+  get now; one whose conflict was said, removed knowing as a save then
+  overwrites; and a removal replayed by the next session.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**
 It lists the project's root. If that fails too, the link is down: the change

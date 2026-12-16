@@ -221,6 +221,22 @@ final class FakeRemoteTransport extends RemoteTransport
     }
 
     #[\Override]
+    public function removeUnchanged(string $path, RemoteStamp $expected, \Closure $done): void
+    {
+        $this->answer('remove', $path, $done, function () use ($path, $expected): ?string {
+            if (\is_dir($this->at($path))) {
+                return $path.' is a folder on the server now: not removed';
+            }
+            if (\is_file($this->at($path)) && !$expected->equals($this->stamp($path))) {
+                return $path.' changed on the server: not removed';
+            }
+            new Filesystem()->remove($this->at($path));
+
+            return null;
+        });
+    }
+
+    #[\Override]
     public function walks(): bool
     {
         return $this->walks;

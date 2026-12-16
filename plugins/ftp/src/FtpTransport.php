@@ -408,6 +408,24 @@ final class FtpTransport extends CommandTransport
      * FTP deletes only an empty directory: what it holds goes first, one
      * entry at a time, listed as it goes.
      */
+    /**
+     * {@see remove()} of a file only where its size and time are $expected's:
+     * someone's save since is refused, untouched. Gone, the DELE says so as
+     * it did. Asked, then deleted: not one step on the server, as a stamped
+     * put is not either.
+     */
+    #[\Override]
+    public function removeUnchanged(string $path, RemoteStamp $expected, \Closure $done): void
+    {
+        $this->stamp($path, function (RemoteStamp|string|null $now) use ($path, $expected, $done): void {
+            match (true) {
+                \is_string($now) => $done($now),
+                null !== $now && !$now->equals($expected) => $done($path.' changed on the server: not removed'),
+                default => $this->remove($path, false, $done),
+            };
+        });
+    }
+
     #[\Override]
     // @mago-expect lint:no-boolean-flag-parameter -- the transport contract's own signature; FTP has a verb for each
     public function remove(string $path, bool $isDir, \Closure $done): void

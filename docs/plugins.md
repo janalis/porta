@@ -369,7 +369,12 @@ The transport extends `Porta\Filesystem\RemoteTransport`:
   makes the folders above `$path` and refuses, with a failure string, when
   anything is at `$path` itself. Core calls it to make a folder new in Porta,
   so a folder someone else made at that name is not taken for yours, and
-  deleted with yours. By default it is a plain `mkdir()`.
+  deleted with yours. By default it is a plain `mkdir()`. Override
+  `removeUnchanged($path, $expected, $done)` too, so that it refuses, with a
+  failure string, to delete a file whose size and time are no longer
+  `$expected`'s, or a folder there now. Core calls it to delete a file it
+  fetched or saved, so a save someone else made since is not deleted unseen.
+  By default it is a plain `remove()`.
 - **Processes:** a transport that drives a command-line tool extends
   `Porta\Filesystem\CommandTransport`. It gets `run()`, `failure()` and
   `close()`.

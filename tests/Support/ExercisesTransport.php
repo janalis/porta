@@ -56,7 +56,23 @@ trait ExercisesTransport
     {
         $this->assertDirectoriesAreMade($transport, $server);
         $this->assertADirectoryIsMoved($transport, $server);
+        $this->assertAFileIsRemovedOnlyAsItWas($transport, $server);
         $this->assertDirectoriesAreRemovedWithWhatTheyHold($transport, $server);
+    }
+
+    /** A file removed against its stamp: refused, untouched, where it changed since — or is a folder — removed where it did not. */
+    private function assertAFileIsRemovedOnlyAsItWas(RemoteTransport $transport, TempProject $server): void
+    {
+        $server->write('kept.txt', content: 'theirs');
+        $stale = new RemoteStamp(1, 1);
+        Assert::assertStringContainsString('kept.txt changed on the server: not removed', (string) $this->answer(static fn (\Closure $done) => $transport->removeUnchanged('kept.txt', $stale, $done)));
+        Assert::assertFileExists($server->path('kept.txt'));
+        $server->write('folder/in.txt', content: 'in');
+        Assert::assertNotNull($this->answer(static fn (\Closure $done) => $transport->removeUnchanged('folder', $stale, $done)), 'a folder is no file to remove');
+        Assert::assertFileExists($server->path('folder/in.txt'));
+        $now = $this->stampOf($server, relative: 'kept.txt');
+        Assert::assertNull($this->answer(static fn (\Closure $done) => $transport->removeUnchanged('kept.txt', $now, $done)));
+        Assert::assertFileDoesNotExist($server->path('kept.txt'));
     }
 
     /** A deep directory made at once, and made again without complaint — but not onto nothing. */

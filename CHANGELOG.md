@@ -15,6 +15,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Remote projects:** deleting a file no longer deletes someone else's save
+  made on the server since the tree was last listed. The deletion is refused
+  and said, and the next listing shows their copy. Once the conflict over a
+  file has been said, deleting it goes through, as a save then overwrites.
 - **Remote projects:** over SSH, deleting a file no longer deletes a folder
   someone put at that name on the server since the tree was last listed, nor
   deleting a folder a file put there. The deletion is refused and said, and the

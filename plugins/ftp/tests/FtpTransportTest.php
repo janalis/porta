@@ -209,6 +209,19 @@ final class FtpTransportTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('gone.txt'));
     }
 
+    /** A server that will not say what is there is a failure to say: nothing removed blind. */
+    public function testARemovalAgainstAStampTheServerWillNotSayIsAFailure(): void
+    {
+        \putenv('FAKE_FTP_HEAD_DENIED=1');
+        try {
+            $answer = $this->answer(fn (\Closure $done) => $this->transport->removeUnchanged('README.md', $this->stampOf($this->server, relative: 'README.md'), $done));
+        } finally {
+            \putenv('FAKE_FTP_HEAD_DENIED');
+        }
+        $this->assertSame('curl: (8) Weird server reply', $answer);
+        $this->assertFileExists($this->server->path('README.md'));
+    }
+
     /** Against nothing, a write is refused over a file there and made where none is; a server not asked is a failure. */
     public function testAWriteAgainstNothingIsRefusedOverAFileThere(): void
     {

@@ -160,21 +160,24 @@ final class RefusedMoves
      * is refused: what is there was never shown here, or is all the server
      * has of what is kept here under another name. One $new here, no upload of it
      * landed as it was removed, is sent only if one landed since: what is there
-     * else was never shown.
+     * else was never shown. A file $expected to be as that stamp says is
+     * removed only if it still is ({@see RemoteTransport::removeUnchanged()}).
      *
      * @return \Closure(RemoteTransport, \Closure(?string): void): void
      */
-    public function remove(string $relative, bool $isDir, bool $new = false): \Closure
+    public function remove(string $relative, bool $isDir, bool $new = false, ?RemoteStamp $expected = null): \Closure
     {
-        return function (RemoteTransport $transport, \Closure $answered) use ($relative, $isDir, $new): void {
+        return function (RemoteTransport $transport, \Closure $answered) use ($relative, $isDir, $new, $expected): void {
+            $done = function (?string $why) use ($relative, $answered): void {
+                $this->sent = null === $why ? RemotePaths::without($this->sent, $relative) : $this->sent;
+                $answered($why);
+            };
             match (true) {
                 $this->elsewhere($relative) => $answered($this->gone($relative)),
                 $new && $this->neverSent($relative) => $answered(null),
                 $this->hides($relative) => $answered($relative.' is not here as the server has it: not removed'),
-                default => $transport->remove($relative, $isDir, function (?string $why) use ($relative, $answered): void {
-                    $this->sent = null === $why ? RemotePaths::without($this->sent, $relative) : $this->sent;
-                    $answered($why);
-                }),
+                null !== $expected => $transport->removeUnchanged($relative, $expected, $done),
+                default => $transport->remove($relative, $isDir, $done),
             };
         };
     }

@@ -131,6 +131,19 @@ abstract class RemoteTransport
     abstract public function remove(string $path, bool $isDir, \Closure $done): void;
 
     /**
+     * {@see remove()} of file $path as the server had it when it was last
+     * fetched or saved, $expected its stamp: a file changed since — someone
+     * else's save the tree never showed — is refused, untouched, as a save
+     * over it is. A transport that can tells; by default, a plain remove.
+     *
+     * @param \Closure(?string): void $done null on success
+     */
+    public function removeUnchanged(string $path, RemoteStamp $expected, \Closure $done): void
+    {
+        $this->remove($path, false, $done);
+    }
+
+    /**
      * Every entry under directory $path, in one answer — not descending into
      * a directory named in $skip — each named by its path relative to $path.
      * What fills the cache with the whole tree, so go-to-file finds a file
