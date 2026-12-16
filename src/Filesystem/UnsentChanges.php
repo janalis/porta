@@ -119,8 +119,10 @@ final class UnsentChanges
         $to = $change['to'] ?? '';
         // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
         $dir = $change['dir'] ?? false;
+        // Kept by a build before tags: as tagged — skipped while still to be sent as new, a copy of ours the worst of it,
+        // never someone's file moved.
         // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
-        $new = $change['new'] ?? false;
+        $new = $change['new'] ?? true;
         $over = self::over($change['over'] ?? null);
         $valid =
             \in_array($kind, ['move', 'remove', 'make'], strict: true)

@@ -72,7 +72,8 @@ final class UnsentChangesTest extends TestCase
             $move('b.md', to: 'c.md'),
             ['path' => 'd.md', 'dir' => false] + self::REMOVE,
             $move('x.md', to: 'd.md'),
-            ['path' => 'old.md', 'to' => 'old2.md'] + self::MOVE, // kept by a build before tags: as untagged
+            ['path' => 'old.md', 'to' => 'old2.md'] + self::MOVE, // kept by a build before tags: as tagged
+            ['path' => 'old3.md', 'to' => 'old4.md'] + self::MOVE, // and so asked, once what it moved is no longer new
             ['path' => 'odd.md', 'to' => 'odd2.md', 'new' => 'yes'] + self::MOVE, // edited by hand: not a tag, not kept
         ] as $number => $change) {
             $changes->queued($number + 1, $change);
@@ -84,7 +85,7 @@ final class UnsentChangesTest extends TestCase
                 ['move',   'sent.md', 'sent2.md'],
                 ['remove', 'd.md',    false],
                 ['move',   'x.md',    'd.md'],
-                ['move',   'old.md',  'old2.md'],
+                ['move',   'old3.md', 'old4.md'],
             ],
             \array_map(static fn (array $asked): array => \array_slice($asked, offset: 0, length: 3), $this->asked('new3.md', 'b.md', 'x.md', 'c.md', 'old2.md')),
         );
