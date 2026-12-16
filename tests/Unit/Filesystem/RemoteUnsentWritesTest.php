@@ -519,6 +519,44 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertDirectoryExists($this->server->path('docs2/sub'), 'no folder the index made up there to refuse it');
     }
 
+    /** Made in a folder then the folder moved, kept: asked again, the index has it where it went, nothing at the old name. */
+    public function testAFolderMadeInOneMovedIsCarriedWithIt(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->mkdir($this->cache->path('docs/sub'));
+            $files->rename($this->cache->path('docs'), $this->cache->path('docs2'));
+        }, 'Network is unreachable');
+        $this->transport->replacesFolders = false;
+
+        $files = $this->transport->filesystem($this->cache->dir, $this->status);
+        $files->mkdir($this->cache->path('docs'));
+        $files->mkdir($this->cache->path('x'));
+        $files->rename($this->cache->path('x'), $this->cache->path('docs/sub'));
+        $files->poll();
+
+        $this->assertDirectoryExists($this->server->path('docs2/sub'));
+        $this->assertDirectoryExists($this->server->path('docs/sub'), 'no folder the index kept at the old name to refuse it');
+    }
+
+    /** Made, then moved twice, kept: asked again, the index follows each move, nothing at the name between. */
+    public function testAFolderMadeThenMovedTwiceLeavesNothingBetween(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->mkdir($this->cache->path('new'));
+            $files->rename($this->cache->path('new'), $this->cache->path('new2'));
+            $files->rename($this->cache->path('new2'), $this->cache->path('new3'));
+        }, 'Network is unreachable');
+        $this->transport->replacesFolders = false;
+
+        $files = $this->transport->filesystem($this->cache->dir, $this->status);
+        $files->mkdir($this->cache->path('x'));
+        $files->rename($this->cache->path('x'), $this->cache->path('new2'));
+        $files->poll();
+
+        $this->assertDirectoryExists($this->server->path('new3'));
+        $this->assertDirectoryExists($this->server->path('new2'), 'no folder the index kept between to refuse it');
+    }
+
     /** Kept, then a session that never reached the server: the one after asks each once — not once for each session. */
     public function testOneKeptThroughASessionThatNeverReachedTheServerIsAskedOnce(): void
     {

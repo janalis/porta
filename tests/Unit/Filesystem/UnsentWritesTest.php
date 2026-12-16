@@ -61,6 +61,17 @@ final class UnsentWritesTest extends TestCase
         $this->assertSame(['a.md' => true, 'b.md' => false], $this->unsent()->open());
     }
 
+    /** Kept by the build just before, as lines under the old name — two, or one alone, which decodes as an object too. */
+    public function testWhatTheBuildJustBeforeKeptAsLinesIsReadOnce(): void
+    {
+        $this->cache->write('.porta/remote-unsent.json', content: '{"path": "a.md", "new": true}'."\n".'{"path": "b.md", "new": false}'."\n");
+        $this->assertSame(['a.md' => true, 'b.md' => false], $this->unsent()->open());
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.json'));
+
+        $this->cache->write('.porta/remote-unsent.json', content: '{"path": "docs/a.md", "new": false}'."\n");
+        $this->assertSame(['docs/a.md' => false, 'a.md' => true, 'b.md' => false], $this->unsent()->open());
+    }
+
     /** What changed is a line added — set, or gone — not the file again. */
     public function testWhatChangedIsALineAdded(): void
     {

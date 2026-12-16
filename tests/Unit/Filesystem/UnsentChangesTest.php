@@ -52,6 +52,22 @@ final class UnsentChangesTest extends TestCase
         $this->assertSame([], $this->asked());
     }
 
+    /** Kept by the build just before, as lines under the old name: asked first, once. */
+    public function testWhatTheBuildJustBeforeKeptAsLinesIsAskedFirstOnce(): void
+    {
+        $this->cache->write('.porta/remote-unsent-changes.json', content: \implode("\n", [
+            \json_encode(['queued' => 1] + self::REMOVE, flags: \JSON_THROW_ON_ERROR),
+            \json_encode(['queued' => 2] + self::MAKE, flags: \JSON_THROW_ON_ERROR),
+            \json_encode(['answered' => 1], flags: \JSON_THROW_ON_ERROR),
+        ]));
+
+        $this->assertSame([['make', 'new']], $this->asked());
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.json'));
+
+        $this->cache->write('.porta/remote-unsent-changes.json', content: \json_encode(['queued' => 1] + self::REMOVE, flags: \JSON_THROW_ON_ERROR));
+        $this->assertSame([['remove', 'docs', true]], $this->asked(), 'one line alone decodes as an object, not a list');
+    }
+
     /** As the project opens with `.porta/` not writable: what is kept is asked still, and nothing throws. */
     public function testWhatCannotBeRemovedAsItOpensIsAskedStill(): void
     {

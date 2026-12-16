@@ -50,10 +50,15 @@ final class UnsentWrites
     {
         $file = $this->root.'/'.self::FILE;
         $before = $this->root.'/'.self::BEFORE;
-        $read = JsonFile::read($before) ?? [];
+        // A build before kept one object, path => new — or, just before, these lines under that name: a line alone
+        // decodes as an object too, but its `path` is a name, never a flag.
+        $document = JsonFile::read($before);
+        $whole = null !== $document && !\is_string($document['path'] ?? null);
+        $read = $whole ? $document : [];
+        $lines = [...($whole ? [] : JsonFile::readLines($before)), ...JsonFile::readLines($file)];
         JsonFile::writeLinesInProject($this->fs, $this->root, $before, []);
         // @mago-expect analysis:mixed-assignment -- a decoded line, narrowed below
-        foreach (JsonFile::readLines($file) as $line) {
+        foreach ($lines as $line) {
             $set = \is_array($line) ? $line : [];
             // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
             $path = $set['path'] ?? null;

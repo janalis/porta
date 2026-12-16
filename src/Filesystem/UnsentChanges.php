@@ -61,20 +61,14 @@ final class UnsentChanges
     {
         $file = $this->root.'/'.self::FILE;
         $before = $this->root.'/'.self::BEFORE;
-        $left = [];
-        // @mago-expect analysis:mixed-assignment -- a decoded line, narrowed below
-        foreach (JsonFile::readLines($file) as $line) {
-            $read = \is_array($line) ? $line : [];
-            // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
-            $queued = $read['queued'] ?? null;
-            // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
-            $answered = $read['answered'] ?? null;
-            \is_int($queued) ? ($left[$queued] = self::change($read)) : null;
-            unset($left[\is_int($answered) ? $answered : -1]); // numbers count from 1
-        }
+        // A build before kept one list, in order — or, just before, these lines under that name.
+        $document = JsonFile::read($before);
+        $left = [
+            ...(null !== $document && \array_is_list($document) ? \array_map(self::change(...), $document) : self::left(JsonFile::readLines($before))),
+            ...self::left(JsonFile::readLines($file)),
+        ];
         // Each is kept again, by its number now, as it is queued — the file not removed: written whole by the next.
         $this->behind = !JsonFile::writeLinesInProject($this->fs, $this->root, $file, []);
-        $left = [...\array_map(self::change(...), JsonFile::read($before) ?? []), ...\array_values($left)];
         JsonFile::writeLinesInProject($this->fs, $this->root, $before, []);
         foreach (\array_filter($left) as $change) {
             match ($change['kind']) {
@@ -179,5 +173,29 @@ final class UnsentChanges
                 )
                 : JsonFile::appendInProject($this->fs, $this->root, $file, \array_values(\array_filter($lines, $utf8)))
         );
+    }
+
+    /**
+     * What lines keep, in the order queued: each queued and not answered since.
+     *
+     * @param list<mixed> $lines
+     *
+     * @return list<Change|null>
+     */
+    private static function left(array $lines): array
+    {
+        $left = [];
+        // @mago-expect analysis:mixed-assignment -- a decoded line, narrowed below
+        foreach ($lines as $line) {
+            $read = \is_array($line) ? $line : [];
+            // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
+            $queued = $read['queued'] ?? null;
+            // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
+            $answered = $read['answered'] ?? null;
+            \is_int($queued) ? ($left[$queued] = self::change($read)) : null;
+            unset($left[\is_int($answered) ? $answered : -1]); // numbers count from 1
+        }
+
+        return \array_values($left);
     }
 }
