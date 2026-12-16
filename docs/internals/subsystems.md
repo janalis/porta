@@ -280,13 +280,14 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
 - `pending()` counts what is unsent — queued, or refused and kept — and
   `UnsavedChangesGuard` makes quitting and switching ask twice on it. What
   was written here and not sent (`$written`) is kept past the session in
-  `.porta/remote-unsent.json` (`Filesystem/UnsentWrites`; a name that is not
+  `.porta/remote-unsent.jsonl` (`Filesystem/UnsentWrites`; a name that is not
   UTF-8 is not, as the index keeps none). So are the moves, removals and
-  makes not answered yet (`.porta/remote-unsent-changes.json`,
+  makes not answered yet (`.porta/remote-unsent-changes.jsonl`,
   `Filesystem/UnsentChanges`), each kept as it is queued and let go as it is
   answered — a removal of a file never sent is not, the server never had it.
   Both are JSON lines, a line per change, so a thousand folders made cost a
-  thousand lines, not a thousand rewrites of a growing file.
+  thousand lines, not a thousand rewrites of a growing file (a build before
+  kept each as one `.json` document: read once, and removed).
   As the next session opens, the queue first **waits** (`ChangeQueue::wait()`:
   nothing is asked of a plugin while the project is built; the wait itself
   is not counted), then each kept

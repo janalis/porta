@@ -113,6 +113,11 @@ final class JsonFileTest extends TestCase
         $this->assertTrue(JsonFile::writeLinesInProject($fs, $project->dir, $file, []));
         $this->assertFileDoesNotExist($file, 'none: no file');
 
+        \mkdir($file);
+        $this->assertFalse(JsonFile::appendInProject($fs, $project->dir, $file, [['a' => 1]]), 'refused: false, and no warning');
+        \file_put_contents($project->path('.porta/locked.json'), data: '{"a": 1}');
+        \chmod($project->path('.porta/locked.json'), permissions: 0o000);
+        $this->assertSame([], JsonFile::readLines($project->path('.porta/locked.json')), 'unreadable: none, and no warning');
         $fs->remove($project->path('.porta'));
         \symlink($outside->dir, $project->path('.porta'));
         $this->assertFalse(JsonFile::appendInProject($fs, $project->dir, $file, [['a' => 1]]));

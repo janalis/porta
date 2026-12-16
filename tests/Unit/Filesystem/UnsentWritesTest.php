@@ -13,7 +13,7 @@ use Symfony\Component\Filesystem\Filesystem;
 /** What was written here and not sent, kept for the next session — and no file once nothing is. */
 final class UnsentWritesTest extends TestCase
 {
-    private const string FILE = '.porta/remote-unsent.json';
+    private const string FILE = '.porta/remote-unsent.jsonl';
 
     private TempProject $cache;
 
@@ -48,6 +48,17 @@ final class UnsentWritesTest extends TestCase
         $this->assertSame('{"path":"b.md","new":true}'."\n", \file_get_contents($this->cache->path(self::FILE)), 'written whole as it opens');
         $this->cache->write(self::FILE, content: 'not json');
         $this->assertSame([], $this->unsent()->open());
+    }
+
+    /** Kept by a build before, as one object: read once, kept on as lines, and gone. */
+    public function testWhatABuildBeforeKeptIsReadOnce(): void
+    {
+        $this->cache->write('.porta/remote-unsent.json', content: '{"a.md": true, "../out.md": false}');
+        $this->cache->write(self::FILE, content: '{"path": "b.md", "new": false}'."\n");
+
+        $this->assertSame(['a.md' => true, 'b.md' => false], $this->unsent()->open());
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.json'));
+        $this->assertSame(['a.md' => true, 'b.md' => false], $this->unsent()->open());
     }
 
     /** What changed is a line added — set, or gone — not the file again. */

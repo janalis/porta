@@ -180,17 +180,22 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // was written since is not theirs to forget (a removal does), and is sent after them by the name it has then.
         // Asked again over nothing written: a removal is sent, not taken for one of a file never sent. Kept aside, not lost.
         [$written, $this->written] = [$this->written, []];
+        // A make asked again puts its folder back in the index: a move after it of that folder moves it there too, as
+        // rename() did — only that: what stands at the old name since was put there after the move, and stays.
+        $remade = [];
         \array_map(
             fn () => $this->marks->unsentChanges->open(
-                // As rename() moves: what a make before it re-added to the index under the old name goes with it.
                 /** @param array{dir: bool, size: int, mtime: int, fetched: bool}|null $over */
-                function (string $from, string $to, ?array $over): void {
-                    $this->index->move($from, $to);
+                function (string $from, string $to, ?array $over) use (&$remade): void {
+                    \array_map(fn () => $this->index->move($from, $to), \array_filter(\array_intersect_key($remade, [$from => true])));
                     $this->index->save();
                     $this->moveThere($from, $to, $over);
                 },
                 $this->removeRemote(...),
-                $this->mkdirs(...),
+                function (string $path) use (&$remade): void {
+                    $remade[$path] = !$this->index->isFolder($path);
+                    $this->mkdirs($path);
+                },
             ),
             \array_filter([null !== $location->remote]),
         );

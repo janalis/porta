@@ -12,7 +12,7 @@ use Symfony\Component\Filesystem\Filesystem;
 /** The moves, removals and makes not answered, kept for the next session in order — and no file once none is. */
 final class UnsentChangesTest extends TestCase
 {
-    private const string FILE = '.porta/remote-unsent-changes.json';
+    private const string FILE = '.porta/remote-unsent-changes.jsonl';
 
     private const array MOVE = ['kind' => 'move', 'path' => '0', 'to' => 'docs/b.md', 'dir' => false, 'over' => ['dir' => false, 'size' => 3, 'mtime' => 7, 'fetched' => true]];
     private const array REMOVE = ['kind' => 'remove', 'path' => 'docs', 'to' => '', 'dir' => true, 'over' => null];
@@ -39,6 +39,30 @@ final class UnsentChangesTest extends TestCase
         $changes->answered(2);
         $changes->answered(9);
         $this->assertFileDoesNotExist($this->cache->path(self::FILE));
+    }
+
+    /** Kept by a build before, as one list in order: asked first, once, and gone. */
+    public function testWhatABuildBeforeKeptIsAskedFirstOnce(): void
+    {
+        $this->cache->write('.porta/remote-unsent-changes.json', content: \json_encode([self::REMOVE, ['kind' => 'make', 'path' => '..']], flags: \JSON_THROW_ON_ERROR));
+        $this->changes()->queued(1, self::MAKE);
+
+        $this->assertSame([['remove', 'docs', true], ['make', 'new']], $this->asked());
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.json'));
+        $this->assertSame([], $this->asked());
+    }
+
+    /** As the project opens with `.porta/` not writable: what is kept is asked still, and nothing throws. */
+    public function testWhatCannotBeRemovedAsItOpensIsAskedStill(): void
+    {
+        $this->changes()->queued(1, self::MAKE);
+        \chmod($this->cache->path('.porta'), permissions: 0o500);
+
+        try {
+            $this->assertSame([['make', 'new']], $this->asked());
+        } finally {
+            \chmod($this->cache->path('.porta'), permissions: 0o755);
+        }
     }
 
     /** Each change a line as it is queued, one more as it is answered: what is added, not the file again. */

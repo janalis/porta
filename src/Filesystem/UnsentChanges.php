@@ -32,7 +32,10 @@ use Symfony\Component\Filesystem\Filesystem;
  */
 final class UnsentChanges
 {
-    private const string FILE = '.porta/remote-unsent-changes.json';
+    private const string FILE = '.porta/remote-unsent-changes.jsonl';
+
+    /** Where a build before kept them, as one JSON list in order — read once, and gone */
+    private const string BEFORE = '.porta/remote-unsent-changes.json';
 
     /** @var array<int, Change> each change on its way, by the number it was queued at */
     private array $queued = [];
@@ -57,6 +60,7 @@ final class UnsentChanges
     public function open(\Closure $move, \Closure $remove, \Closure $make): void
     {
         $file = $this->root.'/'.self::FILE;
+        $before = $this->root.'/'.self::BEFORE;
         $left = [];
         // @mago-expect analysis:mixed-assignment -- a decoded line, narrowed below
         foreach (JsonFile::readLines($file) as $line) {
@@ -68,7 +72,10 @@ final class UnsentChanges
             \is_int($queued) ? ($left[$queued] = self::change($read)) : null;
             unset($left[\is_int($answered) ? $answered : -1]); // numbers count from 1
         }
-        JsonFile::removeInProject($this->fs, $this->root, $file); // each is kept again, by its number now, as it is queued
+        // Each is kept again, by its number now, as it is queued — the file not removed: written whole by the next.
+        $this->behind = !JsonFile::writeLinesInProject($this->fs, $this->root, $file, []);
+        $left = [...\array_map(self::change(...), JsonFile::read($before) ?? []), ...\array_values($left)];
+        JsonFile::writeLinesInProject($this->fs, $this->root, $before, []);
         foreach (\array_filter($left) as $change) {
             match ($change['kind']) {
                 'move' => $move($change['path'], $change['to'], $change['over']),

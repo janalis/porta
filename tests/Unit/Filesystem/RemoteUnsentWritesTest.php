@@ -52,13 +52,13 @@ final class RemoteUnsentWritesTest extends TestCase
         foreach (['the link down' => 'Network is unreachable', 'refused' => 'Permission denied'] as $how => $why) {
             $this->setUp();
             $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'), $why);
-            $this->assertFileExists($this->cache->path('.porta/remote-unsent.json'), $how);
+            $this->assertFileExists($this->cache->path('.porta/remote-unsent.jsonl'), $how);
 
             $files = $this->nextSession();
 
             $this->assertSame('mine', \file_get_contents($this->server->path('docs/a.md')), $how);
             $this->assertSame(0, $files->pending(), $how);
-            $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.json'), "{$how}: nothing left unsent");
+            $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.jsonl'), "{$how}: nothing left unsent");
         }
     }
 
@@ -105,7 +105,7 @@ final class RemoteUnsentWritesTest extends TestCase
 
         $this->assertNotContains('put docs/new.md', $this->transport->calls);
         $this->assertFileDoesNotExist($this->server->path('docs/new.md'));
-        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.json'));
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.jsonl'));
     }
 
     /** Sent in the session it was saved in: nothing kept for the next. */
@@ -116,7 +116,7 @@ final class RemoteUnsentWritesTest extends TestCase
         $files->poll();
 
         $this->assertSame('mine', \file_get_contents($this->server->path('docs/a.md')));
-        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.json'));
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.jsonl'));
     }
 
     /** Answered after it was saved — the server slow — it is no longer kept once it landed. */
@@ -125,12 +125,12 @@ final class RemoteUnsentWritesTest extends TestCase
         $files = $this->files();
         $this->transport->hold = true;
         $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
-        $this->assertFileExists($this->cache->path('.porta/remote-unsent.json'), 'on its way');
+        $this->assertFileExists($this->cache->path('.porta/remote-unsent.jsonl'), 'on its way');
         $this->transport->hold = false;
         $this->transport->release();
 
         $this->assertSame('mine', \file_get_contents($this->server->path('docs/a.md')));
-        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.json'), 'landed');
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.jsonl'), 'landed');
     }
 
     /**
@@ -153,7 +153,7 @@ final class RemoteUnsentWritesTest extends TestCase
 
             $this->assertNotContains('put docs/a.md', $this->transport->calls, $what);
             $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), $what);
-            $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.json'), "{$what}: not kept for the session after");
+            $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.jsonl'), "{$what}: not kept for the session after");
         }
     }
 
@@ -247,7 +247,7 @@ final class RemoteUnsentWritesTest extends TestCase
         }
 
         $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), 'not emptied');
-        $this->assertFileExists($this->cache->path('.porta/remote-unsent.json'), 'still to send');
+        $this->assertFileExists($this->cache->path('.porta/remote-unsent.jsonl'), 'still to send');
         $this->assertSame('mine', \file_get_contents($this->cache->path('docs/a.md')));
     }
 
@@ -388,7 +388,7 @@ final class RemoteUnsentWritesTest extends TestCase
             $files->remove($this->cache->path('docs/a.md'));
             $files->mkdir($this->cache->path('new'));
         }, 'Network is unreachable');
-        $this->assertFileExists($this->cache->path('.porta/remote-unsent-changes.json'));
+        $this->assertFileExists($this->cache->path('.porta/remote-unsent-changes.jsonl'));
 
         $files = $this->nextSession();
 
@@ -397,7 +397,7 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('docs/a.md'));
         $this->assertDirectoryExists($this->server->path('new'));
         $this->assertSame(0, $files->pending());
-        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.json'), 'nothing left on its way');
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.jsonl'), 'nothing left on its way');
         $this->assertFileDoesNotExist($this->cache->path('README.md'), 'not put back here by a listing');
         $this->assertFileDoesNotExist($this->cache->path('docs/a.md'), 'not put back here by a listing');
     }
@@ -500,6 +500,25 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertDirectoryExists($this->server->path('new2'));
     }
 
+    /** Moved, then a folder made at the old name, kept: asked again, what is at the old name since stays, and is made. */
+    public function testAFolderMadeWhereOneWasMovedFromIsMadeThere(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->rename($this->cache->path('docs'), $this->cache->path('docs2'));
+            $files->mkdir($this->cache->path('docs/sub'));
+        }, 'Network is unreachable');
+        $this->transport->replacesFolders = false;
+
+        $files = $this->transport->filesystem($this->cache->dir, $this->status);
+        $files->mkdir($this->cache->path('x'));
+        $files->rename($this->cache->path('x'), $this->cache->path('docs2/sub'));
+        $files->poll();
+
+        $this->assertSame('a', \file_get_contents($this->server->path('docs2/a.md')));
+        $this->assertDirectoryExists($this->server->path('docs/sub'));
+        $this->assertDirectoryExists($this->server->path('docs2/sub'), 'no folder the index made up there to refuse it');
+    }
+
     /** Kept, then a session that never reached the server: the one after asks each once — not once for each session. */
     public function testOneKeptThroughASessionThatNeverReachedTheServerIsAskedOnce(): void
     {
@@ -536,7 +555,7 @@ final class RemoteUnsentWritesTest extends TestCase
         $files->remove($this->cache->path('docs/a.md'));
 
         $this->assertStringContainsString('Permission denied', $this->flashText($this->status), 'said');
-        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.json'));
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.jsonl'));
     }
 
     /** A file new here, never sent, removed with the link down: nothing for the server to remove, nothing kept. */
@@ -546,7 +565,7 @@ final class RemoteUnsentWritesTest extends TestCase
             $files->dumpFile($this->cache->path('x.md'), content: 'mine');
             $files->remove($this->cache->path('x.md'));
         }, 'Network is unreachable');
-        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.json'));
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.jsonl'));
         $this->status->flash('', seconds: 0.0);
 
         $files = $this->nextSession();

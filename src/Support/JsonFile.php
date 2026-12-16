@@ -98,7 +98,12 @@ final class JsonFile
      */
     public static function readLines(string $path): array
     {
-        $lines = \is_file($path) ? \file($path, \FILE_IGNORE_NEW_LINES | \FILE_SKIP_EMPTY_LINES) : false;
+        \set_error_handler(static fn (): bool => true); // unreadable: no lines, and no warning over the screen
+        try {
+            $lines = \is_file($path) ? \file($path, \FILE_IGNORE_NEW_LINES | \FILE_SKIP_EMPTY_LINES) : false;
+        } finally {
+            \restore_error_handler();
+        }
 
         return \array_map(
             static fn (string $line): mixed => \json_decode($line, associative: true, flags: \JSON_THROW_ON_ERROR),
@@ -115,6 +120,7 @@ final class JsonFile
      */
     public static function appendInProject(Filesystem $fs, string $root, string $path, array $lines): bool
     {
+        \set_error_handler(static fn (): bool => true); // refused, or the disk full: false, and no warning over the screen
         try {
             $bytes = self::lines($lines);
             $here = \is_dir($root) && !Files::throughLink($root, $path);
@@ -123,6 +129,8 @@ final class JsonFile
             return $here && false !== \file_put_contents($path, $bytes, flags: \FILE_APPEND | \LOCK_EX);
         } catch (\JsonException|IOExceptionInterface) {
             return false;
+        } finally {
+            \restore_error_handler();
         }
     }
 

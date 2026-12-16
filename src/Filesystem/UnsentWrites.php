@@ -24,7 +24,10 @@ use Symfony\Component\Filesystem\Filesystem;
  */
 final class UnsentWrites
 {
-    private const string FILE = '.porta/remote-unsent.json';
+    private const string FILE = '.porta/remote-unsent.jsonl';
+
+    /** Where a build before kept them, as one JSON object: path => new — read once, and gone */
+    private const string BEFORE = '.porta/remote-unsent.json';
 
     /** @var array<array-key, bool> what was last written: path => new, made here where nothing was */
     private array $saved = [];
@@ -46,7 +49,9 @@ final class UnsentWrites
     public function open(): array
     {
         $file = $this->root.'/'.self::FILE;
-        $read = [];
+        $before = $this->root.'/'.self::BEFORE;
+        $read = JsonFile::read($before) ?? [];
+        JsonFile::writeLinesInProject($this->fs, $this->root, $before, []);
         // @mago-expect analysis:mixed-assignment -- a decoded line, narrowed below
         foreach (JsonFile::readLines($file) as $line) {
             $set = \is_array($line) ? $line : [];
