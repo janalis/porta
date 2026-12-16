@@ -558,6 +558,25 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('README.md'), 'moved, not left beside a copy');
     }
 
+    /**
+     * A file of the server's never fetched, saved, kept — sent as new as the
+     * next session opens: a save over one never fetched is checked against
+     * nothing. Renamed then, kept: the session after asks the move, not
+     * skipped as one of a file never sent — refused, as what is at its old
+     * name is no longer known as the server's, and said, not left unseen.
+     */
+    public function testAMoveOfAFileOfTheServersMarkedNewIsAskedNotSkipped(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('README.md'), content: 'mine'), 'Network is unreachable');
+        $this->unsent(fn (RemoteFilesystem $files) => $files->rename($this->cache->path('README.md'), $this->cache->path('READ.md')), 'Network is unreachable');
+        $this->status->flash('', seconds: 0.0);
+
+        $this->nextSession();
+
+        $this->assertSame('Cannot change READ.md on the server: README.md is only here: save it, or what is in it, to send it', $this->flashText($this->status));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')), 'theirs, untouched');
+    }
+
     /** A file never sent, moved: someone's made since at its old name is theirs, not moved — what is ours goes as new. */
     public function testSomeonesFileAtTheOldNameOfOneNeverSentIsNotMoved(): void
     {
