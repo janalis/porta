@@ -431,8 +431,9 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   against the stamp the index had for it, so a save someone made since the
   last listing is refused, said, and shown again by the next listing. Not
   checked: a folder; a file never fetched, whose stamp the index does not
-  hold; one with a change of it on its way, whose answer the index will not
-  get now; one whose conflict was said, removed knowing as a save then
+  hold; one with a change of it, or of a folder it is in, still to land,
+  whose answer the index will not get now (a save of it still waiting is
+  dropped by the removal, so it does not count); one whose conflict was said, removed knowing as a save then
   overwrites; and a removal replayed by the next session.
 
 **A failed call is the link's or the server's — `Filesystem/RemoteLink` asks.**

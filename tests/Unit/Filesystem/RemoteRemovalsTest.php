@@ -26,7 +26,7 @@ final class RemoteRemovalsTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->server = new TempProject(['README.md' => "# hi\n", 'other.txt' => 'other']);
+        $this->server = new TempProject(['README.md' => "# hi\n", 'other.txt' => 'other', 'docs/a.md' => 'a']);
         $this->cache = new TempProject();
         $this->transport = new FakeRemoteTransport($this->server->dir);
     }
@@ -78,6 +78,42 @@ final class RemoteRemovalsTest extends TestCase
         $this->transport->release();
 
         $this->assertFileDoesNotExist($this->server->path('README.md'));
+    }
+
+    /** A save of it still waiting, dropped by the removal, is no change of ours on its way: someone's since is refused. */
+    public function testAFileRemovedWithASaveOfItStillWaitingIsCheckedAllTheSame(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->available($this->cache->path('README.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('other.txt'), content: 'ahead of it'); // on its way, held
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine, longer than it was'); // waiting behind it
+        $this->server->write('README.md', content: "# someone else's, longer\n");
+        $files->remove($this->cache->path('README.md'));
+
+        $this->transport->release();
+
+        $this->assertSame("# someone else's, longer\n", \file_get_contents($this->server->path('README.md')));
+    }
+
+    /** A save made before its folder was moved lands under the new name: removed there, not taken for someone's. */
+    public function testAFileRemovedAfterItsFolderMovedWithASaveOnItsWayIsRemoved(): void
+    {
+        $files = $this->transport->filesystem($this->cache->dir);
+        $files->listed($this->cache->dir);
+        $files->listed($this->cache->path('docs'));
+        $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('other.txt'), content: 'ahead of it');
+        $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine, longer than it was');
+        $files->rename($this->cache->path('docs'), $this->cache->path('notes'));
+        $files->remove($this->cache->path('notes/a.md'));
+
+        $this->transport->release();
+
+        $this->assertFileDoesNotExist($this->server->path('notes/a.md'));
+        $this->assertDirectoryExists($this->server->path('notes'), 'moved');
     }
 
     private function fetched(RemoteFilesystem $files, string $relative): string

@@ -423,7 +423,7 @@ final class FtpTransport extends CommandTransport
         $this->stamp($path, function (RemoteStamp|string|null $now) use ($path, $expected, $done): void {
             match (true) {
                 \is_string($now) => $done($now),
-                null !== $now && !\in_array(true, [$now->equals($expected), 0 === ($now->size + $expected->size)], strict: true) => $done($path.' changed on the server: not removed'),
+                null !== $now && !\in_array(true, [$now->equals($expected), [0, 0] === [$now->size, $expected->size]], strict: true) => $done($path.' changed on the server: not removed'),
                 default => $this->remove($path, false, $done),
             };
         });

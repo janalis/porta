@@ -87,6 +87,15 @@ final class ChangeQueue
     }
 
     /**
+     * Whether a waiting or running change of $relative, or of a folder it is
+     * in, will still land — $dropped of its own, sent as nothing, not counted.
+     */
+    public function landsAt(string $relative, int $dropped): bool
+    {
+        return ($this->touched[$relative] ?? 0) > $dropped || $this->touchesAtOrAbove(RemotePaths::parent($relative));
+    }
+
+    /**
      * Every path a waiting or running change touches.
      *
      * @return list<string>

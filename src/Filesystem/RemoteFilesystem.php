@@ -1719,9 +1719,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $new = RemotePaths::isNew($this->written, $relative);
         // Removed here: a save of it still queued is not sent over the server's copy unchecked, and
         // what the server refused of it, or is to be overwritten, went with it.
-        // A file as it was last fetched or saved: removed only if the server's still is. Not with a change of it on its
-        // way, whose answer the index never gets now, nor once its conflict was said: removed knowing, as a save then overwrites.
-        $expected = [$this->index->stamp($relative), null][(int) \in_array(true, [$isDir, $this->queue->touches($relative), \array_key_exists($relative, $this->force)], strict: true)];
+        // A file as it was last fetched or saved: removed only if the server's still is. Not with a change of it, or of a
+        // folder it is in, still to land — whose answer the index never gets now; its save waiting is dropped below, so
+        // not counted — nor once its conflict was said: removed knowing, as a save then overwrites.
+        $landing = $this->queue->landsAt($relative, dropped: (int) \array_key_exists($relative, $this->uploading));
+        $expected = [$this->index->stamp($relative), null][(int) \in_array(true, [$isDir, $landing, \array_key_exists($relative, $this->force)], strict: true)];
         $this->drop($relative);
         $this->forgetPaths($relative);
         $this->forgetListings($relative); // no longer there to list

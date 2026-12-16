@@ -218,8 +218,15 @@ final class FtpTransportTest extends TestCase
 
         $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->removeUnchanged('empty.txt', $listed, $done)));
         $this->assertStringContainsString('filled.txt changed on the server', (string) $this->answer(fn (\Closure $done) => $this->transport->removeUnchanged('filled.txt', $listed, $done)));
+        $this->server->write('one.txt', content: 'x');
+        $this->assertStringContainsString(
+            'one.txt changed on the server',
+            (string) $this->answer(fn (\Closure $done) => $this->transport->removeUnchanged('one.txt', RemoteStamp::absent(), $done)),
+            'no stamp of theirs known: not taken for empty',
+        );
         $this->assertFileDoesNotExist($this->server->path('empty.txt'));
         $this->assertFileExists($this->server->path('filled.txt'));
+        $this->assertFileExists($this->server->path('one.txt'));
     }
 
     /** A server that will not say what is there is a failure to say: nothing removed blind. */
