@@ -412,7 +412,10 @@ final class FtpTransport extends CommandTransport
      * {@see remove()} of a file only where its size and time are $expected's:
      * someone's save since is refused, untouched. Gone, the DELE says so as
      * it did. Asked, then deleted: not one step on the server, as a stamped
-     * put is not either.
+     * put is not either. A file empty as it was is removed whatever its
+     * time: nothing of anyone's goes with it, and a listing that marks an
+     * empty file fetched may have read no time for it — MLSD's `modify` is
+     * optional — where HEAD reads one.
      */
     #[\Override]
     public function removeUnchanged(string $path, RemoteStamp $expected, \Closure $done): void
@@ -420,7 +423,7 @@ final class FtpTransport extends CommandTransport
         $this->stamp($path, function (RemoteStamp|string|null $now) use ($path, $expected, $done): void {
             match (true) {
                 \is_string($now) => $done($now),
-                null !== $now && !$now->equals($expected) => $done($path.' changed on the server: not removed'),
+                null !== $now && !\in_array(true, [$now->equals($expected), 0 === ($now->size + $expected->size)], strict: true) => $done($path.' changed on the server: not removed'),
                 default => $this->remove($path, false, $done),
             };
         });

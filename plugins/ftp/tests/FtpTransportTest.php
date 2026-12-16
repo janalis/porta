@@ -209,6 +209,19 @@ final class FtpTransportTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('gone.txt'));
     }
 
+    /** Empty as it was, a file is removed whatever time the listing read for it; written into since, it is refused. */
+    public function testAFileEmptyAsItWasIsRemovedWhateverItsTime(): void
+    {
+        $this->server->write('empty.txt', content: '');
+        $this->server->write('filled.txt', content: 'theirs');
+        $listed = new RemoteStamp(0, 0); // an MLSD without `modify`
+
+        $this->assertNull($this->answer(fn (\Closure $done) => $this->transport->removeUnchanged('empty.txt', $listed, $done)));
+        $this->assertStringContainsString('filled.txt changed on the server', (string) $this->answer(fn (\Closure $done) => $this->transport->removeUnchanged('filled.txt', $listed, $done)));
+        $this->assertFileDoesNotExist($this->server->path('empty.txt'));
+        $this->assertFileExists($this->server->path('filled.txt'));
+    }
+
     /** A server that will not say what is there is a failure to say: nothing removed blind. */
     public function testARemovalAgainstAStampTheServerWillNotSayIsAFailure(): void
     {
