@@ -577,6 +577,31 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertSame("# hi\n", \file_get_contents($this->server->path('README.md')), 'theirs, untouched');
     }
 
+    /**
+     * The index lost: a file of the server's still here is stale, not in it.
+     * Renamed and saved, kept: not tagged new — it was never written new —
+     * so the next session, which marks the save new (no stamp), asks the
+     * move all the same: the server's file moves, not left beside a copy.
+     */
+    public function testAMoveOfAStaleFileTheIndexLostIsAsked(): void
+    {
+        $this->files()->close();
+        \unlink($this->cache->path('.porta/remote-index.json'));
+        $this->transport->down = 'Network is unreachable'; // down before it opens: nothing listed, the index not rebuilt
+        $offline = $this->files();
+        $offline->rename($this->cache->path('README.md'), $this->cache->path('READ.md'));
+        $offline->dumpFile($this->cache->path('READ.md'), content: 'mine');
+        $offline->close();
+        \file_put_contents($this->cache->path('.porta/remote-unsent.jsonl'), data: '{"path": "READ.md", "new": true}'."\n", flags: \FILE_APPEND); // as a save with no stamp is marked
+        $this->transport->down = null;
+        $this->transport->calls = [];
+
+        $this->nextSession();
+
+        $this->assertContains('rename README.md READ.md', $this->transport->calls);
+        $this->assertFileDoesNotExist($this->server->path('README.md'), 'moved, not left beside a copy');
+    }
+
     /** A file never sent, moved: someone's made since at its old name is theirs, not moved — what is ours goes as new. */
     public function testSomeonesFileAtTheOldNameOfOneNeverSentIsNotMoved(): void
     {

@@ -457,8 +457,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * The move of $source to $target, made here, sent: $over what the server was known to hold at $target. One the
-     * session before kept is tagged new where the index knew nothing of what moved — a file of the server's never
-     * fetched is still in it: not asked again while what moved is to be sent as new.
+     * session before kept is tagged new where what moved was to be sent as new and the index knew nothing of it — a
+     * file of the server's never fetched is still in it; a stale one, the index lost, was not written new; asked again
+     * as the next session opens, nothing is written yet: not asked again while what moved is to be sent as new.
      *
      * @param array{dir: bool, size: int, mtime: int, fetched: bool}|null $over
      */
@@ -483,7 +484,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             'to' => $target,
             'dir' => false,
             'over' => $over,
-            'new' => null === $this->index->get($target),
+            'new' => !\in_array(false, [RemotePaths::isNew($this->written, $target), null === $this->index->get($target)], strict: true),
         ]]);
     }
 
