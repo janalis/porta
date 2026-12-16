@@ -44,9 +44,13 @@ final class ChangeMarks
     /** The moves the server refused: where it still has what is here under a new name. */
     public readonly RefusedMoves $refusedMoves;
 
+    /** What was written here and has not reached the server: kept for the next session. */
+    public readonly UnsentWrites $unsentWrites;
+
     public function __construct(string $root, Filesystem $fs)
     {
         $this->refusedMoves = new RefusedMoves($root, $fs);
+        $this->unsentWrites = new UnsentWrites($root, $fs);
     }
 
     /**

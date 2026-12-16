@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Remote projects:** a save that had not reached the server when you quit —
+  the connection down, or the server refusing it — is no longer forgotten. The
+  next time the project opens, it is sent; if the server's copy changed in the
+  meantime, Porta says so instead of writing over it, and keeps yours. Before,
+  your edit stayed only in Porta's copy, unsent, and a newer copy from the
+  server could replace it unnoticed.
 - **Remote projects:** deleting, moving or moving over a folder you had just
   made no longer deletes what someone else put at that name on the server since
   Porta last looked. Making the folder, or saving or copying a file into it,
