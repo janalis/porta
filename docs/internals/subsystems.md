@@ -281,21 +281,29 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   `UnsavedChangesGuard` makes quitting and switching ask twice on it. What
   was written here and not sent (`$written`) is kept past the session in
   `.porta/remote-unsent.json` (`Filesystem/UnsentWrites`; a name that is not
-  UTF-8 is not, as the index keeps none). As the next session opens, an
-  upload of each one still a file here — not through a link — is queued,
-  before anything that session changes, so a move of it goes after it; and
-  before any listing, which would take the user's bytes for the server's.
-  Against the index's stamp, so a copy changed there since is a conflict — one
-  the index lost, only where the server holds nothing. Not one unreadable
-  here: kept till a session reads it. Nor a copy's stub, which is no one's
-  bytes: never kept. Unsent moves, removes, makes and copies are not kept
-  past the session.
+  UTF-8 is not, as the index keeps none). So are the moves, removals and
+  makes not answered yet (`.porta/remote-unsent-changes.json`,
+  `Filesystem/UnsentChanges`), each kept as it is queued and let go as it is
+  answered — a removal of a file never sent is not, the server never had it.
+  As the next session opens, the queue first **waits** (`ChangeQueue::wait()`:
+  nothing is asked of a plugin while the project is built), then each kept
+  change is queued again in order, then an upload of each file written and
+  still here — not through a link — so a save goes after the move it came
+  before, by the name it has after. All are sent from the loop, by the first
+  `transport()`; before any listing, which would take the user's bytes for the
+  server's. A save goes against the index's stamp, so a copy changed there
+  since is a conflict; with none — the index lost, or a file only listed,
+  never fetched — only where the server holds nothing: refused, a conflict,
+  and saved again it goes. Not one unreadable here: kept till a session reads
+  it. Nor a copy's stub, which is no one's bytes: a copy of a file never
+  fetched is not kept. A make is asked again plainly, as one lost with the
+  link is: what the server made of one sent as the session ended is not known.
 - A change made before any plugin gives the transport is not let go: the
   queue **holds** it (`ChangeQueue::hold()`), and every change behind it,
   till the first transport resumes it — let go, the server kept what was
   moved or removed, and its next listing put it back. With no plugin for the
-  scheme at all, they stay pending: counted, asked about on quit, and an
-  update restart waits for them — as for a refused change, which it would lose.
+  scheme at all, they stay held, counted in the cell, but not in `pending()`:
+  kept for the next session, neither a quit nor an update's restart loses them.
 - Each change is numbered (`Filesystem/ChangeMarks`), and what is asked of
   the server carries the number it was asked at. A listing that answers after
   a change of ours in its folder, or a move of a folder above it, is dropped

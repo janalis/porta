@@ -174,6 +174,17 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             },
             $this->cellChanged(...),
         );
+        // Nothing is asked of a plugin while the project opens: what is queued now waits for the first transport().
+        \array_map($this->queue->wait(...), \array_filter([null !== $location->remote]));
+        // Moved, removed or made by the session before and not answered: queued again first, in the order made — what
+        // was written since is not theirs to forget (a removal does), and is sent after them by the name it has then.
+        // Asked again over nothing written: a removal is sent, not taken for one of a file never sent. Kept aside, not lost.
+        [$written, $this->written] = [$this->written, []];
+        \array_map(
+            fn () => $this->marks->unsentChanges->open($this->moveThere(...), $this->removeRemote(...), $this->mkdirs(...)),
+            \array_filter([null !== $location->remote]),
+        );
+        $this->written = $written;
         // What was written here and never sent by the session before — queued now, before anything this one changes,
         // as a save of it is: against what the server had, before anything is listed, which would take it for the server's.
         $before = RemotePaths::paths($this->written);
@@ -184,10 +195,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->written = \array_diff_key($this->written, \array_flip(\array_diff($before, $here))); // gone from here since: nothing to send
         // Not one unreadable here, which is not nothing: kept till a session can read it.
         $sent = \array_filter($here, fn (string $relative): bool => \is_readable($this->absolute($relative)));
-        // Not in the index — lost: nothing to check it against — sent only where the server holds nothing, never over what it has now.
-        $this->written = \array_replace($this->written, \array_fill_keys(\array_filter($sent, fn (string $relative): bool => null === $this->index->get($relative)), value: true));
+        // No stamp to check it against — the index lost, or one never fetched, only listed: sent only where the server holds
+        // nothing, never over what it has now, unseen since a session long gone. Refused, it is a conflict: saved again, it goes.
+        $this->written = \array_replace($this->written, \array_fill_keys(\array_filter($sent, fn (string $relative): bool => null === $this->index->stamp($relative)), value: true));
         $this->marks->unsentWrites->save($this->written);
         \array_map(fn (string $relative) => $this->upload($relative, (string) Files::tryRead($this->absolute($relative))), $sent);
+        \array_map($this->queue->resume(...), \array_filter([1 === $this->queue->pending()])); // nothing behind the wait: none
     }
 
     /** The project is closing: whatever the transport has in flight is not waited for. */
@@ -439,7 +452,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->force = RemotePaths::withoutEach($this->force, \array_values(\array_filter([$now], \is_string(...))));
             $this->keep($target, $now, $why);
         };
-        $this->change($target, $move, $refused, $source);
+        $this->change($target, $move, $refused, $source, [['kind' => 'move', 'path' => $source, 'to' => $target, 'dir' => false, 'over' => $over]]);
     }
 
     #[\Override]
@@ -549,11 +562,16 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return $this->transport()?->remoteCommand($argv);
     }
 
-    /** Changes not on the server: on their way, or refused and kept here. */
+    /**
+     * Changes not on the server: on their way, or refused and kept here. Not
+     * those held for a plugin that never gave the server: kept for the next
+     * session ({@see UnsentWrites}, {@see UnsentChanges}), nothing a quit or
+     * an update's restart loses.
+     */
     #[\Override]
     public function pending(): int
     {
-        return $this->queue->pending() + \count($this->unsent);
+        return ($this->queue->pending() * (int) (null !== $this->transport)) + \count($this->unsent);
     }
 
     /**
@@ -1628,6 +1646,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $this->wanted += \array_fill_keys($marked, value: true);
                 $this->keep($relative, $now, $why);
             },
+            null,
+            [['kind' => 'make', 'path' => $relative, 'to' => '', 'dir' => true, 'over' => null]],
         );
     }
 
@@ -1650,6 +1670,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $this->marks->refusedMoves->notRemoved($relative);
                 $this->cannotChange($relative, $why);
             },
+            null,
+            // Kept past the session — not one never sent, which the server never had.
+            \array_values(\array_filter([['kind' => 'remove', 'path' => $relative, 'to' => '', 'dir' => $isDir, 'over' => null]], static fn (): bool => !$new)),
         );
     }
 
@@ -1892,7 +1915,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * @param \Closure(string, ?string): void                          $refused why, and where the path is now — null once gone
      * @param string|null                                              $from    a rename's other side, whose folder it changes too
      */
-    private function change(string $relative, \Closure $attempt, \Closure $refused, ?string $from = null): void
+    /**
+     * @param list<array{kind: 'move'|'remove'|'make', path: string, to: string, dir: bool, over: array{dir: bool, size: int, mtime: int, fetched: bool}|null}> $kept
+     *                                                                                                                                                       what of it is kept till answered, past the session
+     */
+    private function change(string $relative, \Closure $attempt, \Closure $refused, ?string $from = null, array $kept = []): void
     {
         // Marked as it is queued, and again as it is answered: a listing asked
         // before either describes a server this change is about to make, or
@@ -1900,11 +1927,13 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $touched = null === $from ? [$relative] : [$relative, $from];
         $this->marks->queued($touched);
         $queuedAt = $this->marks->count();
+        \array_map(fn (array $change) => $this->marks->unsentChanges->queued($queuedAt, $change), $kept);
         // A rename's source too: what the server says of it is about to be stale.
         $this->queue->add($touched, function (\Closure $next) use ($attempt, $refused, $touched, $relative, $queuedAt): void {
             // The cell counts what is on its way: one fewer once answered.
-            $done = function () use ($next, $touched): void {
+            $done = function () use ($next, $touched, $queuedAt): void {
                 $this->marks->mark($touched);
+                $this->marks->unsentChanges->answered($queuedAt);
                 $this->marks->refusedMoves->save(); // whatever the answer told
                 $this->marks->unsentWrites->save(\array_diff_key($this->written, $this->stubs)); // a copy's stub is not the user's: its copy is lost with the session
                 $next();

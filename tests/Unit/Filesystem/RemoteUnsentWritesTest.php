@@ -17,6 +17,7 @@ use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Tests\Support\TestTui;
+use Porta\Ui\Glyphs;
 use Porta\Widget\StatusBarWidget;
 use Porta\Workbench\Notifier;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -216,7 +217,8 @@ final class RemoteUnsentWritesTest extends TestCase
         $files->remove($this->cache->path('docs/a.md'));
         $files->mkdir($this->cache->path('new'));
         $files->poll();
-        $this->assertSame(3, $files->pending(), 'waiting for a plugin, not let go');
+        $this->assertFileExists($this->server->path('README.md'), 'waiting for a plugin, not let go');
+        $this->assertStringContainsString(Glyphs::UPLOADING.'3', $files->statusCells()[0]->text, 'waiting for a plugin, not let go');
 
         $plugin->transport = $this->transport;
         for ($poll = 0; $poll < 4; ++$poll) {
@@ -358,15 +360,149 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertSame('', $this->flashText($this->status), 'nothing to say');
     }
 
-    /** Written over one never fetched — in the index, with no stamp: sent as a save of it is, not refused as new. */
-    public function testOneNeverFetchedWrittenOverIsSentAsASaveIs(): void
+    /**
+     * Written over one never fetched — listed, no stamp to check it against:
+     * not sent over what the server has now, unseen since; said, kept here,
+     * and saved again it goes.
+     */
+    public function testOneNeverFetchedWrittenOverIsNotSentUnchecked(): void
     {
         $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('README.md'), content: 'mine'), 'Network is unreachable');
+        \file_put_contents($this->server->path('README.md'), data: 'theirs, since');
 
         $files = $this->nextSession();
 
-        $this->assertSame('mine', \file_get_contents($this->server->path('README.md')));
+        $this->assertSame('theirs, since', \file_get_contents($this->server->path('README.md')));
+        $this->assertSame('mine', \file_get_contents($this->cache->path('README.md')), 'kept here');
+        $this->assertStringContainsString('README.md', $this->flashText($this->status), 'said');
+        $files->dumpFile($this->cache->path('README.md'), content: 'mine');
+        $files->poll();
+        $this->assertSame('mine', \file_get_contents($this->server->path('README.md')), 'saved again: it goes');
+    }
+
+    /** Moved, removed or made with the link down, then the project closed: sent by the next session. */
+    public function testAMoveARemovalOrAMakeLeftUnsentIsSentNextSession(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->rename($this->cache->path('README.md'), $this->cache->path('READ.md'));
+            $files->remove($this->cache->path('docs/a.md'));
+            $files->mkdir($this->cache->path('new'));
+        }, 'Network is unreachable');
+        $this->assertFileExists($this->cache->path('.porta/remote-unsent-changes.json'));
+
+        $files = $this->nextSession();
+
+        $this->assertFileDoesNotExist($this->server->path('README.md'));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('READ.md')));
+        $this->assertFileDoesNotExist($this->server->path('docs/a.md'));
+        $this->assertDirectoryExists($this->server->path('new'));
         $this->assertSame(0, $files->pending());
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.json'), 'nothing left on its way');
+        $this->assertFileDoesNotExist($this->cache->path('README.md'), 'not put back here by a listing');
+        $this->assertFileDoesNotExist($this->cache->path('docs/a.md'), 'not put back here by a listing');
+    }
+
+    /**
+     * Saved then moved, or removed then written anew, with the link down:
+     * the next session moves or removes first, then sends what was written,
+     * by the name it has after.
+     */
+    public function testWhatWasWrittenAfterIsSentAfterTheMoveOrTheRemoval(): void
+    {
+        foreach (['saved, then moved' => 'docs/b.md', 'removed, then written anew' => 'docs/a.md'] as $how => $at) {
+            $this->setUp();
+            $this->unsent(function (RemoteFilesystem $files) use ($how): void {
+                'saved, then moved' === $how
+                    ? $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine')
+                    : $files->remove($this->cache->path('docs/a.md'));
+                'saved, then moved' === $how
+                    ? $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'))
+                    : $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
+            }, 'Network is unreachable');
+            $this->status->flash('', seconds: 0.0); // what the session before said
+
+            $files = $this->nextSession();
+
+            $this->assertSame('mine', \file_get_contents($this->server->path($at)), $how);
+            $this->assertSame('saved, then moved' !== $how, \file_exists($this->server->path('docs/a.md')), $how);
+            $this->assertSame(0, $files->pending(), $how);
+            $this->assertSame('', $this->flashText($this->status), "{$how}: nothing to say");
+        }
+    }
+
+    /** Moved over the server's file with the link down: the next session moves it over that file, as it was asked. */
+    public function testAMoveOverTheServersFileLeftUnsentReplacesItNextSession(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->rename($this->cache->path('README.md'), $this->cache->path('docs/a.md'), overwrite: true), 'Network is unreachable');
+        $this->status->flash('', seconds: 0.0);
+
+        $files = $this->nextSession();
+
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('docs/a.md')));
+        $this->assertFileDoesNotExist($this->server->path('README.md'));
+        $this->assertSame(0, $files->pending());
+        $this->assertSame('', $this->flashText($this->status));
+    }
+
+    /** Refused — answered, said — a change is not kept: the next session does not ask it again. */
+    public function testOneAnsweredIsNotKept(): void
+    {
+        $files = $this->files();
+        $this->transport->fail['*'] = 'Permission denied';
+        $files->remove($this->cache->path('docs/a.md'));
+
+        $this->assertStringContainsString('Permission denied', $this->flashText($this->status), 'said');
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.json'));
+    }
+
+    /** A file new here, never sent, removed with the link down: nothing for the server to remove, nothing kept. */
+    public function testARemovalOfOneNeverSentIsNotKept(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->dumpFile($this->cache->path('x.md'), content: 'mine');
+            $files->remove($this->cache->path('x.md'));
+        }, 'Network is unreachable');
+        $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent-changes.json'));
+        $this->status->flash('', seconds: 0.0);
+
+        $files = $this->nextSession();
+
+        $this->assertSame(0, $files->pending());
+        $this->assertSame('', $this->flashText($this->status));
+    }
+
+    /** Made with no plugin at all, then closed: the next session, with one, sends it. */
+    public function testOneMadeBeforeThereIsAServerIsSentNextSession(): void
+    {
+        $this->files();
+        [$files] = $this->beforeAnyPlugin();
+        $files->rename($this->cache->path('README.md'), $this->cache->path('READ.md'));
+        $files->close();
+
+        $this->nextSession();
+
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('READ.md')));
+        $this->assertFileDoesNotExist($this->server->path('README.md'));
+    }
+
+    /**
+     * Nothing is asked of the server while the project opens — a plugin's
+     * throw would stop it opening: what the session before left is sent from
+     * the loop, by the first poll or listing.
+     */
+    public function testNothingIsSentWhileTheProjectOpens(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
+            $files->remove($this->cache->path('README.md'));
+        }, 'Network is unreachable');
+
+        $files = $this->transport->filesystem($this->cache->dir, $this->status);
+
+        $this->assertSame([], $this->transport->calls, 'not while it opens');
+        $files->poll();
+        $this->assertSame('mine', \file_get_contents($this->server->path('docs/a.md')));
+        $this->assertFileDoesNotExist($this->server->path('README.md'));
     }
 
     /**

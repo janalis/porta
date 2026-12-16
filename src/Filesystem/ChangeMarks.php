@@ -47,10 +47,14 @@ final class ChangeMarks
     /** What was written here and has not reached the server: kept for the next session. */
     public readonly UnsentWrites $unsentWrites;
 
+    /** The moves, removals and makes the server has not answered: kept for the next session. */
+    public readonly UnsentChanges $unsentChanges;
+
     public function __construct(string $root, Filesystem $fs)
     {
         $this->refusedMoves = new RefusedMoves($root, $fs);
         $this->unsentWrites = new UnsentWrites($root, $fs);
+        $this->unsentChanges = new UnsentChanges($root, $fs);
     }
 
     /**

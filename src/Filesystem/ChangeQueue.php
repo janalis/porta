@@ -55,6 +55,19 @@ final class ChangeQueue
         $this->held = null !== $this->running;
     }
 
+    /**
+     * Every change queued from now on waits till resume() — in the order
+     * queued, behind what was before it — and nothing is asked meanwhile.
+     */
+    public function wait(): void
+    {
+        $waited = false;
+        $this->add([], function (\Closure $next) use (&$waited): void {
+            $waited ? $next() : $this->hold();
+            $waited = true;
+        });
+    }
+
     /** There is something to send by now: the change held is run again. */
     public function resume(): void
     {

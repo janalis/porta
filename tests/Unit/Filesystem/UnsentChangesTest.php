@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Porta\Tests\Unit\Filesystem;
+
+use PHPUnit\Framework\TestCase;
+use Porta\Filesystem\UnsentChanges;
+use Porta\Tests\Support\TempProject;
+use Symfony\Component\Filesystem\Filesystem;
+
+/** The moves, removals and makes not answered, kept for the next session in order — and no file once none is. */
+final class UnsentChangesTest extends TestCase
+{
+    private const string FILE = '.porta/remote-unsent-changes.json';
+
+    private const array MOVE = ['kind' => 'move', 'path' => '0', 'to' => 'docs/b.md', 'dir' => false, 'over' => ['dir' => false, 'size' => 3, 'mtime' => 7, 'fetched' => true]];
+    private const array REMOVE = ['kind' => 'remove', 'path' => 'docs', 'to' => '', 'dir' => true, 'over' => null];
+    private const array MAKE = ['kind' => 'make', 'path' => 'new', 'to' => '', 'dir' => true, 'over' => null];
+
+    private TempProject $cache;
+
+    protected function setUp(): void
+    {
+        $this->cache = new TempProject();
+    }
+
+    /** Read back in the order queued — a name of digits too; one answered is not, and none left is no file. */
+    public function testWhatIsOnItsWayIsReadBackInOrder(): void
+    {
+        $changes = $this->changes();
+        $changes->queued(5, self::REMOVE);
+        $changes->queued(2, self::MOVE);
+        $changes->queued(9, self::MAKE);
+        $changes->answered(5);
+        $changes->answered(4); // none kept at 4: nothing changes
+
+        $this->assertSame([['move', '0', 'docs/b.md', self::MOVE['over']], ['make', 'new']], $this->asked());
+        $changes->answered(2);
+        $changes->answered(9);
+        $this->assertFileDoesNotExist($this->cache->path(self::FILE));
+    }
+
+    /** Edited by hand: only a change Porta could have written is one — never `..`, nor Porta's own, nor a broken one. */
+    public function testOnlyAChangePortaCouldHaveWrittenIsReadBack(): void
+    {
+        $broken = [
+            ['kind' => 'move', 'path' => 'a.md', 'to' => '../out.md', 'dir' => false, 'over' => null],
+            ['kind' => 'remove', 'path' => '.porta/session.json', 'to' => '', 'dir' => false, 'over' => null],
+            ['kind' => 'remove', 'path' => '../..', 'to' => '', 'dir' => true, 'over' => null],
+            ['kind' => 'chmod', 'path' => 'a.md', 'to' => '', 'dir' => false, 'over' => null],
+            ['kind' => 'make', 'path' => 7, 'to' => '', 'dir' => true, 'over' => null],
+            ['kind' => 'make', 'path' => 'x', 'to' => 7, 'dir' => true, 'over' => null],
+            ['kind' => 'make', 'path' => 'x', 'to' => '', 'dir' => 'yes', 'over' => null],
+            'not a change',
+        ];
+        $partial = ['kind' => 'move', 'path' => 'a.md', 'to' => 'b.md', 'over' => ['dir' => false, 'size' => '3', 'mtime' => 7, 'fetched' => true]];
+        $this->cache->write(self::FILE, content: \json_encode([...$broken, $partial, ['path' => 'x']], flags: \JSON_THROW_ON_ERROR));
+
+        $this->assertSame([['move', 'a.md', 'b.md', null]], $this->asked(), 'what it lacks is the default; an over that is not one, none');
+        $this->cache->write(self::FILE, content: 'not json');
+        $this->assertSame([], $this->asked());
+    }
+
+    /** A name JSON cannot hold — not UTF-8 — is not kept; the rest is. Nothing changed, nothing written. */
+    public function testANameThatIsNotUtf8LeavesTheRestKept(): void
+    {
+        $changes = $this->changes();
+        $changes->queued(1, ['path' => "caf\xe9"] + self::MAKE);
+        $changes->queued(2, ['to' => "caf\xe9"] + self::MOVE);
+        $changes->queued(3, self::MAKE);
+        $this->assertSame([['make', 'new']], $this->asked());
+
+        $this->cache->write(self::FILE, content: 'untouched');
+        $changes->answered(1);
+        $this->assertSame('untouched', \file_get_contents($this->cache->path(self::FILE)), 'what is kept the same: not written');
+    }
+
+    /** One that fails is tried again by the next: a save never throws into the loop. */
+    public function testAFailedSaveIsTriedAgainByTheNext(): void
+    {
+        $this->cache->write('.porta', content: 'in the way');
+        $changes = $this->changes();
+        $changes->queued(1, self::MAKE);
+        \unlink($this->cache->path('.porta'));
+        $changes->queued(2, self::REMOVE);
+
+        $this->assertSame([['make', 'new'], ['remove', 'docs', true]], $this->asked());
+    }
+
+    /** Nor does one that cannot remove the file: what is answered is let go at the next save. */
+    public function testAFileThatCannotBeRemovedIsRemovedByTheNextSave(): void
+    {
+        $changes = $this->changes();
+        $changes->queued(1, self::MAKE);
+        \chmod($this->cache->path('.porta'), permissions: 0o500);
+
+        try {
+            $changes->answered(1);
+            $this->assertFileExists($this->cache->path(self::FILE), 'not removed: said nowhere, tried again');
+        } finally {
+            \chmod($this->cache->path('.porta'), permissions: 0o755);
+        }
+        $changes->answered(2);
+
+        $this->assertFileDoesNotExist($this->cache->path(self::FILE));
+    }
+
+    /**
+     * What a session opening now is asked to do again, in order.
+     *
+     * @return list<list<mixed>>
+     */
+    private function asked(): array
+    {
+        $asked = [];
+        $this->changes()->open(
+            static function (string $from, string $to, ?array $over) use (&$asked): void {
+                $asked[] = ['move', $from, $to, $over];
+            },
+            static function (string $path, bool $dir) use (&$asked): void {
+                $asked[] = ['remove', $path, $dir];
+            },
+            static function (string $path) use (&$asked): void {
+                $asked[] = ['make', $path];
+            },
+        );
+
+        return $asked;
+    }
+
+    private function changes(): UnsentChanges
+    {
+        return new UnsentChanges($this->cache->dir, new Filesystem());
+    }
+}

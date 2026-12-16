@@ -146,4 +146,26 @@ final class ChangeQueueTest extends TestCase
 
         $this->assertSame(2, $ran);
     }
+
+    /** Waited for, what is queued runs only once resumed, in order; nothing behind it, a resume leaves none. */
+    public function testWhatIsQueuedBehindAWaitRunsOnceResumed(): void
+    {
+        $queue = new ChangeQueue();
+        $ran = [];
+        $queue->wait();
+        $queue->add(['a'], static function (\Closure $next) use (&$ran): void {
+            $ran[] = 'a';
+            $next();
+        });
+
+        $this->assertSame([], $ran);
+        $this->assertSame(2, $queue->pending());
+        $queue->resume();
+        $this->assertSame(['a'], $ran);
+        $this->assertSame(0, $queue->pending());
+
+        $queue->wait();
+        $queue->resume();
+        $this->assertSame(0, $queue->pending());
+    }
 }
