@@ -18,6 +18,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **Remote projects:** over SSH, renaming a file onto a name where someone has
   since made a folder no longer moves your file inside their folder, where the
   tree never showed it. The rename is refused and said, as FTP already did.
+  A folder renamed onto a link to a folder (the tree shows one as a folder)
+  now replaces the link as asked, instead of moving into the folder it leads
+  to; what the link leads to is left alone.
 - **Remote projects:** deleting a file no longer deletes someone else's save
   made on the server since the tree was last listed. The deletion is refused
   and said, and the next listing shows their copy. Once the conflict over a
