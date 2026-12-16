@@ -187,7 +187,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         \array_map(
             fn () => $this->marks->unsentChanges->open(
                 /** @param array{dir: bool, size: int, mtime: int, fetched: bool}|null $over */
-                function (string $from, string $to, ?array $over) use (&$remade): void {
+                function (string $from, string $to, ?array $over, bool $new) use (&$remade): void {
                     \array_map(
                         fn (string $made) => $this->index->move($made, $to.\substr($made, \strlen($from))),
                         \array_filter(RemotePaths::paths(\array_filter($remade)), static fn (string $made): bool => null !== RemoteIndex::moved($made, $from, $to)),
@@ -196,7 +196,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $this->index->save();
                     // As rename() does: a make asked again of the old name is listed where the move took it.
                     $this->listed = RemotePaths::movedKeys($this->listed, $from, $to);
-                    $this->moveThere($from, $to, $over);
+                    $this->moveThere($from, $to, $over, $new); // kept again tagged as it was
                 },
                 $this->removeRemote(...),
                 function (string $path) use (&$remade): void {
@@ -458,12 +458,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     /**
      * The move of $source to $target, made here, sent: $over what the server was known to hold at $target. One the
      * session before kept is tagged new where what moved was to be sent as new and the index knew nothing of it — a
-     * file of the server's never fetched is still in it; a stale one, the index lost, was not written new; asked again
-     * as the next session opens, nothing is written yet: not asked again while what moved is to be sent as new.
+     * file of the server's never fetched is still in it; a stale one, the index lost, was not written new — once, as
+     * it is made: asked again, it is kept $tagged as it was. Not asked again while what moved is to be sent as new.
      *
      * @param array{dir: bool, size: int, mtime: int, fetched: bool}|null $over
      */
-    private function moveThere(string $source, string $target, ?array $over): void
+    private function moveThere(string $source, string $target, ?array $over, ?bool $tagged = null): void
     {
         $queuedAt = $this->marks->count();
         // Not settled() — a rename moves the server's file, it does not send what the server refused of it: that
@@ -484,7 +484,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             'to' => $target,
             'dir' => false,
             'over' => $over,
-            'new' => !\in_array(false, [RemotePaths::isNew($this->written, $target), null === $this->index->get($target)], strict: true),
+            'new' => true === [!\in_array(false, [RemotePaths::isNew($this->written, $target), null === $this->index->get($target)], strict: true), $tagged][(int) \is_bool($tagged)],
         ]]);
     }
 

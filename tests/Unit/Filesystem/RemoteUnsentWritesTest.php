@@ -602,6 +602,38 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertFileDoesNotExist($this->server->path('README.md'), 'moved, not left beside a copy');
     }
 
+    /**
+     * A file new here, moved before its upload answered: the move kept
+     * tagged. The upload answered, the move not, and the project closed: the
+     * next session asks the move — that file is the server's now — and, the
+     * server out of reach, keeps it again tagged as it was, not as what the
+     * index tells then.
+     */
+    public function testAMoveAskedAgainIsKeptAgainTaggedAsItWas(): void
+    {
+        $files = $this->files();
+        $files->poll();
+        $this->transport->hold = true;
+        $files->dumpFile($this->cache->path('docs/new.md'), content: 'mine');
+        $files->rename($this->cache->path('docs/new.md'), $this->cache->path('docs/new2.md'));
+        while ([] !== $this->transport->held && !\str_starts_with((string) \end($this->transport->calls), 'rename')) {
+            \array_shift($this->transport->held)(); // the upload answered — not the move
+        }
+        $files->close();
+        $this->transport->hold = false;
+        $this->transport->held = [];
+        $this->transport->down = 'Network is unreachable'; // down before it opens: what it asks again goes nowhere
+        $offline = $this->files();
+        $offline->poll();
+        $offline->close();
+        $this->transport->down = null;
+
+        $this->assertStringContainsString(
+            '"path":"docs/new.md","to":"docs/new2.md","dir":false,"over":null,"new":true',
+            (string) \file_get_contents($this->cache->path('.porta/remote-unsent-changes.jsonl')),
+        );
+    }
+
     /** A file never sent, moved: someone's made since at its old name is theirs, not moved — what is ours goes as new. */
     public function testSomeonesFileAtTheOldNameOfOneNeverSentIsNotMoved(): void
     {
