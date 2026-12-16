@@ -213,7 +213,7 @@ final class UnsentChangesTest extends TestCase
     {
         $asked = [];
         $this->changes()->open(
-            static function (string $from, string $to, ?array $over, bool $new) use (&$asked): void {
+            static function (string $from, string $to, ?array $over) use (&$asked): void {
                 $asked[] = ['move', $from, $to, $over];
             },
             static function (string $path, bool $dir) use (&$asked): void {

@@ -53,7 +53,7 @@ final class UnsentChanges
      * its way, asked again in the order it was made — each kept again as it
      * is queued.
      *
-     * @param \Closure(string, string, Over|null, bool): void $move from, to, what the server held there, its tag
+     * @param \Closure(string, string, Over|null): void $move   from, to, what the server held there
      * @param \Closure(string, bool): void              $remove what, whether a folder
      * @param \Closure(string): void                    $make
      * @param list<string>                              $new    what is still to be sent as new: a move tagged new — of
@@ -75,7 +75,7 @@ final class UnsentChanges
         JsonFile::writeLinesInProject($this->fs, $this->root, $before, []);
         foreach (self::ofWhatTheServerHas(\array_values(\array_filter($left)), $new) as $change) {
             match ($change['kind']) {
-                'move' => $move($change['path'], $change['to'], $change['over'], $change['new']),
+                'move' => $move($change['path'], $change['to'], $change['over']),
                 'remove' => $remove($change['path'], $change['dir']),
                 'make' => $make($change['path']),
             };

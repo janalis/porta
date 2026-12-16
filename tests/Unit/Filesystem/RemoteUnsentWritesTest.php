@@ -606,10 +606,10 @@ final class RemoteUnsentWritesTest extends TestCase
      * A file new here, moved before its upload answered: the move kept
      * tagged. The upload answered, the move not, and the project closed: the
      * next session asks the move — that file is the server's now — and, the
-     * server out of reach, keeps it again tagged as it was, not as what the
-     * index tells then.
+     * server out of reach, keeps it again untagged: a tag kept would drop the
+     * move once a save of it is marked new, leaving the old name there.
      */
-    public function testAMoveAskedAgainIsKeptAgainTaggedAsItWas(): void
+    public function testAMoveAskedAgainIsKeptAgainUntagged(): void
     {
         $files = $this->files();
         $files->poll();
@@ -629,7 +629,7 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->transport->down = null;
 
         $this->assertStringContainsString(
-            '"path":"docs/new.md","to":"docs/new2.md","dir":false,"over":null,"new":true',
+            '"path":"docs/new.md","to":"docs/new2.md","dir":false,"over":null,"new":false',
             (string) \file_get_contents($this->cache->path('.porta/remote-unsent-changes.jsonl')),
         );
     }
