@@ -3067,8 +3067,8 @@
         <target>לא ניתן לשנות את %file% בשרת: %error%</target>
       </trans-unit>
       <trans-unit id="1096">
-        <source>%file% changed on the server — save again to overwrite</source>
-        <target>%file% השתנה בשרת — שמרו שוב כדי לדרוס</target>
+        <source>%file% changed on the server — save again to overwrite, or Take the Server's Copy</source>
+        <target>%file% השתנה בשרת — שמרו שוב כדי לדרוס, או לקחת את העותק של השרת</target>
       </trans-unit>
       <trans-unit id="1097">
         <source>No enabled plugin opens %scheme%:// projects</source>
@@ -4085,6 +4085,22 @@
       <trans-unit id="1361">
         <source>Not replaced in %files%: they could not be fetched from the server</source>
         <target>לא הוחלף ב־%files%: לא ניתן היה להביא אותם מהשרת</target>
+      </trans-unit>
+      <trans-unit id="1362">
+        <source>Take the Server's Copy</source>
+        <target>לקחת את העותק של השרת</target>
+      </trans-unit>
+      <trans-unit id="1363">
+        <source>Your copy of %file% is dropped for the server's — Take the Server's Copy again to confirm</source>
+        <target>העותק שלכם של %file% יוחלף בזה של השרת — לקחת את העותק של השרת שוב כדי לאשר</target>
+      </trans-unit>
+      <trans-unit id="1364">
+        <source>%file% has nothing the server refused</source>
+        <target>ב-%file% אין דבר שהשרת דחה</target>
+      </trans-unit>
+      <trans-unit id="1365">
+        <source>No file is open</source>
+        <target>אין קובץ פתוח</target>
       </trans-unit>
     </body>
   </file>

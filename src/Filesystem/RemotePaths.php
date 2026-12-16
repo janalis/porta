@@ -661,6 +661,20 @@ final class RemotePaths
     }
 
     /**
+     * Whether $target is not sent: what only the target
+     * held, a folder copied over one holding more, which the server has and
+     * nothing was written to here since it last landed: the server has what
+     * is here, or more. Sent, a placeholder would empty the server's, and a
+     * copy fetched before would be checked against a stamp that may have moved.
+     *
+     * @param array<array-key, bool> $written {@see RemoteFilesystem}'s: what was written here, until it lands
+     */
+    public static function leftAsItIs(array $written, RemoteIndex $index, string $target, ?string $from): bool
+    {
+        return null !== $from && !\array_key_exists($target, $written) && null !== $index->get($target) && !\file_exists($from);
+    }
+
+    /**
      * $dir's entries, or false when it cannot be listed — quietly: macOS
      * refuses a folder its privacy settings guard though access() allows it.
      *

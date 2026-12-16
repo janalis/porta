@@ -3067,8 +3067,8 @@
         <target>Cannot change %file% on the server: %error%</target>
       </trans-unit>
       <trans-unit id="1096">
-        <source>%file% changed on the server — save again to overwrite</source>
-        <target>%file% changed on the server — save again to overwrite</target>
+        <source>%file% changed on the server — save again to overwrite, or Take the Server's Copy</source>
+        <target>%file% changed on the server — save again to overwrite, or Take the Server's Copy</target>
       </trans-unit>
       <trans-unit id="1097">
         <source>No enabled plugin opens %scheme%:// projects</source>
@@ -4085,6 +4085,22 @@
       <trans-unit id="1361">
         <source>Not replaced in %files%: they could not be fetched from the server</source>
         <target>Not replaced in %files%: they could not be fetched from the server</target>
+      </trans-unit>
+      <trans-unit id="1362">
+        <source>Take the Server's Copy</source>
+        <target>Take the Server's Copy</target>
+      </trans-unit>
+      <trans-unit id="1363">
+        <source>Your copy of %file% is dropped for the server's — Take the Server's Copy again to confirm</source>
+        <target>Your copy of %file% is dropped for the server's — Take the Server's Copy again to confirm</target>
+      </trans-unit>
+      <trans-unit id="1364">
+        <source>%file% has nothing the server refused</source>
+        <target>%file% has nothing the server refused</target>
+      </trans-unit>
+      <trans-unit id="1365">
+        <source>No file is open</source>
+        <target>No file is open</target>
       </trans-unit>
     </body>
   </file>

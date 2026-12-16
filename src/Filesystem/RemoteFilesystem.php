@@ -246,6 +246,29 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         return false;
     }
 
+    /**
+     * Drop what is here of $path for what the server has: a save of it the
+     * server refused, its own copy changed since ({@see conflict()}), is
+     * forgotten, and the server's fetched over it — the tab, saved, reloads
+     * with it. Only a conflict is dropped so, and only once $ask says yes: a
+     * save on its way, or anything else, is said to have nothing refused.
+     *
+     * @param \Closure(string): bool $ask the file, project-relative: whether to drop ours
+     */
+    public function takeTheirs(string $path, \Closure $ask): void
+    {
+        $relative = (string) $this->relative($path);
+        $refused = !\in_array(true, [!\array_key_exists($relative, $this->force), $this->queue->touches($relative)], strict: true);
+        \array_map(fn () => $this->notifier->flash($this->translator->trans('%file% has nothing the server refused', ['%file%' => \basename($path)])), \array_filter([!$refused]));
+        if (!$refused || !$ask($relative)) {
+            return;
+        }
+        unset($this->force[$relative], $this->unsent[$relative], $this->written[$relative]);
+        $this->marks->unsentWrites->save(\array_diff_key($this->written, $this->stubs));
+        $this->cellChanged();
+        $this->fetch($relative, static function (): void {}); // the reconciler reloads the tab as it lands
+    }
+
     /** $path's project-relative name when what is here of it is a placeholder, its content still on the server; else null. */
     private function placeholder(string $path): ?string
     {
@@ -1575,7 +1598,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // Theirs: the queue moves on first — a save of it queued already
         // was made before this was said, and is not sent over theirs.
         $answered(null);
-        $warning = $this->translator->trans('%file% changed on the server — save again to overwrite', ['%file%' => $now[0] ?? $relative]);
+        $warning = $this->translator->trans('%file% changed on the server — save again to overwrite, or Take the Server\'s Copy', ['%file%' => $now[0] ?? $relative]);
         \array_map(
             function (string $at) use ($warning): void {
                 $this->force[$at] ??= $this->saved; // the first warning standing: a save since it is to overwrite
@@ -1778,7 +1801,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
             return;
         }
-        if ($this->leftAsItIs($target, $from)) {
+        if (RemotePaths::leftAsItIs($this->written, $this->index, $target, $from)) {
             return;
         }
         // New until it lands. Only a new one is marked: a copy over a placeholder leaves it one till its copy lands.
@@ -1786,18 +1809,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // A copy of what was written here is of those bytes — refused or not —
         // never of the server's original (outside the project, or moved in: no placeholder).
         null !== $this->placeholder((string) $from) ? $this->copyOver((string) $this->relative((string) $from), $target) : $this->replace($target, (string) \file_get_contents($path));
-    }
-
-    /**
-     * Whether $target is not sent: what only the target
-     * held, a folder copied over one holding more, which the server has and
-     * nothing was written to here since it last landed: the server has what
-     * is here, or more. Sent, a placeholder would empty the server's, and a
-     * copy fetched before would be checked against a stamp that may have moved.
-     */
-    private function leftAsItIs(string $target, ?string $from): bool
-    {
-        return null !== $from && !\array_key_exists($target, $this->written) && null !== $this->index->get($target) && !\file_exists($from);
     }
 
     /** $target a copy of placeholder $source: what is there stays, with what was queued or refused of it, until it lands. */

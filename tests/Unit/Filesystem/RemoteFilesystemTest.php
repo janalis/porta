@@ -392,7 +392,7 @@ final class RemoteFilesystemTest extends TestCase
         $files->dumpFile($this->cache->path('README.md'), content: 'mine');
 
         $this->assertSame("# someone else, longer\n", \file_get_contents($this->server->path('README.md')), 'theirs is kept');
-        $this->assertSame('README.md changed on the server — save again to overwrite', $this->flashText($this->status));
+        $this->assertSame('README.md changed on the server — save again to overwrite, or Take the Server\'s Copy', $this->flashText($this->status));
 
         $files->dumpFile($this->cache->path('README.md'), content: 'mine');
 
@@ -1413,7 +1413,7 @@ final class RemoteFilesystemTest extends TestCase
 
         $files->dumpFile($this->cache->path('README.md'), content: 'mine');
 
-        $this->assertSame('README.md changed on the server — save again to overwrite', $this->flashText($this->status));
+        $this->assertSame('README.md changed on the server — save again to overwrite, or Take the Server\'s Copy', $this->flashText($this->status));
     }
 
     public function testWhatWasBeingReadWhenTheLinkWentIsReadOnceItIsBack(): void
@@ -1481,7 +1481,11 @@ final class RemoteFilesystemTest extends TestCase
         $this->assertSame("# hi\n", \file_get_contents($this->cache->path('COPY.md')));
         $this->server->write('COPY.md', content: 'theirs, and longer');
         $files->dumpFile($this->cache->path('COPY.md'), content: 'mine');
-        $this->assertSame('COPY.md changed on the server — save again to overwrite', $this->flashText($this->status), 'its stamp was kept: a change of theirs is seen, not overwritten');
+        $this->assertSame(
+            'COPY.md changed on the server — save again to overwrite, or Take the Server\'s Copy',
+            $this->flashText($this->status),
+            'its stamp was kept: a change of theirs is seen, not overwritten',
+        );
     }
 
     public function testARefusedFileInADirectoryTheServerLostIsKept(): void

@@ -94,7 +94,7 @@ final class RemoteRefusalsTest extends TestCase
         $this->transport->release();
 
         $this->assertSame('⇅ example.org', $files->statusCells()[0]->text, 'nothing kept under a path that is gone');
-        $this->assertSame('README.md changed on the server — save again to overwrite', $this->flashText($status), 'but said');
+        $this->assertSame('README.md changed on the server — save again to overwrite, or Take the Server\'s Copy', $this->flashText($status), 'but said');
         $this->assertFileDoesNotExist($this->server->path('README.md'), 'and its remove went');
     }
 

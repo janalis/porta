@@ -276,7 +276,10 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   there is a new file's.
 - An upload sends the stamp the file was fetched at. The transport refuses
   the write when the server's copy moved, the next save overwrites, and the
-  toast says so.
+  toast says so. Or `takeTheirs()` (Take the Server's Copy,
+  `Workbench/ServerCopyTaker`, asked twice) forgets the refused save and
+  fetches theirs over it. Offline, the fetch waits: the index still holds the
+  old stamp, so the next listing fetches theirs.
 - `pending()` counts what is unsent — queued, or refused and kept — and
   `UnsavedChangesGuard` makes quitting and switching ask twice on it. What
   was written here and not sent (`$written`) is kept past the session in

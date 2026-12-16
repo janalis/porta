@@ -3067,8 +3067,8 @@
         <target>サーバー上の %file% を変更できません: %error%</target>
       </trans-unit>
       <trans-unit id="1096">
-        <source>%file% changed on the server — save again to overwrite</source>
-        <target>サーバー上の %file% が変更されました — 上書きするにはもう一度保存してください</target>
+        <source>%file% changed on the server — save again to overwrite, or Take the Server's Copy</source>
+        <target>サーバー上の %file% が変更されました — 上書きするにはもう一度保存、または「サーバーのコピーを取得」</target>
       </trans-unit>
       <trans-unit id="1097">
         <source>No enabled plugin opens %scheme%:// projects</source>
@@ -4085,6 +4085,22 @@
       <trans-unit id="1361">
         <source>Not replaced in %files%: they could not be fetched from the server</source>
         <target>%files% では置換されませんでした：サーバーから取得できませんでした</target>
+      </trans-unit>
+      <trans-unit id="1362">
+        <source>Take the Server's Copy</source>
+        <target>サーバーのコピーを取得</target>
+      </trans-unit>
+      <trans-unit id="1363">
+        <source>Your copy of %file% is dropped for the server's — Take the Server's Copy again to confirm</source>
+        <target>%file% のあなたのコピーはサーバーのものに置き換えられます — 確定するにはもう一度「サーバーのコピーを取得」</target>
+      </trans-unit>
+      <trans-unit id="1364">
+        <source>%file% has nothing the server refused</source>
+        <target>%file% にサーバーが拒否したものはありません</target>
+      </trans-unit>
+      <trans-unit id="1365">
+        <source>No file is open</source>
+        <target>開いているファイルはありません</target>
       </trans-unit>
     </body>
   </file>

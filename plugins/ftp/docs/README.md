@@ -46,8 +46,9 @@ The project is kept in `~/.porta/remote/`, as a cache:
 - Porta re-lists, every few seconds, the directories holding your open files
   and the ones you expanded, so a file changed on the server reloads.
 
-Saves are refused when the file changed on the server since you fetched it,
-and saving again overwrites. Quitting while changes are still on their way
+Saves are refused when the file changed on the server since you fetched it:
+saving again overwrites, and **Take the Server's Copy** (from the command
+palette, pressed twice) drops yours for theirs. Quitting while changes are still on their way
 asks twice. The status bar shows the server, and `⇡2` while two changes are
 still on their way.
 

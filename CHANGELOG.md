@@ -5,6 +5,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Remote projects:** **Take the Server's Copy**, in the command palette. When
+  a save is refused because the file changed on the server, it drops your copy
+  for the server's, and the tab reloads with it. It asks first: press it twice.
+  Before, the only way out of the conflict was to save again and overwrite
+  theirs, and the refused save was offered again every session.
+
 ### Fixed
 
 - **Remote projects:** a file moved or deleted, or a folder made, is no longer
