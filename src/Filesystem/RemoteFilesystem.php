@@ -153,7 +153,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->queue = new ChangeQueue();
         $this->marks = new ChangeMarks($this->realRoot, $fs);
         \array_map($this->marks->refusedMoves->open(...), \array_filter([null !== $location->remote]));
-        // Written here and not sent when the session before ended: still the user's, sent by the first poll.
+        // Written here and not sent when the session before ended: still the user's, queued below.
         $this->written = \array_replace([], ...\array_map($this->marks->unsentWrites->open(...), \array_filter([null !== $location->remote]))); // a name of digits kept
         $this->order = new ListingOrder();
         $this->unwrittenNames = new UnwrittenNames();
@@ -174,6 +174,20 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             },
             $this->cellChanged(...),
         );
+        // What was written here and never sent by the session before — queued now, before anything this one changes,
+        // as a save of it is: against what the server had, before anything is listed, which would take it for the server's.
+        $before = RemotePaths::paths($this->written);
+        $here = \array_filter(
+            $before,
+            fn (string $relative): bool => !\in_array(false, [\is_file($this->absolute($relative)), !Files::throughLink($this->realRoot, $this->absolute($relative))], strict: true),
+        );
+        $this->written = \array_diff_key($this->written, \array_flip(\array_diff($before, $here))); // gone from here since: nothing to send
+        // Not one unreadable here, which is not nothing: kept till a session can read it.
+        $sent = \array_filter($here, fn (string $relative): bool => \is_readable($this->absolute($relative)));
+        // Not in the index — lost: nothing to check it against — sent only where the server holds nothing, never over what it has now.
+        $this->written = \array_replace($this->written, \array_fill_keys(\array_filter($sent, fn (string $relative): bool => null === $this->index->get($relative)), value: true));
+        $this->marks->unsentWrites->save($this->written);
+        \array_map(fn (string $relative) => $this->upload($relative, (string) Files::tryRead($this->absolute($relative))), $sent);
     }
 
     /** The project is closing: whatever the transport has in flight is not waited for. */
@@ -2014,22 +2028,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if (null === $this->transport && null !== $spec) {
             $this->transport = $this->transports->remoteTransport($spec);
             $this->transport?->onRetry($this->reconnect(...));
-            // What was written here and never sent by the session before — queued now, as a save of it is: against what
-            // the server had, before anything is listed, which would take it for the server's. Behind what this session
-            // changed before there was a server, held till now: run again then, in the order it was made.
-            $before = \array_merge([], ...\array_map(fn (): array => RemotePaths::paths($this->written), \array_filter([null !== $this->transport])));
-            $here = \array_filter(
-                $before,
-                fn (string $relative): bool => !\in_array(false, [\is_file($this->absolute($relative)), !Files::throughLink($this->realRoot, $this->absolute($relative))], strict: true),
-            );
-            $this->written = \array_diff_key($this->written, \array_flip(\array_diff($before, $here))); // gone from here since: nothing to send
-            // Not a copy's stub, which its copy fills; nor one unreadable here, which is not nothing: kept till it can be read.
-            $sent = \array_filter($here, fn (string $relative): bool => !\in_array(false, [!\array_key_exists($relative, $this->stubs), \is_readable($this->absolute($relative))], strict: true));
-            // Nothing left to check it against — the index lost: sent only where the server holds nothing, never over what it has now.
-            $this->written = \array_replace($this->written, \array_fill_keys(\array_filter($sent, fn (string $relative): bool => null === $this->index->stamp($relative)), value: true));
-            $this->marks->unsentWrites->save(\array_diff_key($this->written, $this->stubs));
-            \array_map(fn (string $relative) => $this->upload($relative, (string) Files::tryRead($this->absolute($relative))), $sent);
-            $this->queue->resume(); // none yet: run again, held again
+            $this->queue->resume(); // what was changed before there was one, held till now: run again — none yet, held again
         }
 
         return $this->transport;

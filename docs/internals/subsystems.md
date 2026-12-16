@@ -281,19 +281,21 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   `UnsavedChangesGuard` makes quitting and switching ask twice on it. What
   was written here and not sent (`$written`) is kept past the session in
   `.porta/remote-unsent.json` (`Filesystem/UnsentWrites`; a name that is not
-  UTF-8 is not, as the index keeps none). As soon as a session has a
-  transport, an upload of each one still a file here — not through a link —
-  is queued, before any listing, which would take the user's bytes for the
-  server's; against the index's stamp, so a copy changed there since is a
-  conflict — with no stamp left (the index lost), only where the server holds
-  nothing. Not a copy's stub, which is no one's bytes (never kept: its copy is
-  lost with the session), nor one unreadable here, kept till a session reads it.
-  Unsent moves, removes, makes and copies are not kept past the session.
+  UTF-8 is not, as the index keeps none). As the next session opens, an
+  upload of each one still a file here — not through a link — is queued,
+  before anything that session changes, so a move of it goes after it; and
+  before any listing, which would take the user's bytes for the server's.
+  Against the index's stamp, so a copy changed there since is a conflict — one
+  the index lost, only where the server holds nothing. Not one unreadable
+  here: kept till a session reads it. Nor a copy's stub, which is no one's
+  bytes: never kept. Unsent moves, removes, makes and copies are not kept
+  past the session.
 - A change made before any plugin gives the transport is not let go: the
   queue **holds** it (`ChangeQueue::hold()`), and every change behind it,
   till the first transport resumes it — let go, the server kept what was
   moved or removed, and its next listing put it back. With no plugin for the
-  scheme at all, they stay pending: counted, and asked about on quit.
+  scheme at all, they stay pending: counted, asked about on quit, and an
+  update restart waits for them — as for a refused change, which it would lose.
 - Each change is numbered (`Filesystem/ChangeMarks`), and what is asked of
   the server carries the number it was asked at. A listing that answers after
   a change of ours in its folder, or a move of a folder above it, is dropped

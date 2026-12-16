@@ -336,6 +336,40 @@ final class RemoteUnsentWritesTest extends TestCase
     }
 
     /**
+     * New, left unsent, then moved before there is a server: sent first —
+     * the session before saved it first — then moved, not moved where the
+     * server has nothing to move.
+     */
+    public function testANewOneLeftUnsentThenMovedIsSentFirst(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('x.md'), content: 'mine'), 'Network is unreachable');
+        $this->status->flash('', seconds: 0.0); // what the session before said
+        [$files, $plugin] = $this->beforeAnyPlugin();
+        $files->rename($this->cache->path('x.md'), $this->cache->path('y.md'));
+
+        $plugin->transport = $this->transport;
+        for ($poll = 0; $poll < 4; ++$poll) {
+            $files->poll();
+        }
+
+        $this->assertSame('mine', \file_get_contents($this->server->path('y.md')));
+        $this->assertFileDoesNotExist($this->server->path('x.md'));
+        $this->assertSame(0, $files->pending());
+        $this->assertSame('', $this->flashText($this->status), 'nothing to say');
+    }
+
+    /** Written over one never fetched — in the index, with no stamp: sent as a save of it is, not refused as new. */
+    public function testOneNeverFetchedWrittenOverIsSentAsASaveIs(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('README.md'), content: 'mine'), 'Network is unreachable');
+
+        $files = $this->nextSession();
+
+        $this->assertSame('mine', \file_get_contents($this->server->path('README.md')));
+        $this->assertSame(0, $files->pending());
+    }
+
+    /**
      * The project opened before any plugin gives the server, and the plugin
      * that gives it once its transport is set.
      *
