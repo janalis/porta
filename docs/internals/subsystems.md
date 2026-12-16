@@ -285,8 +285,9 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   makes not answered yet (`.porta/remote-unsent-changes.jsonl`,
   `Filesystem/UnsentChanges`), each kept as it is queued and let go as it is
   answered — a removal of a file never sent is not, the server never had it.
-  A move of one is asked again all the same (its upload may have landed, the
-  answer lost); refused, it is no news, and the file goes as new where it is.
+  A move of one is asked again only where the server has, at its old name, a
+  file of the size here (its upload landed, the answer lost); nothing there,
+  or someone else's, nothing is moved and the file goes as new where it is.
   Both are JSON lines, a line per change, so a thousand folders made cost a
   thousand lines, not a thousand rewrites of a growing file (a build before
   kept each as one `.json` document: read once, and removed).

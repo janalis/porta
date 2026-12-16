@@ -442,6 +442,32 @@ final class RefusedMoves
     }
 
     /**
+     * $move — or, $size told, only where the server has at $source a file of
+     * that size: the upload of it the session before sent, its answer lost.
+     * Nothing there, or something else — someone's made since — there is
+     * nothing of ours to move: answered as done, and the file goes as new
+     * where it is. Why the server cannot be asked is the move's refusal.
+     *
+     * @param \Closure(RemoteTransport, \Closure(?string): void): void $move
+     *
+     * @return \Closure(RemoteTransport, \Closure(?string): void): void
+     */
+    public static function ifSent(\Closure $move, string $source, ?int $size): \Closure
+    {
+        return (
+            null === $size
+                ? $move
+                : static function (RemoteTransport $transport, \Closure $answered) use ($move, $source, $size): void {
+                    self::ask($transport, $source, static fn (RemoteEntry|string|null $there) => match (true) {
+                        \is_string($there) => $answered($there),
+                        $there instanceof RemoteEntry && !$there->isDir && $size === $there->stamp->size => $move($transport, $answered),
+                        default => $answered(null),
+                    });
+                }
+        );
+    }
+
+    /**
      * What the server has at $path, as its folder's listing says: null for nothing — or why that cannot be told.
      *
      * @param \Closure(RemoteEntry|string|null): void $told

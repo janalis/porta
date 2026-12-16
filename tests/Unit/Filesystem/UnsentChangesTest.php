@@ -35,7 +35,7 @@ final class UnsentChangesTest extends TestCase
         $changes->answered(5);
         $changes->answered(4); // none kept at 4: nothing changes
 
-        $this->assertSame([['move', '0', 'docs/b.md', self::MOVE['over'], false], ['make', 'new']], $this->asked());
+        $this->assertSame([['move', '0', 'docs/b.md', self::MOVE['over'], null], ['make', 'new']], $this->asked());
         $changes->answered(2);
         $changes->answered(9);
         $this->assertFileDoesNotExist($this->cache->path(self::FILE));
@@ -55,12 +55,15 @@ final class UnsentChangesTest extends TestCase
     /**
      * Asked again, a move of what is still to be sent as new — by the name it
      * has after the moves that follow — is asked as one the server may never
-     * have had. A name used again after its file moved away, or was removed,
-     * is another file: what moved there before is the server's.
+     * have had: with the size of the file here by that name, which its upload
+     * had (none here: one no file has). A name used again after its file
+     * moved away, or was removed, is another file: what moved there before
+     * is the server's.
      */
     public function testAMoveOfWhatTheServerMayNeverHaveHadIsAskedAsSuch(): void
     {
         $changes = $this->changes();
+        $this->cache->write('new3.md', content: 'mine!');
         $move = static fn (string $from, string $to): array => ['path' => $from, 'to' => $to] + self::MOVE;
         foreach ([
             $move('new.md', to: 'new2.md'),
@@ -75,12 +78,12 @@ final class UnsentChangesTest extends TestCase
 
         $this->assertSame(
             [
-                ['move',   'new.md',  'new2.md', true],
-                ['move',   'new2.md', 'new3.md', true],
-                ['move',   'a.md',    'b.md',    false],
-                ['move',   'b.md',    'c.md',    false],
+                ['move',   'new.md',  'new2.md', 5],
+                ['move',   'new2.md', 'new3.md', 5],
+                ['move',   'a.md',    'b.md',    null],
+                ['move',   'b.md',    'c.md',    null],
                 ['remove', 'd.md',    false],
-                ['move',   'x.md',    'd.md',    false],
+                ['move',   'x.md',    'd.md',    null],
             ],
             \array_map(static fn (array $asked): array => [...\array_slice($asked, offset: 0, length: 3), ...\array_slice($asked, offset: 4)], $this->asked('new3.md', 'b.md', 'x.md')),
         );
@@ -148,7 +151,7 @@ final class UnsentChangesTest extends TestCase
         );
         $this->cache->write(self::FILE, content: \implode("\n", [...$lines, '{"answered": 99}', 'cut sho'])."\n");
 
-        $this->assertSame([['move', 'a.md', 'b.md', null, false]], $this->asked(), 'what it lacks is the default; an over that is not one, none');
+        $this->assertSame([['move', 'a.md', 'b.md', null, null]], $this->asked(), 'what it lacks is the default; an over that is not one, none');
         $this->cache->write(self::FILE, content: 'not json');
         $this->assertSame([], $this->asked());
     }
@@ -208,8 +211,8 @@ final class UnsentChangesTest extends TestCase
     {
         $asked = [];
         $this->changes()->open(
-            static function (string $from, string $to, ?array $over, bool $mayBeNothing) use (&$asked): void {
-                $asked[] = ['move', $from, $to, $over, $mayBeNothing];
+            static function (string $from, string $to, ?array $over, ?int $size) use (&$asked): void {
+                $asked[] = ['move', $from, $to, $over, $size];
             },
             static function (string $path, bool $dir) use (&$asked): void {
                 $asked[] = ['remove', $path, $dir];
