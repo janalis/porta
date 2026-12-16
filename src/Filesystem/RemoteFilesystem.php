@@ -187,7 +187,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         \array_map(
             fn () => $this->marks->unsentChanges->open(
                 /** @param array{dir: bool, size: int, mtime: int, fetched: bool}|null $over */
-                function (string $from, string $to, ?array $over, ?int $size) use (&$remade): void {
+                function (string $from, string $to, ?array $over) use (&$remade): void {
                     \array_map(
                         fn (string $made) => $this->index->move($made, $to.\substr($made, \strlen($from))),
                         \array_filter(RemotePaths::paths(\array_filter($remade)), static fn (string $made): bool => null !== RemoteIndex::moved($made, $from, $to)),
@@ -196,14 +196,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $this->index->save();
                     // As rename() does: a make asked again of the old name is listed where the move took it.
                     $this->listed = RemotePaths::movedKeys($this->listed, $from, $to);
-                    $this->moveThere($from, $to, $over, $size);
+                    $this->moveThere($from, $to, $over);
                 },
                 $this->removeRemote(...),
                 function (string $path) use (&$remade): void {
                     $remade[$path] = !$this->index->isFolder($path);
                     $this->mkdirs($path);
                 },
-                RemotePaths::paths(\array_filter($written)), // the index lost, a file of the server's is marked new too
+                RemotePaths::paths(\array_filter($written)),
             ),
             \array_filter([null !== $location->remote]),
         );
@@ -457,12 +457,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
 
     /**
      * The move of $source to $target, made here, sent: $over what the server was known to hold at $target. One the
-     * session before kept, of a file it may never have sent — or sent, its answer lost — only where the server has
-     * a file of $size there ({@see RefusedMoves::ifSent()}).
+     * session before kept is tagged new where what moved was still to be sent as new: not asked again while it is.
      *
      * @param array{dir: bool, size: int, mtime: int, fetched: bool}|null $over
      */
-    private function moveThere(string $source, string $target, ?array $over, ?int $size = null): void
+    private function moveThere(string $source, string $target, ?array $over): void
     {
         $queuedAt = $this->marks->count();
         // Not settled() — a rename moves the server's file, it does not send what the server refused of it: that
@@ -477,7 +476,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->force = RemotePaths::withoutEach($this->force, \array_values(\array_filter([$now], \is_string(...))));
             $this->keep($target, $now, $why);
         };
-        $this->change($target, RefusedMoves::ifSent($move, $source, $size), $refused, $source, [['kind' => 'move', 'path' => $source, 'to' => $target, 'dir' => false, 'over' => $over]]);
+        $this->change($target, $move, $refused, $source, [[
+            'kind' => 'move',
+            'path' => $source,
+            'to' => $target,
+            'dir' => false,
+            'over' => $over,
+            'new' => RemotePaths::isNew($this->written, $target),
+        ]]);
     }
 
     #[\Override]
@@ -1671,7 +1677,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 $this->keep($relative, $now, $why);
             },
             null,
-            [['kind' => 'make', 'path' => $relative, 'to' => '', 'dir' => true, 'over' => null]],
+            [['kind' => 'make', 'path' => $relative, 'to' => '', 'dir' => true, 'over' => null, 'new' => false]],
         );
     }
 
@@ -1696,7 +1702,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             },
             null,
             // Kept past the session — not one never sent, which the server never had.
-            \array_values(\array_filter([['kind' => 'remove', 'path' => $relative, 'to' => '', 'dir' => $isDir, 'over' => null]], static fn (): bool => !$new)),
+            \array_values(\array_filter([['kind' => 'remove', 'path' => $relative, 'to' => '', 'dir' => $isDir, 'over' => null, 'new' => false]], static fn (): bool => !$new)),
         );
     }
 
@@ -1938,7 +1944,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * @param \Closure(RemoteTransport, \Closure(?string): void): void $attempt
      * @param \Closure(string, ?string): void                          $refused why, and where the path is now — null once gone
      * @param string|null                                              $from    a rename's other side, whose folder it changes too
-     * @param list<array{kind: 'move'|'remove'|'make', path: string, to: string, dir: bool, over: array{dir: bool, size: int, mtime: int, fetched: bool}|null}> $kept
+     * @param list<array{kind: 'move'|'remove'|'make', path: string, to: string, dir: bool, over: array{dir: bool, size: int, mtime: int, fetched: bool}|null, new: bool}> $kept
      *                                                                                                                                                       what of it is kept till answered, past the session ({@see UnsentChanges})
      */
     private function change(string $relative, \Closure $attempt, \Closure $refused, ?string $from = null, array $kept = []): void

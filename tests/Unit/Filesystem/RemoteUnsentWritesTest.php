@@ -9,7 +9,6 @@ use Porta\Editor\BufferManager;
 use Porta\Filesystem\ProjectLocation;
 use Porta\Filesystem\RemoteFilesystem;
 use Porta\Filesystem\RemoteSpec;
-use Porta\Filesystem\RemoteStamp;
 use Porta\Filesystem\RemoteTransport;
 use Porta\Filesystem\RemoteTransportSource;
 use Porta\I18n\Translator;
@@ -525,8 +524,13 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertGreaterThan(0, $files->pending());
     }
 
-    /** As above, but the upload reached the server and its answer was lost: the move moves it, nothing left behind. */
-    public function testAMoveOfAFileSentItsAnswerLostMovesIt(): void
+    /**
+     * As above, but the upload reached the server and its answer was lost:
+     * the move is not asked — whose file stands at the old name cannot be
+     * told — and ours goes as new where it is. A copy of ours is left there,
+     * the server's to show: nothing lost, nobody else's moved.
+     */
+    public function testAMoveOfAFileSentItsAnswerLostLeavesACopyOfOurs(): void
     {
         $this->unsent(function (RemoteFilesystem $files): void {
             $files->dumpFile($this->cache->path('docs/new.md'), content: 'mine');
@@ -538,24 +542,20 @@ final class RemoteUnsentWritesTest extends TestCase
         $files = $this->nextSession();
 
         $this->assertSame('mine', \file_get_contents($this->server->path('docs/new2.md')));
-        $this->assertFileDoesNotExist($this->server->path('docs/new.md'), 'no copy left behind');
+        $this->assertSame('mine', \file_get_contents($this->server->path('docs/new.md')), 'a copy of ours');
         $this->assertSame(0, $files->pending());
     }
 
-    /** As above, the move refused all the same: that is news, said — not a rename turned into a copy unseen. */
-    public function testAMoveOfAFileSentItsAnswerLostRefusedIsSaid(): void
+    /** A file of the server's moved, kept: asked again even where its new name is marked new since — the index lost. */
+    public function testAKeptMoveOfTheServersFileIsAskedThoughMarkedNewSince(): void
     {
-        $this->unsent(function (RemoteFilesystem $files): void {
-            $files->dumpFile($this->cache->path('docs/new.md'), content: 'mine');
-            $files->rename($this->cache->path('docs/new.md'), $this->cache->path('docs/new2.md'));
-        }, 'Network is unreachable');
-        $this->server->write('docs/new.md', content: 'mine');
-        $this->status->flash('', seconds: 0.0);
-        $this->transport->fail['docs/new.md docs/new2.md'] = 'Permission denied';
+        $this->unsent(fn (RemoteFilesystem $files) => $files->rename($this->cache->path('README.md'), $this->cache->path('READ.md')), 'Network is unreachable');
+        \file_put_contents($this->cache->path('.porta/remote-unsent.jsonl'), data: '{"path": "READ.md", "new": true}'."\n", flags: \FILE_APPEND);
 
         $this->nextSession();
 
-        $this->assertSame('Cannot change docs/new2.md on the server: Permission denied', $this->flashText($this->status));
+        $this->assertContains('rename README.md READ.md', $this->transport->calls);
+        $this->assertFileDoesNotExist($this->server->path('README.md'), 'moved, not left beside a copy');
     }
 
     /** A file never sent, moved: someone's made since at its old name is theirs, not moved — what is ours goes as new. */
@@ -573,7 +573,7 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertSame('mine', \file_get_contents($this->server->path('docs/new2.md')));
     }
 
-    /** A folder someone made at the old name of one never sent is not it, whatever size its listing gives. */
+    /** A folder someone made at the old name of one never sent is theirs: not moved. */
     public function testSomeonesFolderAtTheOldNameOfOneNeverSentIsNotMoved(): void
     {
         $this->unsent(function (RemoteFilesystem $files): void {
@@ -581,26 +581,10 @@ final class RemoteUnsentWritesTest extends TestCase
             $files->rename($this->cache->path('docs/new.md'), $this->cache->path('docs/new2.md'));
         }, 'Network is unreachable');
         $this->server->write('docs/new.md/theirs.md', content: 'theirs');
-        $this->transport->listedAs['docs/new.md'] = new RemoteStamp(\strlen('mine'), mtime: 0);
 
         $this->nextSession();
 
         $this->assertSame('theirs', \file_get_contents($this->server->path('docs/new.md/theirs.md')));
-    }
-
-    /** Whether the server has what may never have been sent cannot be told: the move is refused, and said — not taken for done. */
-    public function testAMoveOfOneMaybeSentWhoseFolderCannotBeListedIsSaid(): void
-    {
-        $this->unsent(function (RemoteFilesystem $files): void {
-            $files->dumpFile($this->cache->path('docs/new.md'), content: 'mine');
-            $files->rename($this->cache->path('docs/new.md'), $this->cache->path('docs/new2.md'));
-        }, 'Network is unreachable');
-        $this->status->flash('', seconds: 0.0);
-        $this->transport->fail['docs'] = 'Permission denied';
-
-        $this->nextSession();
-
-        $this->assertSame('Cannot change docs/new2.md on the server: Permission denied', $this->flashText($this->status));
     }
 
     /** Made then moved, kept: asked again, the old name is never listed after — it is where the move took it. */

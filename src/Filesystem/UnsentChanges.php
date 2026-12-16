@@ -28,7 +28,7 @@ use Symfony\Component\Filesystem\Filesystem;
  * no file while nothing is on its way.
  *
  * @psalm-type Over = array{dir: bool, size: int, mtime: int, fetched: bool}
- * @psalm-type Change = array{kind: 'move'|'remove'|'make', path: string, to: string, dir: bool, over: Over|null}
+ * @psalm-type Change = array{kind: 'move'|'remove'|'make', path: string, to: string, dir: bool, over: Over|null, new: bool}
  */
 final class UnsentChanges
 {
@@ -53,14 +53,12 @@ final class UnsentChanges
      * its way, asked again in the order it was made — each kept again as it
      * is queued.
      *
-     * @param \Closure(string, string, Over|null, int|null): void $move   from, to, what the server held there — and, of
-     *                                                                   what it may never have had, the size its upload
-     *                                                                   has, had it landed
-     * @param \Closure(string, bool): void                    $remove what, whether a folder
-     * @param \Closure(string): void                          $make
-     * @param list<string>                                    $new    what is still to be sent as new: a move that ends
-     *                                                                there may be of what never reached the server —
-     *                                                                or did, its answer lost
+     * @param \Closure(string, string, Over|null): void $move   from, to, what the server held there
+     * @param \Closure(string, bool): void              $remove what, whether a folder
+     * @param \Closure(string): void                    $make
+     * @param list<string>                              $new    what is still to be sent as new: a move tagged new — of
+     *                                                          what was to be sent as new when it was made — that ends
+     *                                                          there moved what the server never had, and is not asked
      */
     public function open(\Closure $move, \Closure $remove, \Closure $make, array $new = []): void
     {
@@ -75,10 +73,9 @@ final class UnsentChanges
         // Each is kept again, by its number now, as it is queued — the file not removed: written whole by the next.
         $this->behind = !JsonFile::writeLinesInProject($this->fs, $this->root, $file, []);
         JsonFile::writeLinesInProject($this->fs, $this->root, $before, []);
-        $mayBeNothing = self::mayBeNothing(\array_values(\array_filter($left)), $new);
-        foreach (\array_values(\array_filter($left)) as $at => $change) {
+        foreach (self::ofWhatTheServerHas(\array_values(\array_filter($left)), $new) as $change) {
             match ($change['kind']) {
-                'move' => $move($change['path'], $change['to'], $change['over'], self::size($this->root, $mayBeNothing[$at] ?? null)),
+                'move' => $move($change['path'], $change['to'], $change['over']),
                 'remove' => $remove($change['path'], $change['dir']),
                 'make' => $make($change['path']),
             };
@@ -122,6 +119,8 @@ final class UnsentChanges
         $to = $change['to'] ?? '';
         // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
         $dir = $change['dir'] ?? false;
+        // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
+        $new = $change['new'] ?? false;
         $over = self::over($change['over'] ?? null);
         $valid =
             \in_array($kind, ['move', 'remove', 'make'], strict: true)
@@ -129,9 +128,10 @@ final class UnsentChanges
             && RemotePaths::syncable($path)
             && \is_string($to)
             && ('move' !== $kind || RemotePaths::syncable($to))
-            && \is_bool($dir);
+            && \is_bool($dir)
+            && \is_bool($new);
 
-        return $valid ? ['kind' => $kind, 'path' => $path, 'to' => $to, 'dir' => $dir, 'over' => $over] : null;
+        return $valid ? ['kind' => $kind, 'path' => $path, 'to' => $to, 'dir' => $dir, 'over' => $over, 'new' => $new] : null;
     }
 
     /** @return Over|null */
@@ -206,34 +206,30 @@ final class UnsentChanges
     }
 
     /**
-     * Of $changes, the moves — by place — of what may never have reached the
-     * server, with the name it is to be sent as: one whose name, through the
-     * moves after it, is one $new still to be sent as new. Read from the last back: before a move its target's
-     * name was its source's; before a removal, the name held something else.
+     * $changes without each move of what the server never had: one tagged
+     * new as it was made, whose name, through the moves after it, is one
+     * $new still to be sent as new — its upload never answered. Read from
+     * the last back: before a move its target's name was its source's;
+     * before a removal, the name held something else. One that was sent,
+     * its answer lost, is left where it went: a copy of ours, not a loss.
      *
      * @param list<Change> $changes
      * @param list<string> $new
      *
-     * @return array<int, string>
+     * @return list<Change>
      */
-    private static function mayBeNothing(array $changes, array $new): array
+    private static function ofWhatTheServerHas(array $changes, array $new): array
     {
-        $fresh = \array_combine($new, $new);
-        $places = [];
-        foreach (\array_reverse($changes, preserve_keys: true) as $at => $change) {
+        $fresh = \array_fill_keys($new, value: true);
+        $asked = [];
+        foreach (\array_reverse($changes) as $change) {
             $moved = 'move' === $change['kind'];
-            $sentAs = $fresh[$change['to']] ?? null; // only a move goes to a name: the others' is ''
+            $nothing = $change['new'] && \array_key_exists($change['to'], $fresh); // only a move goes to a name: the others' is ''
             $fresh = RemotePaths::without($fresh, $change['path']);
             $fresh = $moved ? RemotePaths::movedKeys($fresh, $change['to'], $change['path']) : $fresh;
-            null === $sentAs ? null : ($places[$at] = $sentAs);
+            $nothing ? null : \array_unshift($asked, $change);
         }
 
-        return $places;
-    }
-
-    /** The size of the file at $relative under $root — none for no name; -1, which no file has, for none there. */
-    private static function size(string $root, ?string $relative): ?int
-    {
-        return null === $relative ? null : (int) (\is_file($root.'/'.$relative) ? \filesize($root.'/'.$relative) : -1);
+        return $asked;
     }
 }
