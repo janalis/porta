@@ -2124,16 +2124,16 @@
         },
         {
             "name": "symfony/tui",
-            "version": "v8.2.1",
+            "version": "v8.2.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/tui.git",
-                "reference": "ea0e2f1055779bf603d7dea823a133cd96e6d0d2"
+                "reference": "948982c96d82beba9139819ad58058f9ea799fae"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/tui/zipball/ea0e2f1055779bf603d7dea823a133cd96e6d0d2",
-                "reference": "ea0e2f1055779bf603d7dea823a133cd96e6d0d2",
+                "url": "https://api.github.com/repos/symfony/tui/zipball/948982c96d82beba9139819ad58058f9ea799fae",
+                "reference": "948982c96d82beba9139819ad58058f9ea799fae",
                 "shasum": ""
             },
             "require": {
@@ -2179,7 +2179,7 @@
                 "tui"
             ],
             "support": {
-                "source": "https://github.com/symfony/tui/tree/v8.2.1"
+                "source": "https://github.com/symfony/tui/tree/v8.2.2"
             },
             "funding": [
                 {
@@ -2199,8 +2199,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-10T11:05:09+00:00",
-            "published-time": "2026-12-10T12:19:41+00:00"
+            "time": "2026-12-15T18:50:07+00:00",
+            "published-time": "2026-12-16T08:39:42+00:00"
         },
         {
             "name": "symfony/var-exporter",
