@@ -148,6 +148,19 @@ final class ServerCopyTakerTest extends TestCase
         $this->assertSame(0, $next->pending());
     }
 
+    /** Taken, theirs refused as it is fetched: nothing here was emptied before theirs came — what is here stays. */
+    public function testWhatIsHereStaysWhenTheirsIsRefused(): void
+    {
+        $this->server->write('NOTES.md', content: "theirs, made meanwhile\n");
+        $this->files->dumpFile($this->cache->path('NOTES.md'), content: 'mine, new');
+        $this->buffers->open($this->cache->path('NOTES.md'), content: 'mine, new');
+        $this->transport->fail['NOTES.md'] = 'Permission denied';
+        $this->taker->take();
+        $this->taker->take();
+
+        $this->assertSame('mine, new', \file_get_contents($this->cache->path('NOTES.md')));
+    }
+
     public function testAPressAfterTheWindowAsksAgain(): void
     {
         $this->conflict();
