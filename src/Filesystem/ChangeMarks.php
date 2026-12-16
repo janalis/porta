@@ -123,10 +123,9 @@ final class ChangeMarks
     public function whereNow(string $relative, int $asked): ?string
     {
         $now = $relative;
-        // Most answers come back with no move since: none of them is walked.
-        $since = $asked >= ($this->moves[\array_key_last($this->moves) ?? 0][0] ?? 0) ? [] : $this->moves;
-        foreach ($since as [$at, $from, $to]) {
-            $moved = null === $now || $at <= $asked ? null : RemoteIndex::moved($now, $from, $to ?? $from);
+        // Only the moves since: found by halves, numbered in order — a long session's thousands are not walked by each answer.
+        foreach (\array_slice($this->moves, self::firstAfter($this->moves, $asked)) as [, $from, $to]) {
+            $moved = null === $now ? null : RemoteIndex::moved($now, $from, $to ?? $from);
             $now = match (true) {
                 null === $moved => $now,
                 null === $to => null, // removed, or moved over
@@ -145,6 +144,22 @@ final class ChangeMarks
     public function overtaken(string $relative, int $asked): bool
     {
         return $relative !== $this->whereNow($relative, $asked) || ($this->queuedAt[$relative] ?? 0) > $asked;
+    }
+
+    /**
+     * Where in $moves the first numbered after $asked is: the count of them, none is.
+     *
+     * @param list<array{int, string, string|null}> $moves
+     */
+    private static function firstAfter(array $moves, int $asked): int
+    {
+        [$low, $high] = [0, \count($moves)];
+        while ($low < $high) {
+            $middle = \intdiv($low + $high, num2: 2);
+            [$low, $high] = $moves[$middle][0] > $asked ? [$low, $middle] : [$middle + 1, $high];
+        }
+
+        return $low;
     }
 
     private static function parent(string $relative): string
