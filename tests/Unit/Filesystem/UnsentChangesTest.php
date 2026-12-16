@@ -52,6 +52,38 @@ final class UnsentChangesTest extends TestCase
         $this->assertSame([], $this->asked());
     }
 
+    /**
+     * Asked again, a move of what is still to be sent as new — by the name it
+     * has after the moves that follow — is not: the server never had it. A
+     * name used again after its file moved away, or was removed, is another
+     * file: what moved there before is the server's, and moves.
+     */
+    public function testAMoveOfWhatTheServerNeverHadIsNotAsked(): void
+    {
+        $changes = $this->changes();
+        $move = static fn (string $from, string $to): array => ['path' => $from, 'to' => $to] + self::MOVE;
+        foreach ([
+            $move('new.md', to: 'new2.md'),
+            $move('new2.md', to: 'new3.md'),
+            $move('a.md', to: 'b.md'),
+            $move('b.md', to: 'c.md'),
+            ['path' => 'd.md', 'dir' => false] + self::REMOVE,
+            $move('x.md', to: 'd.md'),
+        ] as $number => $change) {
+            $changes->queued($number + 1, $change);
+        }
+
+        $this->assertSame(
+            [
+                ['move',   'a.md', 'b.md'],
+                ['move',   'b.md', 'c.md'],
+                ['remove', 'd.md', false],
+                ['move',   'x.md', 'd.md'],
+            ],
+            \array_map(static fn (array $asked): array => \array_slice($asked, offset: 0, length: 3), $this->asked('new3.md', 'b.md', 'x.md')),
+        );
+    }
+
     /** Kept by the build just before, as lines under the old name: asked first, once. */
     public function testWhatTheBuildJustBeforeKeptAsLinesIsAskedFirstOnce(): void
     {
@@ -170,7 +202,7 @@ final class UnsentChangesTest extends TestCase
      *
      * @return list<list<mixed>>
      */
-    private function asked(): array
+    private function asked(string ...$new): array
     {
         $asked = [];
         $this->changes()->open(
@@ -183,6 +215,7 @@ final class UnsentChangesTest extends TestCase
             static function (string $path) use (&$asked): void {
                 $asked[] = ['make', $path];
             },
+            \array_values($new),
         );
 
         return $asked;

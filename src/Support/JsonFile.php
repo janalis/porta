@@ -126,7 +126,8 @@ final class JsonFile
             $here = \is_dir($root) && !Files::throughLink($root, $path);
             $here ? $fs->mkdir(\dirname($path)) : null;
 
-            return $here && false !== \file_put_contents($path, $bytes, flags: \FILE_APPEND | \LOCK_EX);
+            // Cut short — the disk full — is not written: the next line would be glued to the cut one, both lost.
+            return $here && \strlen($bytes) === \file_put_contents($path, $bytes, flags: \FILE_APPEND | \LOCK_EX);
         } catch (\JsonException|IOExceptionInterface) {
             return false;
         } finally {

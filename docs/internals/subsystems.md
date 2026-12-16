@@ -284,7 +284,9 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   UTF-8 is not, as the index keeps none). So are the moves, removals and
   makes not answered yet (`.porta/remote-unsent-changes.jsonl`,
   `Filesystem/UnsentChanges`), each kept as it is queued and let go as it is
-  answered — a removal of a file never sent is not, the server never had it.
+  answered — a removal of a file never sent is not, the server never had it,
+  and a move of one is dropped as the next session opens (its upload goes
+  under the name it has now).
   Both are JSON lines, a line per change, so a thousand folders made cost a
   thousand lines, not a thousand rewrites of a growing file (a build before
   kept each as one `.json` document: read once, and removed).

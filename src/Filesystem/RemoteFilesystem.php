@@ -194,6 +194,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     );
                     $remade = RemotePaths::movedKeys($remade, $from, $to);
                     $this->index->save();
+                    // As rename() does: a make asked again of the old name is listed where the move took it.
+                    $this->listed = RemotePaths::movedKeys($this->listed, $from, $to);
                     $this->moveThere($from, $to, $over);
                 },
                 $this->removeRemote(...),
@@ -201,6 +203,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                     $remade[$path] = !$this->index->isFolder($path);
                     $this->mkdirs($path);
                 },
+                RemotePaths::paths(\array_filter($written)),
             ),
             \array_filter([null !== $location->remote]),
         );

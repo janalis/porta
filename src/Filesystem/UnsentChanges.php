@@ -56,8 +56,10 @@ final class UnsentChanges
      * @param \Closure(string, string, Over|null): void $move   from, to, what the server held there
      * @param \Closure(string, bool): void              $remove what, whether a folder
      * @param \Closure(string): void                    $make
+     * @param list<string>                              $new    what is still to be sent as new: a move that ends there
+     *                                                          moved what the server never had, and is not asked
      */
-    public function open(\Closure $move, \Closure $remove, \Closure $make): void
+    public function open(\Closure $move, \Closure $remove, \Closure $make, array $new = []): void
     {
         $file = $this->root.'/'.self::FILE;
         $before = $this->root.'/'.self::BEFORE;
@@ -70,7 +72,7 @@ final class UnsentChanges
         // Each is kept again, by its number now, as it is queued — the file not removed: written whole by the next.
         $this->behind = !JsonFile::writeLinesInProject($this->fs, $this->root, $file, []);
         JsonFile::writeLinesInProject($this->fs, $this->root, $before, []);
-        foreach (\array_filter($left) as $change) {
+        foreach (self::ofWhatTheServerHas(\array_values(\array_filter($left)), $new) as $change) {
             match ($change['kind']) {
                 'move' => $move($change['path'], $change['to'], $change['over']),
                 'remove' => $remove($change['path'], $change['dir']),
@@ -197,5 +199,31 @@ final class UnsentChanges
         }
 
         return \array_values($left);
+    }
+
+    /**
+     * $changes without each move of a file the server never had: one whose
+     * name, through the moves after it, is one $new still to be sent as new.
+     * Read from the last back: before a move its target's name was its
+     * source's; before a removal, the name held something else.
+     *
+     * @param list<Change> $changes
+     * @param list<string> $new
+     *
+     * @return list<Change>
+     */
+    private static function ofWhatTheServerHas(array $changes, array $new): array
+    {
+        $fresh = \array_fill_keys($new, value: true);
+        $asked = [];
+        foreach (\array_reverse($changes) as $change) {
+            $moved = 'move' === $change['kind'];
+            $nothing = \array_key_exists($change['to'], $fresh); // only a move goes to a name: the others' is ''
+            $fresh = RemotePaths::without($fresh, $change['path']);
+            $fresh = $moved ? RemotePaths::movedKeys($fresh, $change['to'], $change['path']) : $fresh;
+            $nothing ? null : \array_unshift($asked, $change);
+        }
+
+        return $asked;
     }
 }

@@ -483,6 +483,51 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertSame('a', \file_get_contents($this->server->path('new/a.md')), 'nothing the index still held there');
     }
 
+    /**
+     * A file made here and never sent, then moved — twice: asked again, it is
+     * sent where it is, and no move of what the server never had is asked.
+     * A file of the server's moved, its name then used again for one made
+     * here, is moved still.
+     */
+    public function testAMoveOfAFileNeverSentIsNotAskedAgain(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->dumpFile($this->cache->path('docs/new.md'), content: 'mine');
+            $files->rename($this->cache->path('docs/new.md'), $this->cache->path('docs/new2.md'));
+            $files->rename($this->cache->path('docs/new2.md'), $this->cache->path('docs/new3.md'));
+            $files->rename($this->cache->path('README.md'), $this->cache->path('READ.md'));
+            $files->dumpFile($this->cache->path('README.md'), content: 'new here');
+        }, 'Network is unreachable');
+        $this->status->flash('', seconds: 0.0);
+
+        $this->nextSession();
+
+        $this->assertSame(['rename README.md READ.md'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'rename'))));
+        $this->assertSame('mine', \file_get_contents($this->server->path('docs/new3.md')));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('READ.md')));
+        $this->assertSame('new here', \file_get_contents($this->server->path('README.md')));
+        $this->assertSame('', $this->flashText($this->status), 'nothing refused');
+    }
+
+    /** Made then moved, kept: asked again, the old name is never listed after — it is where the move took it. */
+    public function testAFolderMadeThenMovedIsNotListedAtTheOldName(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->mkdir($this->cache->path('new'));
+            $files->rename($this->cache->path('new'), $this->cache->path('new2'));
+        }, 'Network is unreachable');
+        $this->transport->calls = [];
+        $this->status->flash('', seconds: 0.0);
+        $files = $this->nextSession();
+        foreach (\range(1, end: 40) as $_) {
+            $files->poll();
+        }
+
+        $this->assertNotContains('list new', $this->transport->calls);
+        $this->assertContains('list new2', $this->transport->calls, 'as a folder made and moved in one session is');
+        $this->assertSame('', $this->flashText($this->status));
+    }
+
     /** Made then moved, kept: as the next session opens, the old name is no folder of the server's to refuse a move onto. */
     public function testAFolderMadeThenMovedIsNoFolderAtTheOldNameAsTheNextSessionOpens(): void
     {
