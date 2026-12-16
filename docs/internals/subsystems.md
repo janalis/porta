@@ -280,11 +280,15 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
 - `pending()` counts what is unsent — queued, or refused and kept — and
   `UnsavedChangesGuard` makes quitting and switching ask twice on it. What
   was written here and not sent (`$written`) is kept past the session in
-  `.porta/remote-unsent.json` (`Filesystem/UnsentWrites`): the next session
-  queues an upload of each one still a file here as soon as it has a
-  transport — before any listing, which would take the user's bytes for the
-  server's — against the index's stamp, so a copy changed there since is a
-  conflict. Unsent moves, removes and makes are not kept.
+  `.porta/remote-unsent.json` (`Filesystem/UnsentWrites`; a name that is not
+  UTF-8 is not, as the index keeps none). As soon as a session has a
+  transport, an upload of each one still a file here — not through a link —
+  is queued: left by the session before, or saved in this one before a plugin
+  gave the transport, when a change is let go unasked. Before any listing,
+  which would take the user's bytes for the server's; against the index's
+  stamp, so a copy changed there since is a conflict. Unsent moves, removes
+  and makes are not kept, and one made before the transport is let go: a
+  file moved then is a conflict under its new name, said.
 - Each change is numbered (`Filesystem/ChangeMarks`), and what is asked of
   the server carries the number it was asked at. A listing that answers after
   a change of ours in its folder, or a move of a folder above it, is dropped

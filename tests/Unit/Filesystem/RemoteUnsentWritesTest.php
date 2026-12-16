@@ -5,11 +5,21 @@ declare(strict_types=1);
 namespace Porta\Tests\Unit\Filesystem;
 
 use PHPUnit\Framework\TestCase;
+use Porta\Editor\BufferManager;
+use Porta\Filesystem\ProjectLocation;
 use Porta\Filesystem\RemoteFilesystem;
+use Porta\Filesystem\RemoteSpec;
+use Porta\Filesystem\RemoteTransport;
+use Porta\Filesystem\RemoteTransportSource;
+use Porta\I18n\Translator;
+use Porta\Search\FileIndex;
 use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
+use Porta\Tests\Support\TestTui;
 use Porta\Widget\StatusBarWidget;
+use Porta\Workbench\Notifier;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
  * A save that had not reached the server when the project closed — the link
@@ -122,20 +132,92 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.json'), 'landed');
     }
 
-    /** Gone from here between sessions, or a link there now: nothing of the user's to send — never an empty file, nor what a link points at. */
+    /**
+     * Gone from here between sessions, or a link there now — or above it:
+     * nothing of the user's to send — never an empty file, nor what a link
+     * points at, out of the project maybe.
+     */
     public function testOneGoneOrALinkSinceIsNotSent(): void
     {
-        foreach (['gone', 'a link'] as $what) {
+        $elsewhere = new TempProject(['a.md' => 'not the project\'s']);
+        foreach (['gone', 'a link', 'a link above'] as $what) {
             $this->setUp();
             $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'), 'Network is unreachable');
             \unlink($this->cache->path('docs/a.md'));
-            'a link' === $what ? \symlink($this->cache->path('README.md'), $this->cache->path('docs/a.md')) : null;
+            'a link' === $what ? \symlink($elsewhere->path('a.md'), $this->cache->path('docs/a.md')) : null;
+            'a link above' === $what ? \rename($this->cache->path('docs'), $this->cache->path('docs-was')) : null;
+            'a link above' === $what ? \symlink($elsewhere->dir, $this->cache->path('docs')) : null;
 
             $this->nextSession();
 
             $this->assertNotContains('put docs/a.md', $this->transport->calls, $what);
             $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), $what);
             $this->assertFileDoesNotExist($this->cache->path('.porta/remote-unsent.json'), "{$what}: not kept for the session after");
+        }
+    }
+
+    /** New at the root under a name of digits: still new next session — sent against nothing, theirs made there since not written over. */
+    public function testANewFileNamedByDigitsStaysNew(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('2024'), content: 'mine'), 'Network is unreachable');
+        $this->server->write('2024', content: 'theirs');
+
+        $files = $this->nextSession();
+
+        $this->assertSame('theirs', \file_get_contents($this->server->path('2024')));
+        $this->assertSame('mine', \file_get_contents($this->cache->path('2024')));
+        $this->assertSame(1, $files->pending());
+        $this->assertFileDoesNotExist($this->cache->path('0'));
+    }
+
+    /**
+     * Saved again, or moved, before a plugin gave the server — a change then
+     * is let go unasked: what is unsent is sent once it is there, by the name
+     * it has then. Moved, the move was let go: the server has it under the
+     * old name, and the new one is a conflict, said — nothing lost.
+     */
+    public function testOneSavedOrMovedBeforeThereIsAServerIsSent(): void
+    {
+        foreach (['saved', 'moved'] as $how) {
+            $this->setUp();
+            $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'), 'Network is unreachable');
+            $plugin = new class implements RemoteTransportSource {
+                public ?RemoteTransport $transport = null;
+
+                public function remoteTransport(RemoteSpec $spec): ?RemoteTransport
+                {
+                    return $this->transport;
+                }
+            };
+            $files = new RemoteFilesystem(
+                new ProjectLocation(new RemoteSpec('ssh', 'example.org', '/srv')),
+                $this->cache->dir,
+                $plugin,
+                new Notifier($this->status, TestTui::create()),
+                new Translator('en'),
+                new BufferManager(),
+                new FileIndex($this->cache->dir),
+                new EventDispatcher(),
+            );
+            'saved' === $how
+                ? $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine again')
+                : $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
+            $plugin->transport = $this->transport;
+            for ($poll = 0; $poll < 4; ++$poll) {
+                $files->poll();
+            }
+
+            if ('saved' === $how) {
+                $this->assertSame('mine again', \file_get_contents($this->server->path('docs/a.md')), $how);
+                $this->assertSame(0, $files->pending(), $how);
+
+                continue;
+            }
+            // The move itself was let go: sent under the new name against what the old one had, it is said, and kept here.
+            $this->assertSame('mine', \file_get_contents($this->cache->path('docs/b.md')), $how);
+            $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), $how);
+            $this->assertSame(1, $files->pending(), $how);
+            $this->assertStringContainsString('docs/b.md', $this->flashText($this->status), $how);
         }
     }
 

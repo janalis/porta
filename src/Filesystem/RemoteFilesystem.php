@@ -154,7 +154,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->marks = new ChangeMarks($this->realRoot, $fs);
         \array_map($this->marks->refusedMoves->open(...), \array_filter([null !== $location->remote]));
         // Written here and not sent when the session before ended: still the user's, sent by the first poll.
-        $this->written = \array_merge([], ...\array_map($this->marks->unsentWrites->open(...), \array_filter([null !== $location->remote])));
+        $this->written = \array_replace([], ...\array_map($this->marks->unsentWrites->open(...), \array_filter([null !== $location->remote]))); // a name of digits kept
         $this->order = new ListingOrder();
         $this->unwrittenNames = new UnwrittenNames();
         $this->watchers = new FetchWatchers();
@@ -2014,10 +2014,15 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if (null === $this->transport && null !== $spec) {
             $this->transport = $this->transports->remoteTransport($spec);
             $this->transport?->onRetry($this->reconnect(...));
-            // What the session before wrote here and never sent: queued now, as a save of it is — against what the server
-            // had — before anything is listed, which would take it for the server's.
-            $before = \array_merge([], ...\array_map($this->marks->unsentWrites->take(...), \array_filter([null !== $this->transport])));
-            $here = \array_filter($before, fn (string $relative): bool => !\in_array(false, [\is_file($this->absolute($relative)), !\is_link($this->absolute($relative))], strict: true));
+            // What was written here and never sent — by the session before, or by this one before there was a transport,
+            // when a change is let go unasked — queued now, as a save of it is: against what the server had, before
+            // anything is listed, which would take it for the server's. A save let go so left its upload's number, dead.
+            $this->uploading = \array_filter($this->uploading, fn (int|string $path): bool => $this->queue->touches((string) $path), \ARRAY_FILTER_USE_KEY);
+            $before = \array_merge([], ...\array_map(fn (): array => RemotePaths::paths($this->written), \array_filter([null !== $this->transport])));
+            $here = \array_filter(
+                $before,
+                fn (string $relative): bool => !\in_array(false, [\is_file($this->absolute($relative)), !Files::throughLink($this->realRoot, $this->absolute($relative))], strict: true),
+            );
             $this->written = \array_diff_key($this->written, \array_flip(\array_diff($before, $here))); // gone from here since: nothing to send
             $this->marks->unsentWrites->save($this->written);
             \array_map(fn (string $relative) => $this->upload($relative, (string) Files::tryRead($this->absolute($relative))), $here);

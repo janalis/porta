@@ -22,19 +22,17 @@ final class UnsentWritesTest extends TestCase
         $this->cache = new TempProject();
     }
 
-    /** Read back once — a name of digits too, whether each is new kept; what is not a path's flag is no path. */
-    public function testWhatIsKeptIsReadBackOnce(): void
+    /** Read back — a name of digits too, whether each is new kept; what is not a path's flag is no path. */
+    public function testWhatIsKeptIsReadBack(): void
     {
         $this->unsent()->save(['0' => true, 'docs/a.md' => false]);
         $this->assertFileExists($this->cache->path(self::FILE));
 
         $again = $this->unsent();
         $this->assertSame(['0' => true, 'docs/a.md' => false], $again->open());
-        $this->assertSame(['0', 'docs/a.md'], $again->take());
-        $this->assertSame([], $again->take(), 'taken once');
 
-        $this->cache->write(self::FILE, content: '{"a.md": "yes", "b.md": true}');
-        $this->assertSame(['b.md' => true], $this->unsent()->open(), 'by hand: only a flag is one');
+        $this->cache->write(self::FILE, content: '{"a.md": "yes", "b.md": true, "../out.md": false, "docs/../../out.md": false, ".porta/session.json": false, "/etc/hosts": false}');
+        $this->assertSame(['b.md' => true], $this->unsent()->open(), 'by hand: only a flag of a name the server could have is one');
         $this->cache->write(self::FILE, content: 'not json');
         $this->assertSame([], $this->unsent()->open());
     }
@@ -51,6 +49,14 @@ final class UnsentWritesTest extends TestCase
         $this->assertSame('untouched', \file_get_contents($this->cache->path(self::FILE)));
         $unsent->save([]);
         $this->assertFileDoesNotExist($this->cache->path(self::FILE));
+    }
+
+    /** A name JSON cannot hold — not UTF-8 — is not kept; the rest is. */
+    public function testANameThatIsNotUtf8LeavesTheRestKept(): void
+    {
+        $this->unsent()->save(["caf\xe9.txt" => false, 'docs/a.md' => false]);
+
+        $this->assertSame(['docs/a.md' => false], $this->unsent()->open());
     }
 
     /** One that fails is tried again by the next: a save never throws into the loop. */
