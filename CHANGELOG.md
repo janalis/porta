@@ -15,6 +15,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Remote projects:** over SSH, deleting a file no longer deletes a folder
+  someone put at that name on the server since the tree was last listed, nor
+  deleting a folder a file put there. The deletion is refused and said, and the
+  next listing shows what is there. FTP already refused both.
 - **Remote projects:** a file moved or deleted, or a folder made, is no longer
   forgotten when it cannot reach the server yet — the SSH or FTP plugin not
   active (or disabled), or the connection down when you quit. It waits, and is
