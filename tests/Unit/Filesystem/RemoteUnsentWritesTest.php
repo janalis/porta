@@ -484,12 +484,12 @@ final class RemoteUnsentWritesTest extends TestCase
     }
 
     /**
-     * A file made here and never sent, then moved — twice: asked again, it is
-     * sent where it is, and no move of what the server never had is asked.
-     * A file of the server's moved, its name then used again for one made
-     * here, is moved still.
+     * A file made here and never sent, then moved — twice: asked again, each
+     * move the server refuses, having never had it, is no news, and the file
+     * is sent where it is. A file of the server's moved, its name then used
+     * again for one made here, is moved still.
      */
-    public function testAMoveOfAFileNeverSentIsNotAskedAgain(): void
+    public function testAMoveOfAFileNeverSentRefusedIsNoNews(): void
     {
         $this->unsent(function (RemoteFilesystem $files): void {
             $files->dumpFile($this->cache->path('docs/new.md'), content: 'mine');
@@ -500,13 +500,45 @@ final class RemoteUnsentWritesTest extends TestCase
         }, 'Network is unreachable');
         $this->status->flash('', seconds: 0.0);
 
-        $this->nextSession();
+        $files = $this->nextSession();
 
-        $this->assertSame(['rename README.md READ.md'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'rename'))));
         $this->assertSame('mine', \file_get_contents($this->server->path('docs/new3.md')));
+        $this->assertFileDoesNotExist($this->server->path('docs/new.md'));
         $this->assertSame("# hi\n", \file_get_contents($this->server->path('READ.md')));
         $this->assertSame('new here', \file_get_contents($this->server->path('README.md')));
         $this->assertSame('', $this->flashText($this->status), 'nothing refused');
+        $this->assertSame(0, $files->pending());
+    }
+
+    /** A kept move of a file of the server's, refused as it is asked again: that is news, and said. */
+    public function testAKeptMoveOfTheServersFileRefusedIsSaid(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->rename($this->cache->path('README.md'), $this->cache->path('READ.md')), 'Network is unreachable');
+        $this->status->flash('', seconds: 0.0);
+        $this->transport->fail['*'] = 'Permission denied';
+
+        $files = $this->nextSession();
+
+        $this->assertSame(['rename README.md READ.md'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'rename'))));
+        $this->assertStringContainsString('Permission denied', $this->flashText($this->status));
+        $this->assertGreaterThan(0, $files->pending());
+    }
+
+    /** As above, but the upload reached the server and its answer was lost: the move moves it, nothing left behind. */
+    public function testAMoveOfAFileSentItsAnswerLostMovesIt(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->dumpFile($this->cache->path('docs/new.md'), content: 'mine');
+            $files->rename($this->cache->path('docs/new.md'), $this->cache->path('docs/new2.md'));
+        }, 'Network is unreachable');
+        $this->server->write('docs/new.md', content: 'mine'); // sent, the answer lost with the link
+        $this->status->flash('', seconds: 0.0);
+
+        $files = $this->nextSession();
+
+        $this->assertSame('mine', \file_get_contents($this->server->path('docs/new2.md')));
+        $this->assertFileDoesNotExist($this->server->path('docs/new.md'), 'no copy left behind');
+        $this->assertSame(0, $files->pending());
     }
 
     /** Made then moved, kept: asked again, the old name is never listed after — it is where the move took it. */
