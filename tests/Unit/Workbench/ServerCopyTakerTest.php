@@ -119,6 +119,35 @@ final class ServerCopyTakerTest extends TestCase
         $this->assertSame("theirs, changed since\n", \file_get_contents($this->cache->path('README.md')), 'the server\'s, newer than what is here, fetched once it is in reach');
     }
 
+    /**
+     * A file new here, made on the server meanwhile: the index has no stamp
+     * of theirs to find newer. Taken offline, what is here is emptied — a
+     * placeholder of theirs — so the next session fetches theirs, never
+     * keeps ours as though it were the server's.
+     */
+    public function testANewFileTheServerMadeMeanwhileIsFetchedInTheNextSession(): void
+    {
+        $this->server->write('NOTES.md', content: "theirs, made meanwhile\n");
+        $this->files->dumpFile($this->cache->path('NOTES.md'), content: 'mine, new');
+        $this->assertSame('NOTES.md changed on the server — save again to overwrite, or Take the Server\'s Copy', $this->flashText($this->status), 'a conflict');
+        $this->buffers->open($this->cache->path('NOTES.md'), content: 'mine, new');
+        $this->transport->down = 'Network is unreachable';
+        $this->taker->take();
+        $this->taker->take();
+        $this->files->close();
+        $this->transport->down = null;
+
+        $next = $this->transport->filesystem($this->cache->dir);
+        $next->listed($this->cache->dir);
+        for ($poll = 0; $poll < 4; ++$poll) {
+            $next->poll();
+        }
+        $next->available($this->cache->path('NOTES.md'), static fn (): null => null);
+
+        $this->assertSame("theirs, made meanwhile\n", \file_get_contents($this->cache->path('NOTES.md')), 'theirs, fetched: not ours left as though it were theirs');
+        $this->assertSame(0, $next->pending());
+    }
+
     public function testAPressAfterTheWindowAsksAgain(): void
     {
         $this->conflict();

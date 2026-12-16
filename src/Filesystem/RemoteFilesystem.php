@@ -250,7 +250,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * Drop what is here of $path for what the server has: a save of it the
      * server refused, its own copy changed since ({@see conflict()}), is
      * forgotten, and the server's fetched over it — the tab, saved, reloads
-     * with it. Only a conflict is dropped so, and only once $ask says yes: a
+     * with it. Out of reach, it is fetched once it is back, or by the next
+     * session: the index's stamp is behind theirs, or there is none and what
+     * is here is emptied, a placeholder. Only a conflict is dropped so, and only once $ask says yes: a
      * save on its way, or anything else, is said to have nothing refused.
      *
      * @param \Closure(string): bool $ask the file, project-relative: whether to drop ours
@@ -264,6 +266,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             return;
         }
         unset($this->force[$relative], $this->unsent[$relative], $this->written[$relative]);
+        // No stamp of theirs known — a file new here someone made there meanwhile, or one the index lost —
+        // nothing would find theirs newer: emptied, a placeholder, theirs is fetched when next opened.
+        \array_map(fn () => $this->dumpHere($relative, ''), \array_filter([null === $this->index->stamp($relative)]));
         $this->marks->unsentWrites->save(\array_diff_key($this->written, $this->stubs));
         $this->cellChanged();
         $this->fetch($relative, static function (): void {}); // the reconciler reloads the tab as it lands
