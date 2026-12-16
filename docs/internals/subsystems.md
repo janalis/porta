@@ -285,7 +285,10 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   transport, an upload of each one still a file here — not through a link —
   is queued, before any listing, which would take the user's bytes for the
   server's; against the index's stamp, so a copy changed there since is a
-  conflict. Unsent moves, removes and makes are not kept past the session.
+  conflict — with no stamp left (the index lost), only where the server holds
+  nothing. Not a copy's stub, which is no one's bytes (never kept: its copy is
+  lost with the session), nor one unreadable here, kept till a session reads it.
+  Unsent moves, removes, makes and copies are not kept past the session.
 - A change made before any plugin gives the transport is not let go: the
   queue **holds** it (`ChangeQueue::hold()`), and every change behind it,
   till the first transport resumes it — let go, the server kept what was

@@ -1892,7 +1892,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $done = function () use ($next, $touched): void {
                 $this->marks->mark($touched);
                 $this->marks->refusedMoves->save(); // whatever the answer told
-                $this->marks->unsentWrites->save($this->written);
+                $this->marks->unsentWrites->save(\array_diff_key($this->written, $this->stubs)); // a copy's stub is not the user's: its copy is lost with the session
                 $next();
                 $this->cellChanged();
             };
@@ -1929,7 +1929,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 throw $error;
             }
         });
-        $this->marks->unsentWrites->save($this->written); // a save, a move or a remove of what is unsent: kept as it is now
+        $this->marks->unsentWrites->save(\array_diff_key($this->written, $this->stubs)); // a copy's stub is not the user's: its copy is lost with the session // a save, a move or a remove of what is unsent: kept as it is now
         $this->cellChanged();
     }
 
@@ -2023,8 +2023,12 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
                 fn (string $relative): bool => !\in_array(false, [\is_file($this->absolute($relative)), !Files::throughLink($this->realRoot, $this->absolute($relative))], strict: true),
             );
             $this->written = \array_diff_key($this->written, \array_flip(\array_diff($before, $here))); // gone from here since: nothing to send
-            $this->marks->unsentWrites->save($this->written);
-            \array_map(fn (string $relative) => $this->upload($relative, (string) Files::tryRead($this->absolute($relative))), $here);
+            // Not a copy's stub, which its copy fills; nor one unreadable here, which is not nothing: kept till it can be read.
+            $sent = \array_filter($here, fn (string $relative): bool => !\in_array(false, [!\array_key_exists($relative, $this->stubs), \is_readable($this->absolute($relative))], strict: true));
+            // Nothing left to check it against — the index lost: sent only where the server holds nothing, never over what it has now.
+            $this->written = \array_replace($this->written, \array_fill_keys(\array_filter($sent, fn (string $relative): bool => null === $this->index->stamp($relative)), value: true));
+            $this->marks->unsentWrites->save(\array_diff_key($this->written, $this->stubs));
+            \array_map(fn (string $relative) => $this->upload($relative, (string) Files::tryRead($this->absolute($relative))), $sent);
             $this->queue->resume(); // none yet: run again, held again
         }
 

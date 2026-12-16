@@ -232,6 +232,109 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertFileDoesNotExist($this->cache->path('docs/a.md'), 'not put back here by a listing');
     }
 
+    /** Unreadable here when the next session sends it: not sent as nothing over the server's — kept till it can be read. */
+    public function testOneUnreadableIsNotSentAsNothing(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'), 'Network is unreachable');
+        \chmod($this->cache->path('docs/a.md'), permissions: 0o000);
+
+        try {
+            $this->nextSession();
+        } finally {
+            \chmod($this->cache->path('docs/a.md'), permissions: 0o644);
+        }
+
+        $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), 'not emptied');
+        $this->assertFileExists($this->cache->path('.porta/remote-unsent.json'), 'still to send');
+        $this->assertSame('mine', \file_get_contents($this->cache->path('docs/a.md')));
+    }
+
+    /**
+     * The index lost between sessions — nothing to check it against: sent
+     * only where the server holds nothing, never over what it has now.
+     */
+    public function testOneWithNoStampLeftIsNotSentOverTheServers(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'), 'Network is unreachable');
+        \unlink($this->cache->path('.porta/remote-index.json'));
+        \file_put_contents($this->server->path('docs/a.md'), data: 'theirs, since');
+
+        $this->nextSession();
+
+        $this->assertSame('theirs, since', \file_get_contents($this->server->path('docs/a.md')));
+        $this->assertSame('mine', \file_get_contents($this->cache->path('docs/a.md')), 'kept here');
+    }
+
+    /** A copy of a file never fetched, made before there is a server: the server's copy is made, not an empty one. */
+    public function testACopyOfOneNeverFetchedBeforeThereIsAServerIsNotSentEmpty(): void
+    {
+        $this->files();
+        [$files, $plugin] = $this->beforeAnyPlugin();
+        $files->copy($this->cache->path('README.md'), $this->cache->path('COPY.md'));
+
+        $plugin->transport = $this->transport;
+        for ($poll = 0; $poll < 4; ++$poll) {
+            $files->poll();
+        }
+
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('COPY.md')));
+        $this->assertSame(0, $files->pending());
+    }
+
+    /**
+     * Left unsent by a session that ended without closing — killed — a
+     * copy's stub is still here, empty: not the user's bytes, not sent as an
+     * empty file next time.
+     */
+    public function testACopyLeftUnsentIsNotSentEmptyNextSession(): void
+    {
+        $files = $this->files();
+        $this->transport->down = 'Network is unreachable';
+        $files->copy($this->cache->path('README.md'), $this->cache->path('COPY.md'));
+        $this->assertFileExists($this->cache->path('COPY.md'), 'its stub, left by the kill');
+        $this->transport->down = null;
+
+        $this->nextSession();
+
+        $this->assertFileDoesNotExist($this->server->path('COPY.md'));
+    }
+
+    /**
+     * Nor when what is kept is written as another change is answered — the
+     * copy behind it, on its way — or as the server is first reached, the
+     * copy made before there was one.
+     */
+    public function testACopyOnItsWayWhenKilledIsNotSentEmptyNextSession(): void
+    {
+        $killed = [
+            'another answered' => function (RemoteFilesystem $files): void {
+                $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
+                $files->copy($this->cache->path('README.md'), $this->cache->path('COPY.md'));
+                \array_shift($this->transport->held)(); // the save answered: the copy is sent, its answer on its way
+            },
+            'the server first reached' => function (): void {
+                [$files, $plugin] = $this->beforeAnyPlugin();
+                $files->copy($this->cache->path('README.md'), $this->cache->path('COPY.md'));
+                $plugin->transport = $this->transport;
+                $files->poll();
+            },
+        ];
+        foreach ($killed as $when => $kill) {
+            $this->setUp();
+            $files = $this->files();
+            $files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+            $this->transport->hold = true;
+            $kill($files);
+            $this->assertFileExists($this->cache->path('COPY.md'), "{$when}: its stub, left by the kill");
+            $this->transport->hold = false;
+            $this->transport->held = [];
+
+            $this->nextSession();
+
+            $this->assertFileDoesNotExist($this->server->path('COPY.md'), $when);
+        }
+    }
+
     /**
      * The project opened before any plugin gives the server, and the plugin
      * that gives it once its transport is set.
