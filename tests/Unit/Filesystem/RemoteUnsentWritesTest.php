@@ -172,33 +172,15 @@ final class RemoteUnsentWritesTest extends TestCase
 
     /**
      * Saved again, or moved, before a plugin gave the server — a change then
-     * is let go unasked: what is unsent is sent once it is there, by the name
-     * it has then. Moved, the move was let go: the server has it under the
-     * old name, and the new one is a conflict, said — nothing lost.
+     * waits for one: what is unsent is sent once it is there, behind the
+     * move, by the name it has then.
      */
     public function testOneSavedOrMovedBeforeThereIsAServerIsSent(): void
     {
         foreach (['saved', 'moved'] as $how) {
             $this->setUp();
             $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine'), 'Network is unreachable');
-            $plugin = new class implements RemoteTransportSource {
-                public ?RemoteTransport $transport = null;
-
-                public function remoteTransport(RemoteSpec $spec): ?RemoteTransport
-                {
-                    return $this->transport;
-                }
-            };
-            $files = new RemoteFilesystem(
-                new ProjectLocation(new RemoteSpec('ssh', 'example.org', '/srv')),
-                $this->cache->dir,
-                $plugin,
-                new Notifier($this->status, TestTui::create()),
-                new Translator('en'),
-                new BufferManager(),
-                new FileIndex($this->cache->dir),
-                new EventDispatcher(),
-            );
+            [$files, $plugin] = $this->beforeAnyPlugin();
             'saved' === $how
                 ? $files->dumpFile($this->cache->path('docs/a.md'), content: 'mine again')
                 : $files->rename($this->cache->path('docs/a.md'), $this->cache->path('docs/b.md'));
@@ -213,12 +195,73 @@ final class RemoteUnsentWritesTest extends TestCase
 
                 continue;
             }
-            // The move itself was let go: sent under the new name against what the old one had, it is said, and kept here.
-            $this->assertSame('mine', \file_get_contents($this->cache->path('docs/b.md')), $how);
-            $this->assertSame('a', \file_get_contents($this->server->path('docs/a.md')), $how);
-            $this->assertSame(1, $files->pending(), $how);
-            $this->assertStringContainsString('docs/b.md', $this->flashText($this->status), $how);
+            // Moved there first, then sent over what it moved: no conflict, nothing left at the old name.
+            $this->assertSame('mine', \file_get_contents($this->server->path('docs/b.md')), $how);
+            $this->assertFileDoesNotExist($this->server->path('docs/a.md'), $how);
+            $this->assertSame(0, $files->pending(), $how);
         }
+    }
+
+    /**
+     * A move, a removal or a make in the moments before a plugin gives the
+     * server waits for one, and is sent then: let go, the server kept what
+     * the user moved or removed, and its next listing put it back here.
+     */
+    public function testAMoveARemovalOrAMakeBeforeThereIsAServerIsSent(): void
+    {
+        $this->files(); // the session before: what the root and docs/ hold is known
+        [$files, $plugin] = $this->beforeAnyPlugin();
+
+        $files->rename($this->cache->path('README.md'), $this->cache->path('READ.md'));
+        $files->remove($this->cache->path('docs/a.md'));
+        $files->mkdir($this->cache->path('new'));
+        $files->poll();
+        $this->assertSame(3, $files->pending(), 'waiting for a plugin, not let go');
+
+        $plugin->transport = $this->transport;
+        for ($poll = 0; $poll < 4; ++$poll) {
+            $files->poll();
+        }
+
+        $this->assertSame(0, $files->pending());
+        $this->assertFileDoesNotExist($this->server->path('README.md'));
+        $this->assertSame("# hi\n", \file_get_contents($this->server->path('READ.md')));
+        $this->assertFileDoesNotExist($this->server->path('docs/a.md'));
+        $this->assertDirectoryExists($this->server->path('new'));
+        $this->assertFileDoesNotExist($this->cache->path('README.md'), 'not put back here by a listing');
+        $this->assertFileDoesNotExist($this->cache->path('docs/a.md'), 'not put back here by a listing');
+    }
+
+    /**
+     * The project opened before any plugin gives the server, and the plugin
+     * that gives it once its transport is set.
+     *
+     * @return array{RemoteFilesystem, object{transport: ?RemoteTransport}}
+     */
+    private function beforeAnyPlugin(): array
+    {
+        $plugin = new class implements RemoteTransportSource {
+            public ?RemoteTransport $transport = null;
+
+            public function remoteTransport(RemoteSpec $spec): ?RemoteTransport
+            {
+                return $this->transport;
+            }
+        };
+
+        return [
+            new RemoteFilesystem(
+                new ProjectLocation(new RemoteSpec('ssh', 'example.org', '/srv')),
+                $this->cache->dir,
+                $plugin,
+                new Notifier($this->status, TestTui::create()),
+                new Translator('en'),
+                new BufferManager(),
+                new FileIndex($this->cache->dir),
+                new EventDispatcher(),
+            ),
+            $plugin,
+        ];
     }
 
     /** $what done in a session where it does not reach the server — $why — then the project closed. */

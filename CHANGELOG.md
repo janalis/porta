@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Remote projects:** a file moved or deleted, or a folder made, while the
+  SSH or FTP plugin was not active yet (or disabled) is sent to the server
+  once it is. Before, the change was dropped: the server kept the file under
+  its old name, and the next listing put it back in the tree.
 - **Remote projects:** a save that had not reached the server when you quit —
   the connection down, or the server refusing it — is no longer forgotten. The
   next time the project opens, it is sent; if the server's copy changed in the

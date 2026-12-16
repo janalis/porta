@@ -980,7 +980,7 @@ final class RemoteFilesystemTest extends TestCase
         $files->poll();
 
         $this->assertSame('changed', \file_get_contents($this->cache->path('b.txt')), 'the cache still changes');
-        $this->assertSame(0, $files->pending());
+        $this->assertSame(5, $files->pending(), 'waiting for a plugin to send them: not on the server, and not said to be');
     }
 
     public function testAPlaceholderCannotBeOpenedWithoutATransport(): void

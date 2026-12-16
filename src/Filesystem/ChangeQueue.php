@@ -18,7 +18,10 @@ final class ChangeQueue
 {
     /** @var list<array{paths: list<string>, run: \Closure(\Closure(): void): void}> */
     private array $waiting = [];
-    private bool $running = false;
+    /** The change running, run once more by resume() — null when none is */
+    private ?\Closure $running = null;
+    /** Whether the change running waits for something to send it by: run again by resume() */
+    private bool $held = false;
     /** @var array<string, int> how many queued or running changes touch each path */
     private array $touched = [];
 
@@ -38,7 +41,26 @@ final class ChangeQueue
     /** How many changes have not been answered yet. */
     public function pending(): int
     {
-        return \count($this->waiting) + ($this->running ? 1 : 0);
+        return \count($this->waiting) + (null === $this->running ? 0 : 1);
+    }
+
+    /**
+     * The change running has nothing to send it by yet: it waits, and every
+     * change behind it, until resume() runs it again — let go, the server
+     * would never have it, and its next listing would put back what it moved
+     * or removed here.
+     */
+    public function hold(): void
+    {
+        $this->held = null !== $this->running;
+    }
+
+    /** There is something to send by now: the change held is run again. */
+    public function resume(): void
+    {
+        $again = $this->held ? $this->running : null;
+        $this->held = false;
+        $again?->__invoke();
     }
 
     /** Whether a change to $relative is waiting or running — what the server says of it now is about to be stale. */
@@ -87,18 +109,17 @@ final class ChangeQueue
 
     private function next(): void
     {
-        $change = $this->running ? null : \array_shift($this->waiting);
+        $change = null === $this->running ? \array_shift($this->waiting) : null;
         if (null === $change) {
             return;
         }
-        $this->running = true;
         $done = false;
-        $change['run'](function () use ($change, &$done): void {
+        $next = function () use ($change, &$done): void {
             if ($done) {
                 return;
             }
             $done = true;
-            $this->running = false;
+            $this->running = null;
             foreach ($change['paths'] as $path) {
                 $this->touched[$path] = ($this->touched[$path] ?? 1) - 1;
                 if (0 === $this->touched[$path]) {
@@ -106,6 +127,8 @@ final class ChangeQueue
                 }
             }
             $this->next();
-        });
+        };
+        $this->running = static fn () => $change['run']($next);
+        ($this->running)();
     }
 }

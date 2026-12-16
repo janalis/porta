@@ -85,4 +85,65 @@ final class ChangeQueueTest extends TestCase
         $this->assertSame(2, $ran);
         $this->assertSame(0, $queue->pending());
     }
+
+    /** Held, a change waits — and every change behind it — till resumed: then it runs again, and goes on as any. */
+    public function testAChangeHeldRunsAgainWhenResumedAndTheRestWaitForIt(): void
+    {
+        $queue = new ChangeQueue();
+        $ran = [];
+        $ready = false;
+        $queue->add(['a'], static function (\Closure $next) use ($queue, &$ran, &$ready): void {
+            $ran[] = 'a';
+            $ready ? $next() : $queue->hold();
+        });
+        $queue->add(['b'], static function (\Closure $next) use (&$ran): void {
+            $ran[] = 'b';
+            $next();
+        });
+
+        $this->assertSame(['a'], $ran);
+        $this->assertSame(2, $queue->pending(), 'held, not let go');
+        $this->assertTrue($queue->touches('a'));
+
+        $queue->resume(); // still nothing to send it by: held again
+        $this->assertSame(['a', 'a'], $ran);
+        $ready = true;
+        $queue->resume();
+
+        $this->assertSame(['a', 'a', 'a', 'b'], $ran);
+        $this->assertSame(0, $queue->pending());
+        $queue->resume();
+        $this->assertSame(['a', 'a', 'a', 'b'], $ran, 'nothing held: nothing run again');
+    }
+
+    /** A change that is not held — waiting on the server's answer — is not run twice by a resume. */
+    public function testAResumeRunsOnlyAChangeThatWasHeld(): void
+    {
+        $queue = new ChangeQueue();
+        $ran = 0;
+        $queue->hold(); // nothing running: holds nothing
+        $queue->add(['a'], static function (\Closure $next) use (&$ran): void {
+            ++$ran;
+        });
+
+        $queue->resume();
+
+        $this->assertSame(1, $ran);
+        $this->assertSame(1, $queue->pending());
+    }
+
+    /** Resumed, a change on its way to the server waits for its answer: a second resume does not send it twice. */
+    public function testAChangeResumedIsNotRunAgainByTheNextResume(): void
+    {
+        $queue = new ChangeQueue();
+        $ran = 0;
+        $queue->add(['a'], static function (\Closure $next) use ($queue, &$ran): void {
+            0 === $ran++ ? $queue->hold() : null; // the second time it is sent, and waits for its answer
+        });
+
+        $queue->resume();
+        $queue->resume();
+
+        $this->assertSame(2, $ran);
+    }
 }

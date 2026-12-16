@@ -1898,7 +1898,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             };
             $transport = $this->transport();
             if (null === $transport) {
-                $done();
+                $this->queue->hold(); // run again once a plugin gives the server: let go, what it moved or removed came back
 
                 return;
             }
@@ -2014,10 +2014,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         if (null === $this->transport && null !== $spec) {
             $this->transport = $this->transports->remoteTransport($spec);
             $this->transport?->onRetry($this->reconnect(...));
-            // What was written here and never sent — by the session before, or by this one before there was a transport,
-            // when a change is let go unasked — queued now, as a save of it is: against what the server had, before
-            // anything is listed, which would take it for the server's. A save let go so left its upload's number, dead.
-            $this->uploading = \array_filter($this->uploading, fn (int|string $path): bool => $this->queue->touches((string) $path), \ARRAY_FILTER_USE_KEY);
+            // What was written here and never sent by the session before — queued now, as a save of it is: against what
+            // the server had, before anything is listed, which would take it for the server's. Behind what this session
+            // changed before there was a server, held till now: run again then, in the order it was made.
             $before = \array_merge([], ...\array_map(fn (): array => RemotePaths::paths($this->written), \array_filter([null !== $this->transport])));
             $here = \array_filter(
                 $before,
@@ -2026,6 +2025,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->written = \array_diff_key($this->written, \array_flip(\array_diff($before, $here))); // gone from here since: nothing to send
             $this->marks->unsentWrites->save($this->written);
             \array_map(fn (string $relative) => $this->upload($relative, (string) Files::tryRead($this->absolute($relative))), $here);
+            $this->queue->resume(); // none yet: run again, held again
         }
 
         return $this->transport;
