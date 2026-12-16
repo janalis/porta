@@ -444,6 +444,90 @@ final class RemoteUnsentWritesTest extends TestCase
         $this->assertSame('', $this->flashText($this->status));
     }
 
+    /**
+     * Sent as new for want of a stamp and refused — what is there someone's,
+     * maybe changed since — then removed here: theirs is not removed unseen.
+     * The next listing shows it; removed then, it goes.
+     */
+    public function testOneRefusedAsNewThenRemovedShowsTheirsFirst(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->dumpFile($this->cache->path('README.md'), content: 'mine'), 'Network is unreachable');
+        \file_put_contents($this->server->path('README.md'), data: 'theirs, since');
+        $files = $this->nextSession();
+
+        $files->remove($this->cache->path('README.md'));
+        $this->assertSame('theirs, since', \file_get_contents($this->server->path('README.md')), 'not removed unseen');
+        for ($poll = 0; $poll < 4; ++$poll) {
+            $files->poll();
+        }
+        $this->assertFileExists($this->cache->path('README.md'), 'shown — theirs, fetched once opened');
+        $files->remove($this->cache->path('README.md'));
+
+        $this->assertFileDoesNotExist($this->server->path('README.md'), 'seen, and removed');
+    }
+
+    /** Made, then moved, with the link down: the next session leaves nothing at the old name, here or in the index. */
+    public function testAFolderMadeThenMovedLeavesNothingAtTheOldName(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->mkdir($this->cache->path('new'));
+            $files->rename($this->cache->path('new'), $this->cache->path('new2'));
+        }, 'Network is unreachable');
+        $files = $this->nextSession();
+        $this->assertDirectoryExists($this->server->path('new2'));
+        $this->assertDirectoryDoesNotExist($this->server->path('new'));
+
+        $this->transport->replacesFolders = false; // a folder of the server's at the name would refuse the move
+        $files->rename($this->cache->path('docs'), $this->cache->path('new'));
+
+        $this->assertSame('a', \file_get_contents($this->server->path('new/a.md')), 'nothing the index still held there');
+    }
+
+    /** Made then moved, kept: as the next session opens, the old name is no folder of the server's to refuse a move onto. */
+    public function testAFolderMadeThenMovedIsNoFolderAtTheOldNameAsTheNextSessionOpens(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->mkdir($this->cache->path('new'));
+            $files->rename($this->cache->path('new'), $this->cache->path('new2'));
+        }, 'Network is unreachable');
+        $this->transport->replacesFolders = false; // a folder of the server's at the name would refuse the move
+
+        $files = $this->transport->filesystem($this->cache->dir, $this->status);
+        $files->rename($this->cache->path('docs'), $this->cache->path('new'));
+        $files->poll();
+
+        $this->assertSame('a', \file_get_contents($this->server->path('new/a.md')));
+        $this->assertDirectoryExists($this->server->path('new2'));
+    }
+
+    /** Kept, then a session that never reached the server: the one after asks each once — not once for each session. */
+    public function testOneKeptThroughASessionThatNeverReachedTheServerIsAskedOnce(): void
+    {
+        $this->unsent(fn (RemoteFilesystem $files) => $files->rename($this->cache->path('README.md'), $this->cache->path('READ.md')), 'Network is unreachable');
+        $this->status->flash('', seconds: 0.0);
+        [$between] = $this->beforeAnyPlugin();
+        $between->close();
+
+        $this->nextSession();
+
+        $this->assertSame(['rename README.md READ.md'], \array_values(\array_filter($this->transport->calls, static fn (string $call): bool => \str_starts_with($call, 'rename'))));
+        $this->assertSame('', $this->flashText($this->status));
+    }
+
+    /** As the project opens, the cell counts what is on its way — not the wait before it. */
+    public function testTheCellCountsWhatIsKeptNotTheWait(): void
+    {
+        $this->unsent(function (RemoteFilesystem $files): void {
+            $files->rename($this->cache->path('README.md'), $this->cache->path('READ.md'));
+            $files->remove($this->cache->path('docs/a.md'));
+        }, 'Network is unreachable');
+
+        [$files] = $this->beforeAnyPlugin();
+
+        $this->assertSame(2, $files->pending());
+        $this->assertStringContainsString(Glyphs::UPLOADING.'2', $files->statusCells()[0]->text);
+    }
+
     /** Refused — answered, said — a change is not kept: the next session does not ask it again. */
     public function testOneAnsweredIsNotKept(): void
     {

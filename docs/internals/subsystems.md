@@ -285,8 +285,11 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   makes not answered yet (`.porta/remote-unsent-changes.json`,
   `Filesystem/UnsentChanges`), each kept as it is queued and let go as it is
   answered — a removal of a file never sent is not, the server never had it.
+  Both are JSON lines, a line per change, so a thousand folders made cost a
+  thousand lines, not a thousand rewrites of a growing file.
   As the next session opens, the queue first **waits** (`ChangeQueue::wait()`:
-  nothing is asked of a plugin while the project is built), then each kept
+  nothing is asked of a plugin while the project is built; the wait itself
+  is not counted), then each kept
   change is queued again in order, then an upload of each file written and
   still here — not through a link — so a save goes after the move it came
   before, by the name it has after. All are sent from the loop, by the first
@@ -294,7 +297,8 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   server's. A save goes against the index's stamp, so a copy changed there
   since is a conflict; with none — the index lost, or a file only listed,
   never fetched — only where the server holds nothing: refused, a conflict,
-  and saved again it goes. Not one unreadable here: kept till a session reads
+  and saved again it goes; removed instead, what is there is someone's and
+  stays till a listing shows it (`RefusedMoves`). Not one unreadable here: kept till a session reads
   it. Nor a copy's stub, which is no one's bytes: a copy of a file never
   fetched is not kept. A make is asked again plainly, as one lost with the
   link is: what the server made of one sent as the session ended is not known.
@@ -302,8 +306,9 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   queue **holds** it (`ChangeQueue::hold()`), and every change behind it,
   till the first transport resumes it — let go, the server kept what was
   moved or removed, and its next listing put it back. With no plugin for the
-  scheme at all, they stay held, counted in the cell, but not in `pending()`:
-  kept for the next session, neither a quit nor an update's restart loses them.
+  scheme at all, they stay held and pending: a quit asks twice and an
+  update's restart waits, as for a refused change — not all of one is kept
+  past the session (a copy of a file never fetched).
 - Each change is numbered (`Filesystem/ChangeMarks`), and what is asked of
   the server carries the number it was asked at. A listing that answers after
   a change of ours in its folder, or a move of a folder above it, is dropped

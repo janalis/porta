@@ -181,7 +181,17 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // Asked again over nothing written: a removal is sent, not taken for one of a file never sent. Kept aside, not lost.
         [$written, $this->written] = [$this->written, []];
         \array_map(
-            fn () => $this->marks->unsentChanges->open($this->moveThere(...), $this->removeRemote(...), $this->mkdirs(...)),
+            fn () => $this->marks->unsentChanges->open(
+                // As rename() moves: what a make before it re-added to the index under the old name goes with it.
+                /** @param array{dir: bool, size: int, mtime: int, fetched: bool}|null $over */
+                function (string $from, string $to, ?array $over): void {
+                    $this->index->move($from, $to);
+                    $this->index->save();
+                    $this->moveThere($from, $to, $over);
+                },
+                $this->removeRemote(...),
+                $this->mkdirs(...),
+            ),
             \array_filter([null !== $location->remote]),
         );
         $this->written = $written;
@@ -200,7 +210,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->written = \array_replace($this->written, \array_fill_keys(\array_filter($sent, fn (string $relative): bool => null === $this->index->stamp($relative)), value: true));
         $this->marks->unsentWrites->save($this->written);
         \array_map(fn (string $relative) => $this->upload($relative, (string) Files::tryRead($this->absolute($relative))), $sent);
-        \array_map($this->queue->resume(...), \array_filter([1 === $this->queue->pending()])); // nothing behind the wait: none
+        \array_map($this->queue->resume(...), \array_filter([0 === $this->queue->pending()])); // nothing behind the wait: none
     }
 
     /** The project is closing: whatever the transport has in flight is not waited for. */
@@ -563,15 +573,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
     }
 
     /**
-     * Changes not on the server: on their way, or refused and kept here. Not
-     * those held for a plugin that never gave the server: kept for the next
-     * session ({@see UnsentWrites}, {@see UnsentChanges}), nothing a quit or
-     * an update's restart loses.
+     * Changes not on the server: on their way — held for a plugin too: not
+     * all of one is kept past the session (a copy of a file never fetched) —
+     * or refused and kept here.
      */
     #[\Override]
     public function pending(): int
     {
-        return ($this->queue->pending() * (int) (null !== $this->transport)) + \count($this->unsent);
+        return $this->queue->pending() + \count($this->unsent);
     }
 
     /**
@@ -1914,10 +1923,8 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * @param \Closure(RemoteTransport, \Closure(?string): void): void $attempt
      * @param \Closure(string, ?string): void                          $refused why, and where the path is now — null once gone
      * @param string|null                                              $from    a rename's other side, whose folder it changes too
-     */
-    /**
      * @param list<array{kind: 'move'|'remove'|'make', path: string, to: string, dir: bool, over: array{dir: bool, size: int, mtime: int, fetched: bool}|null}> $kept
-     *                                                                                                                                                       what of it is kept till answered, past the session
+     *                                                                                                                                                       what of it is kept till answered, past the session ({@see UnsentChanges})
      */
     private function change(string $relative, \Closure $attempt, \Closure $refused, ?string $from = null, array $kept = []): void
     {

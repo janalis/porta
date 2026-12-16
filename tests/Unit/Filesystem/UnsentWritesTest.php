@@ -31,10 +31,39 @@ final class UnsentWritesTest extends TestCase
         $again = $this->unsent();
         $this->assertSame(['0' => true, 'docs/a.md' => false], $again->open());
 
-        $this->cache->write(self::FILE, content: '{"a.md": "yes", "b.md": true, "../out.md": false, "docs/../../out.md": false, ".porta/session.json": false, "/etc/hosts": false}');
-        $this->assertSame(['b.md' => true], $this->unsent()->open(), 'by hand: only a flag of a name the server could have is one');
+        $lines = [
+            '{"path": "a.md", "new": "yes"}',
+            '{"path": "b.md", "new": true}',
+            '{"path": "../out.md", "new": false}',
+            '{"path": "docs/../../out.md", "new": false}',
+            '{"path": ".porta/session.json", "new": false}',
+            '{"path": "/etc/hosts", "new": false}',
+            '{"path": "c.md", "new": true}',
+            'not json',
+            '{"path": "c.md"}',
+            '{"new": true}',
+        ];
+        $this->cache->write(self::FILE, content: \implode("\n", $lines)."\n");
+        $this->assertSame(['b.md' => true], $this->unsent()->open(), 'by hand: only a flag of a name the server could have is one; gone, none');
+        $this->assertSame('{"path":"b.md","new":true}'."\n", \file_get_contents($this->cache->path(self::FILE)), 'written whole as it opens');
         $this->cache->write(self::FILE, content: 'not json');
         $this->assertSame([], $this->unsent()->open());
+    }
+
+    /** What changed is a line added — set, or gone — not the file again. */
+    public function testWhatChangedIsALineAdded(): void
+    {
+        $unsent = $this->unsent();
+        $unsent->save(['a.md' => true]);
+        $unsent->save(['a.md' => true, 'b.md' => false]);
+        $unsent->save(['a.md' => false, 'b.md' => false]);
+        $unsent->save(['a.md' => false]);
+
+        $this->assertSame(
+            ['{"path":"a.md","new":true}', '{"path":"b.md","new":false}', '{"path":"a.md","new":false}', '{"path":"b.md"}'],
+            \file($this->cache->path(self::FILE), \FILE_IGNORE_NEW_LINES),
+        );
+        $this->assertSame(['a.md' => false], $this->unsent()->open());
     }
 
     /** Nothing changed, nothing written; nothing left, no file. */

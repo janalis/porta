@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Porta\Filesystem;
 
 use Porta\Support\JsonFile;
-use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
@@ -22,8 +21,11 @@ use Symfony\Component\Filesystem\Filesystem;
  * removal it did is refused, said, the second time; a make is asked plainly,
  * as a make lost with the link is ({@see RemoteFilesystem}'s mkdirs()).
  *
- * Kept in the cache's own `.porta/`, beside the index; no file while nothing
- * is on its way.
+ * Kept in the cache's own `.porta/`, beside the index, as JSON lines — each
+ * change one line as it is queued, one more as it is answered: a tree of a
+ * thousand folders made costs a thousand lines, not a thousand files each
+ * holding all of them. Read back, and the file gone, as the project opens;
+ * no file while nothing is on its way.
  *
  * @psalm-type Over = array{dir: bool, size: int, mtime: int, fetched: bool}
  * @psalm-type Change = array{kind: 'move'|'remove'|'make', path: string, to: string, dir: bool, over: Over|null}
@@ -35,8 +37,8 @@ final class UnsentChanges
     /** @var array<int, Change> each change on its way, by the number it was queued at */
     private array $queued = [];
 
-    /** @var array<array-key, mixed> what the file holds */
-    private array $saved = [];
+    /** Whether the file may lack a line — one failed to write: written whole by the next */
+    private bool $behind = false;
 
     public function __construct(
         private readonly string $root,
@@ -54,8 +56,20 @@ final class UnsentChanges
      */
     public function open(\Closure $move, \Closure $remove, \Closure $make): void
     {
-        $this->saved = JsonFile::read($this->root.'/'.self::FILE) ?? [];
-        foreach (\array_filter(\array_map(self::change(...), $this->saved)) as $change) {
+        $file = $this->root.'/'.self::FILE;
+        $left = [];
+        // @mago-expect analysis:mixed-assignment -- a decoded line, narrowed below
+        foreach (JsonFile::readLines($file) as $line) {
+            $read = \is_array($line) ? $line : [];
+            // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
+            $queued = $read['queued'] ?? null;
+            // @mago-expect analysis:mixed-assignment -- read from JSON, narrowed below
+            $answered = $read['answered'] ?? null;
+            \is_int($queued) ? ($left[$queued] = self::change($read)) : null;
+            unset($left[\is_int($answered) ? $answered : -1]); // numbers count from 1
+        }
+        JsonFile::removeInProject($this->fs, $this->root, $file); // each is kept again, by its number now, as it is queued
+        foreach (\array_filter($left) as $change) {
             match ($change['kind']) {
                 'move' => $move($change['path'], $change['to'], $change['over']),
                 'remove' => $remove($change['path'], $change['dir']),
@@ -72,14 +86,15 @@ final class UnsentChanges
     public function queued(int $number, array $change): void
     {
         $this->queued[$number] = $change;
-        $this->save();
+        $this->write([['queued' => $number] + $change]);
     }
 
     /** The change queued at number $number answered — or none was kept: no longer kept. */
     public function answered(int $number): void
     {
+        $kept = \array_key_exists($number, $this->queued);
         unset($this->queued[$number]);
-        $this->save();
+        $kept ? $this->write([['answered' => $number]]) : null;
     }
 
     /**
@@ -132,20 +147,30 @@ final class UnsentChanges
         );
     }
 
-    /** Write what is on its way now, if it changed; nothing, no file. One that fails is tried again by the next. */
-    private function save(): void
+    /**
+     * $lines added to the file — or, one failed before, the file written
+     * whole; nothing on its way, no file. A name JSON cannot hold, not UTF-8,
+     * is not kept: the rest is. A write that fails is made good by the next.
+     *
+     * @param list<array<array-key, mixed>> $lines
+     */
+    private function write(array $lines): void
     {
-        // Keyed by number, which JSON keeps as an object: listed in order, a name of digits stays a string.
-        $kept = \array_values(\array_filter($this->queued, static fn (array $change): bool => \mb_check_encoding($change['path'].$change['to'], encoding: 'UTF-8')));
-        if ($kept === $this->saved) {
-            return;
-        }
-        // @mago-expect lint:no-empty-catch-clause -- left over, it is tried again at the next save
-        try {
-            $file = $this->root.'/'.self::FILE;
-            [] === $kept ? JsonFile::removeInProject($this->fs, $this->root, $file) : null;
-            $this->saved = [] === $kept || JsonFile::writeInProject($this->fs, $this->root, $file, $kept) ? $kept : $this->saved;
-        } catch (IOExceptionInterface) {
-        }
+        $file = $this->root.'/'.self::FILE;
+        $utf8 = static fn (array $line): bool => \mb_check_encoding(\implode('', \array_filter($line, \is_string(...))), encoding: 'UTF-8');
+        // The whole only when it must be: a change is a line, not a walk of all that is on its way.
+        $this->behind = !(
+            $this->behind || [] === $this->queued
+                ? JsonFile::writeLinesInProject(
+                    $this->fs,
+                    $this->root,
+                    $file,
+                    \array_values(\array_filter(
+                        \array_map(static fn (int $number, array $change): array => ['queued' => $number] + $change, \array_keys($this->queued), $this->queued),
+                        $utf8,
+                    )),
+                )
+                : JsonFile::appendInProject($this->fs, $this->root, $file, \array_values(\array_filter($lines, $utf8)))
+        );
     }
 }

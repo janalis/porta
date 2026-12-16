@@ -159,7 +159,7 @@ final class ChangeQueueTest extends TestCase
         });
 
         $this->assertSame([], $ran);
-        $this->assertSame(2, $queue->pending());
+        $this->assertSame(1, $queue->pending(), 'the wait no change of anyone\'s');
         $queue->resume();
         $this->assertSame(['a'], $ran);
         $this->assertSame(0, $queue->pending());

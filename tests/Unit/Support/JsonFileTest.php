@@ -90,4 +90,35 @@ final class JsonFileTest extends TestCase
 
         $this->assertSame(['theme' => 'tempest'], JsonFile::read($project->path('marked.json')));
     }
+
+    /**
+     * Lines added, a line at a time, and written whole — never through a
+     * link in the project, which would write where it points; nor into a
+     * project that is gone. Read back, a line that does not decode is none.
+     */
+    public function testLinesAreAddedAndWrittenInTheProjectOnly(): void
+    {
+        $project = new TempProject();
+        $outside = new TempProject();
+        $fs = new Filesystem();
+        $file = $project->path('.porta/log.json');
+
+        $this->assertTrue(JsonFile::appendInProject($fs, $project->dir, $file, [['a' => 1]]));
+        $this->assertTrue(JsonFile::appendInProject($fs, $project->dir, $file, [['b' => 'x/y']]));
+        \file_put_contents($file, data: "cut sho\n", flags: \FILE_APPEND);
+        $this->assertSame([['a' => 1], ['b' => 'x/y']], JsonFile::readLines($file));
+        $this->assertTrue(JsonFile::writeLinesInProject($fs, $project->dir, $file, [['c' => 2]]));
+        $this->assertSame([['c' => 2]], JsonFile::readLines($file));
+        $this->assertFalse(JsonFile::appendInProject($fs, $project->dir, $file, [['bad' => "caf\xe9"]]), 'what JSON cannot hold');
+        $this->assertTrue(JsonFile::writeLinesInProject($fs, $project->dir, $file, []));
+        $this->assertFileDoesNotExist($file, 'none: no file');
+
+        $fs->remove($project->path('.porta'));
+        \symlink($outside->dir, $project->path('.porta'));
+        $this->assertFalse(JsonFile::appendInProject($fs, $project->dir, $file, [['a' => 1]]));
+        $this->assertFalse(JsonFile::writeLinesInProject($fs, $project->dir, $file, [['a' => 1]]));
+        $this->assertSame([], \array_values(\array_diff((array) \scandir($outside->dir), ['.', '..'])), 'nothing written where the link points');
+        $this->assertFalse(JsonFile::appendInProject($fs, $project->path('gone'), $project->path('gone/.porta/log.json'), [['a' => 1]]));
+        $this->assertDirectoryDoesNotExist($project->path('gone'));
+    }
 }

@@ -980,8 +980,8 @@ final class RemoteFilesystemTest extends TestCase
         $files->poll();
 
         $this->assertSame('changed', \file_get_contents($this->cache->path('b.txt')), 'the cache still changes');
-        $this->assertSame(0, $files->pending(), 'waiting for a plugin, kept for the next session: nothing a quit loses');
-        $this->assertStringContainsString(Glyphs::UPLOADING.'5', $files->statusCells()[0]->text, 'not on the server, and not said to be');
+        $this->assertSame(5, $files->pending(), 'waiting for a plugin: not on the server, and not said to be');
+        $this->assertStringContainsString(Glyphs::UPLOADING.'5', $files->statusCells()[0]->text);
         $this->assertFileExists($this->cache->path('.porta/remote-unsent-changes.json'));
     }
 

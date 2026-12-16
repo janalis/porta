@@ -22,6 +22,8 @@ final class ChangeQueue
     private ?\Closure $running = null;
     /** Whether the change running waits for something to send it by: run again by resume() */
     private bool $held = false;
+    /** How many waits are queued or running: no change of anyone's, not counted */
+    private int $waits = 0;
     /** @var array<string, int> how many queued or running changes touch each path */
     private array $touched = [];
 
@@ -41,7 +43,7 @@ final class ChangeQueue
     /** How many changes have not been answered yet. */
     public function pending(): int
     {
-        return \count($this->waiting) + (null === $this->running ? 0 : 1);
+        return \count($this->waiting) + (null === $this->running ? 0 : 1) - $this->waits;
     }
 
     /**
@@ -62,7 +64,9 @@ final class ChangeQueue
     public function wait(): void
     {
         $waited = false;
+        ++$this->waits;
         $this->add([], function (\Closure $next) use (&$waited): void {
+            $this->waits -= (int) $waited;
             $waited ? $next() : $this->hold();
             $waited = true;
         });

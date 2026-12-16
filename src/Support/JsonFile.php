@@ -90,6 +90,72 @@ final class JsonFile
         return \is_dir($root) && !Files::throughLink($root, $path) && self::write($fs, $path, $data);
     }
 
+    /**
+     * A file of JSON lines of Porta's own in the project, each decoded — one
+     * that does not decode is no line: a write cut short, or a hand's.
+     *
+     * @return list<mixed>
+     */
+    public static function readLines(string $path): array
+    {
+        $lines = \is_file($path) ? \file($path, \FILE_IGNORE_NEW_LINES | \FILE_SKIP_EMPTY_LINES) : false;
+
+        return \array_map(
+            static fn (string $line): mixed => \json_decode($line, associative: true, flags: \JSON_THROW_ON_ERROR),
+            \array_values(\array_filter(false === $lines ? [] : $lines, \json_validate(...))),
+        );
+    }
+
+    /**
+     * Each of $lines appended to the file of JSON lines $path in the project
+     * $root, as {@see writeInProject()} writes: never through a link. A write
+     * that costs what it adds, not what the file holds — false when it fails.
+     *
+     * @param list<array<array-key, mixed>> $lines
+     */
+    public static function appendInProject(Filesystem $fs, string $root, string $path, array $lines): bool
+    {
+        try {
+            $bytes = self::lines($lines);
+            $here = \is_dir($root) && !Files::throughLink($root, $path);
+            $here ? $fs->mkdir(\dirname($path)) : null;
+
+            return $here && false !== \file_put_contents($path, $bytes, flags: \FILE_APPEND | \LOCK_EX);
+        } catch (\JsonException|IOExceptionInterface) {
+            return false;
+        }
+    }
+
+    /**
+     * The file of JSON lines $path written anew with $lines — atomically, as
+     * {@see writeInProject()} — and removed when there are none.
+     *
+     * @param list<array<array-key, mixed>> $lines
+     */
+    public static function writeLinesInProject(Filesystem $fs, string $root, string $path, array $lines): bool
+    {
+        try {
+            $bytes = self::lines($lines);
+            $here = \is_dir($root) && !Files::throughLink($root, $path);
+            [] === $lines ? self::removeInProject($fs, $root, $path) : null;
+            $here && [] !== $lines ? $fs->dumpFile($path, $bytes) : null;
+
+            return [] === $lines || $here;
+        } catch (\JsonException|IOExceptionInterface) {
+            return false;
+        }
+    }
+
+    /**
+     * @param list<array<array-key, mixed>> $lines
+     *
+     * @throws \JsonException
+     */
+    private static function lines(array $lines): string
+    {
+        return \implode('', \array_map(static fn (array $line): string => \json_encode($line, flags: \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES)."\n", $lines));
+    }
+
     /** Remove what {@see writeInProject()} wrote — never through a link either, which would remove what it points into. */
     public static function removeInProject(Filesystem $fs, string $root, string $path): void
     {

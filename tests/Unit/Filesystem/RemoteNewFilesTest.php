@@ -1131,7 +1131,7 @@ final class RemoteNewFilesTest extends TestCase
         $this->transport->down = null;
 
         $files = $this->transport->filesystem($this->cache->dir);
-        $this->assertSame(0, $files->pending());
+        $this->assertSame((int) ('a make of the old name not sent' === $between), $files->pending(), 'that make kept, asked again');
         $this->show($files, 'lib');
         $this->assertSame(['a.md', 'c.md', 'sub'], RemotePaths::names($this->cache->path('lib')));
         $files->remove($this->cache->path('lib/sub'));

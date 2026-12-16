@@ -41,6 +41,18 @@ final class UnsentChangesTest extends TestCase
         $this->assertFileDoesNotExist($this->cache->path(self::FILE));
     }
 
+    /** Each change a line as it is queued, one more as it is answered: what is added, not the file again. */
+    public function testEachChangeIsALineAdded(): void
+    {
+        $changes = $this->changes();
+        foreach (\range(1, end: 3) as $number) {
+            $changes->queued($number, self::MAKE);
+        }
+        $changes->answered(2);
+
+        $this->assertCount(4, (array) \file($this->cache->path(self::FILE)));
+    }
+
     /** Edited by hand: only a change Porta could have written is one — never `..`, nor Porta's own, nor a broken one. */
     public function testOnlyAChangePortaCouldHaveWrittenIsReadBack(): void
     {
@@ -55,7 +67,12 @@ final class UnsentChangesTest extends TestCase
             'not a change',
         ];
         $partial = ['kind' => 'move', 'path' => 'a.md', 'to' => 'b.md', 'over' => ['dir' => false, 'size' => '3', 'mtime' => 7, 'fetched' => true]];
-        $this->cache->write(self::FILE, content: \json_encode([...$broken, $partial, ['path' => 'x']], flags: \JSON_THROW_ON_ERROR));
+        $lines = \array_map(
+            static fn (mixed $line, int $number): string => \json_encode(\is_array($line) ? ['queued' => $number + 1] + $line : $line, flags: \JSON_THROW_ON_ERROR),
+            [...$broken, $partial, ['path' => 'x']],
+            \range(0, end: 9),
+        );
+        $this->cache->write(self::FILE, content: \implode("\n", [...$lines, '{"answered": 99}', 'cut sho'])."\n");
 
         $this->assertSame([['move', 'a.md', 'b.md', null]], $this->asked(), 'what it lacks is the default; an over that is not one, none');
         $this->cache->write(self::FILE, content: 'not json');
@@ -72,8 +89,8 @@ final class UnsentChangesTest extends TestCase
         $this->assertSame([['make', 'new']], $this->asked());
 
         $this->cache->write(self::FILE, content: 'untouched');
-        $changes->answered(1);
-        $this->assertSame('untouched', \file_get_contents($this->cache->path(self::FILE)), 'what is kept the same: not written');
+        $changes->answered(4);
+        $this->assertSame('untouched', \file_get_contents($this->cache->path(self::FILE)), 'none kept at 4: not written');
     }
 
     /** One that fails is tried again by the next: a save never throws into the loop. */
@@ -101,6 +118,8 @@ final class UnsentChangesTest extends TestCase
         } finally {
             \chmod($this->cache->path('.porta'), permissions: 0o755);
         }
+        $changes->queued(2, self::MAKE);
+        $this->assertSame([['make', 'new']], $this->asked(), 'written whole: not the one answered');
         $changes->answered(2);
 
         $this->assertFileDoesNotExist($this->cache->path(self::FILE));
