@@ -61,6 +61,9 @@ final class FakeRemoteTransport extends RemoteTransport
 
     public bool $closed = false;
 
+    /** Whether {@see list()} names `.` and `..` too, as a transport is told not to — one a plugin wrote may. */
+    public bool $listsDots = false;
+
     /** Lists a folder backwards: a server's order is its own (ext4's is a hash's). */
     public bool $backwards = false;
 
@@ -105,7 +108,7 @@ final class FakeRemoteTransport extends RemoteTransport
             $entries = [];
             $names = \scandir($this->at($path));
             $names = $this->backwards ? \array_reverse(false === $names ? [] : $names) : $names;
-            foreach (\array_diff(false === $names ? [] : $names, ['.', '..']) as $name) {
+            foreach (\array_diff(false === $names ? [] : $names, $this->listsDots ? [] : ['.', '..']) as $name) {
                 $entries[] = new RemoteEntry($name, \is_dir($this->at($path).'/'.$name), $this->listedAs[\ltrim($path.'/'.$name, characters: '/')] ?? $this->stamp($path.'/'.$name));
             }
 

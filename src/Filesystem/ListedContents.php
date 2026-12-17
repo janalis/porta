@@ -109,9 +109,7 @@ final readonly class ListedContents
 
     /**
      * Why the server's $entries of $dir are not what was listed — null when
-     * they are. Every name is asked: what a listing leaves out — Porta's own,
-     * at the root only, which is never removed, or a name no entry has — is
-     * nothing a folder removed here holds as shown.
+     * they are. A name a listing never lands here is not asked.
      *
      * @param list<RemoteEntry> $entries
      */
@@ -119,6 +117,9 @@ final readonly class ListedContents
     {
         $known = $this->dirs[$dir];
         foreach ($entries as $entry) {
+            if (!RemotePaths::isName($entry->name) || !RemotePaths::syncable(RemotePaths::join($dir, $entry->name))) {
+                continue; // what a listing never lands here, as reconcile() does not: `.` or `..` from a transport that lists them
+            }
             $was = $known[$entry->name] ?? null;
             $same =
                 \array_key_exists($entry->name, $known)

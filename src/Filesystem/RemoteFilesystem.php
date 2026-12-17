@@ -1725,11 +1725,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $landing = $this->queue->landsAt($relative, dropped: (int) \array_key_exists($relative, $this->uploading));
         $expected = [$this->index->stamp($relative), null][(int) \in_array(true, [$isDir, $landing, \array_key_exists($relative, $this->force)], strict: true)];
         // A folder, as its listings this session showed it: removed only if the server's holds only that — not with a
-        // change of ours in it still to land, whose answer the index never gets now (a save in it still waiting is
-        // dropped below, so not counted), nor once a conflict in it was said: removed knowing, as a file is. One above
-        // it moves the index with it.
+        // change of ours still to leave something in it, whose answer the index never gets now (a save in it still
+        // waiting is dropped below, so not counted; a removal or a rename away leaves nothing), nor once a conflict in
+        // it was said: removed knowing, as a file is. One above it moves the index with it.
         $waiting = \array_filter($this->uploading, static fn (int|string $path): bool => null !== RemoteIndex::moved((string) $path, $relative, $relative), \ARRAY_FILTER_USE_KEY);
-        $mine = [$this->queue->landsUnder($relative, dropped: \array_map(static fn (): int => 1, $waiting)), [] !== \array_diff_key($this->force, RemotePaths::without($this->force, $relative))];
+        $mine = [$this->queue->writesUnder($relative, dropped: \array_map(static fn (): int => 1, $waiting)), [] !== \array_diff_key($this->force, RemotePaths::without($this->force, $relative))];
         $contents = [static fn (): null => null, fn (): ?ListedContents => ListedContents::of($this->index, $this->listed, $relative)][(int) ($isDir && !\in_array(true, $mine, strict: true))]();
         $this->drop($relative);
         $this->forgetPaths($relative);
@@ -1747,6 +1747,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             null,
             // Kept past the session — not one never sent, which the server never had.
             \array_values(\array_filter([['kind' => 'remove', 'path' => $relative, 'to' => '', 'dir' => $isDir, 'over' => null, 'new' => false]], static fn (): bool => !$new)),
+            writes: [], // leaves nothing there
         );
     }
 
@@ -1978,8 +1979,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
      * @param string|null                                              $from    a rename's other side, whose folder it changes too
      * @param list<array{kind: 'move'|'remove'|'make', path: string, to: string, dir: bool, over: array{dir: bool, size: int, mtime: int, fetched: bool}|null, new: bool}> $kept
      *                                                                                                                                                       what of it is kept till answered, past the session ({@see UnsentChanges})
+     * @param list<string>|null                                        $writes  where it leaves something there: $relative when null — none for a removal
      */
-    private function change(string $relative, \Closure $attempt, \Closure $refused, ?string $from = null, array $kept = []): void
+    private function change(string $relative, \Closure $attempt, \Closure $refused, ?string $from = null, array $kept = [], ?array $writes = null): void
     {
         // Marked as it is queued, and again as it is answered: a listing asked
         // before either describes a server this change is about to make, or
@@ -1989,7 +1991,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $queuedAt = $this->marks->count();
         \array_map(fn (array $change) => $this->marks->unsentChanges->queued($queuedAt, $change), $kept);
         // A rename's source too: what the server says of it is about to be stale.
-        $this->queue->add($touched, function (\Closure $next) use ($attempt, $refused, $touched, $relative, $queuedAt): void {
+        $this->queue->add($touched, writes: $writes, run: function (\Closure $next) use ($attempt, $refused, $touched, $relative, $queuedAt): void {
             // The cell counts what is on its way: one fewer once answered.
             $done = function () use ($next, $touched, $queuedAt): void {
                 $this->marks->mark($touched);

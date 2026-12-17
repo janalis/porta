@@ -88,6 +88,32 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertStringContainsString('docs/sub/theirs.md is on the server as it never was here', $this->flashText($this->status));
     }
 
+    /** `.` and `..` from a transport that lists them are no names never shown: as reconcile() never lands them. */
+    public function testDotsATransportListsAreNotAsked(): void
+    {
+        $this->transport->listsDots = true;
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
+    /** A removal of ours in it, or a rename away, leaves nothing there: the rest is asked all the same. */
+    public function testAFolderWithARemovalOrMoveOfOursInItStillToLandIsAsked(): void
+    {
+        $this->transport->hold = true;
+        $this->files->remove($this->cache->path('docs/a.md'));
+        $this->files->rename($this->cache->path('docs/empty.md'), $this->cache->path('moved.md'));
+        $this->server->write('docs/theirs.md', content: 'theirs');
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->transport->release();
+
+        $this->assertFileExists($this->server->path('docs/theirs.md'));
+        $this->assertFileExists($this->server->path('moved.md'), 'the rename went');
+        $this->assertFileDoesNotExist($this->server->path('docs/a.md'), 'the removal went');
+    }
+
     /** One never listed this session was never shown whole: what is in it is not asked, as before. */
     public function testWhatIsInAFolderNeverListedIsNotAsked(): void
     {
