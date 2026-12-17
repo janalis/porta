@@ -109,6 +109,21 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertSame('b', \file_get_contents($this->server->path('moved/a.md')));
     }
 
+    /** A listing that found theirs newer than what was fetched told nothing seen here: their change is not removed unseen. */
+    public function testAFileListedNewerThanFetchedIsNotRemovedBeforeItLands(): void
+    {
+        $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $this->server->write('docs/a.md', content: 'abcdef, theirs');
+        $this->transport->fail['docs/a.md'] = 'refused';
+        $this->transport->calls = [];
+        $this->files->poll();
+        $this->assertContains('list docs', $this->transport->calls, 'listed again, theirs found newer');
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertSame('abcdef, theirs', \file_get_contents($this->server->path('docs/a.md')));
+    }
+
     /** A file saved here since its listing is ours there: removed with it. */
     public function testAFileSavedSinceItsListingIsRemovedWithIt(): void
     {

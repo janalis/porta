@@ -121,10 +121,18 @@ final class RemoteIndex
         $this->set($relative, ['dir' => false, 'size' => $stamp->size, 'mtime' => $stamp->mtime, 'fetched' => $fetched]);
     }
 
-    /** File $relative was listed at $stamp, as {@see listedAt()} keeps. */
+    /**
+     * File $relative was listed at $stamp: kept, as {@see listedAt()} says,
+     * only where the index holds that stamp — not where the listing found
+     * theirs newer than what was fetched, seen here only once it lands: what
+     * an earlier listing gave is kept then, still what was seen.
+     */
     public function listed(string $relative, RemoteStamp $stamp): void
     {
-        $this->listedAt[$relative] = $stamp;
+        $entry = $this->get($relative);
+        if ([$stamp->size, $stamp->mtime] === [$entry['size'] ?? null, $entry['mtime'] ?? null]) {
+            $this->listedAt[$relative] = $stamp;
+        }
     }
 
     /** The stamp the last listing gave file $relative, nothing said of it since — else null. */
