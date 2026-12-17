@@ -949,6 +949,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $seen[$entry->name] = true;
             if (!$this->ours($relative)) {
                 $failed[] = $this->land($relative, $entry);
+                $this->index->listed($relative, $entry->stamp); // what it is listed at, after the land: a folder's is never asked
             }
         }
         \array_map(fn () => $this->notAllHere($dir), \array_filter($failed, \is_string(...)));

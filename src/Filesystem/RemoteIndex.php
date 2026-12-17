@@ -53,6 +53,18 @@ final class RemoteIndex
 
     private const string LOST = '.porta/remote-index-lost.json';
 
+    /**
+     * Per file, the stamp its folder's last listing this session gave — kept
+     * in memory only, and forgotten once anything else is said of it (a
+     * fetch, an upload of ours): a listing told against a listing, where a
+     * fetch may read another time (an FTP MLSD and its HEAD). Read only for
+     * a name the index knows, which nothing makes known again without
+     * saying it anew: one forgotten keeps its stamp unread.
+     *
+     * @var array<array-key, RemoteStamp>
+     */
+    private array $listedAt = [];
+
     /** Whether anything but Porta's own and the Finder's stood here as the index was made: what a lost one leaves. */
     private readonly bool $held;
 
@@ -109,10 +121,23 @@ final class RemoteIndex
         $this->set($relative, ['dir' => false, 'size' => $stamp->size, 'mtime' => $stamp->mtime, 'fetched' => $fetched]);
     }
 
+    /** File $relative was listed at $stamp, as {@see listedAt()} keeps. */
+    public function listed(string $relative, RemoteStamp $stamp): void
+    {
+        $this->listedAt[$relative] = $stamp;
+    }
+
+    /** The stamp the last listing gave file $relative, nothing said of it since — else null. */
+    public function listedAt(string $relative): ?RemoteStamp
+    {
+        return $this->listedAt[$relative] ?? null;
+    }
+
     /** $from, and everything under it, is now at $to. */
     public function move(string $from, string $to): void
     {
         $this->entries();
+        $this->listedAt = RemotePaths::movedKeys(RemotePaths::without($this->listedAt, $to), $from, $to);
         $this->stale = RemotePaths::movedKeys(RemotePaths::without($this->stale, $to), $from, $to); // as stale where it went
         foreach ($this->entries() as $relative => $entry) {
             $moved = self::moved((string) $relative, $from, $to); // a folder named `2024` is an int key
@@ -313,7 +338,8 @@ final class RemoteIndex
     {
         $this->entries();
         $this->entries[$relative] = $entry;
-        unset($this->stale[$relative]); // learnt: the server's, whatever it was
+        // Learnt: the server's, whatever it was; said otherwise, a listing tells its stamp again.
+        unset($this->stale[$relative], $this->listedAt[$relative]);
     }
 
     /**
