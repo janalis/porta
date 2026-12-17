@@ -437,7 +437,12 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   index holds either; a size of 0, which an MLSD with no size fact reads,
   is no change), or one turned into the other refuses it. A pending change
   at or above the folder skips the check: a save queued before a rename
-  above counts under the old name. A folder
+  above counts under the old name. A folder moved in from outside the
+  project over one the server has is not waited on: its removal refused,
+  what moved in is uploaded beside what is there, a name already there
+  refused as new — merged, nothing of theirs lost, and said, as a file
+  moved in over one changed there is. Moved out and refused, it stays
+  there, and the next listing shows it again. A folder
   whose listing fails is passed only if its own folder's listing shows
   nothing at its name: gone, it holds nothing to keep. Not asked: a folder
   never listed this session, what a listing hides (FTP links and partials,
