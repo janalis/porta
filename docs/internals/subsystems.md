@@ -432,10 +432,15 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   last listing is refused, said, and shown again by the next listing. A
   folder is removed only if each folder at or under it that this session
   listed whole holds what that listing showed — listed again first
-  (`Filesystem/ListedContents`): a name never shown, a file changed, or one
-  turned into the other refuses it; a folder never listed is not asked, and
-  neither is one with a change of ours in it still to land or a conflict in
-  it said. Not checked: a file never fetched, whose stamp the index does not
+  (`Filesystem/ListedContents`): a name never shown, a file of another size
+  (sizes, not times: an FTP MLSD and its HEAD read times otherwise, and the
+  index holds either), or one turned into the other refuses it. A folder
+  whose listing fails is passed only if its own folder's listing shows
+  nothing at its name: gone, it holds nothing to keep. Not asked: a folder
+  never listed this session, what a listing hides (FTP links and partials,
+  SSH set-asides), one with a change of ours in it still to land (a save
+  still waiting is dropped, so not counted) or a conflict in it said, and
+  a replayed folder removal. Not checked: a file never fetched, whose stamp the index does not
   hold; one with a change of it, or of a folder it is in, still to land,
   whose answer the index will not get now (a save of it still waiting is
   dropped by the removal, so it does not count); one whose conflict was said, removed knowing as a save then

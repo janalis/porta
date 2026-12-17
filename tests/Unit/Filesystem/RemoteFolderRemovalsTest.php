@@ -11,6 +11,7 @@ use Porta\Tests\Support\FakeRemoteTransport;
 use Porta\Tests\Support\StatusReads;
 use Porta\Tests\Support\TempProject;
 use Porta\Widget\StatusBarWidget;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * A folder removed here is removed there only as this session's listings
@@ -30,7 +31,7 @@ final class RemoteFolderRemovalsTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->server = new TempProject(['README.md' => "# hi\n", 'docs/a.md' => 'a', 'docs/empty.md' => '', 'docs/sub/b.md' => 'b']);
+        $this->server = new TempProject(['README.md' => "# hi\n", 'docs/a.md' => 'a', 'docs/empty.md' => '', 'docs/sub/b.md' => 'b', 'docs/sub/deep/c.md' => 'c']);
         $this->cache = new TempProject();
         $this->transport = new FakeRemoteTransport($this->server->dir);
         $this->status = new StatusBarWidget();
@@ -151,21 +152,56 @@ final class RemoteFolderRemovalsTest extends TestCase
 
         $this->files->poll();
         $this->files->listed($this->cache->path('docs'));
-        \unlink($this->server->path('docs/sub/b.md'));
-        \rmdir($this->server->path('docs/sub'));
+        new Filesystem()->remove($this->server->path('docs/sub'));
         $this->server->write('docs/sub', content: 'theirs');
         $this->files->remove($this->cache->path('docs'));
         $this->assertFileExists($this->server->path('docs/sub'), 'a folder turned file');
     }
 
-    /** An empty file is the same one whatever time a server that keeps none reads for it. */
-    public function testAnEmptyFileWhoseTimeReadsOtherwiseIsTheSame(): void
+    /** A file's size is asked, not its time: a listing and a fetch may read times otherwise (an FTP MLSD and its HEAD). */
+    public function testAFileWhoseTimeAListingReadsOtherwiseIsTheSame(): void
     {
-        $this->transport->listedAs['docs/empty.md'] = new RemoteStamp(0, 0);
+        $this->transport->listedAs['docs/a.md'] = new RemoteStamp(1, mtime: 12_345);
 
         $this->files->remove($this->cache->path('docs'));
 
         $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
+    /** A folder in it gone there since holds nothing to keep: the rest is asked, and it is removed. */
+    public function testAListedFolderInItGoneSinceIsNotAsked(): void
+    {
+        $this->files->listed($this->cache->path('docs/sub'));
+        $this->files->listed($this->cache->path('docs/sub/deep'));
+        new Filesystem()->remove($this->server->path('docs/sub'));
+        $this->transport->calls = [];
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+        $this->assertSame(['list docs', 'list docs/sub', 'list docs', 'rmdir docs'], $this->transport->calls, 'nor what it held');
+    }
+
+    /** A file someone put in its place is theirs: refused. */
+    public function testAFolderAFileWasPutInThePlaceOfIsNotRemoved(): void
+    {
+        new Filesystem()->remove($this->server->path('docs'));
+        $this->server->write('docs', content: 'theirs');
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertSame('theirs', \file_get_contents($this->server->path('docs')));
+    }
+
+    /** Its folder's listing failing too, it may be there still: refused. */
+    public function testAFolderWhoseListingAndItsFoldersFailIsNotRemoved(): void
+    {
+        $this->transport->fail['docs'] = 'docs: permission denied';
+        $this->transport->fail[''] = 'lost';
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertFileExists($this->server->path('docs/a.md'));
     }
 
     /** Asked and not answered: not removed, the listing's failure said. */
@@ -177,6 +213,20 @@ final class RemoteFolderRemovalsTest extends TestCase
 
         $this->assertFileExists($this->server->path('docs/a.md'));
         $this->assertSame('Cannot change docs on the server: docs: permission denied', $this->flashText($this->status));
+    }
+
+    /** A save in it still waiting is dropped by the removal: what is there is asked all the same. */
+    public function testAFolderWithASaveInItStillWaitingIsAskedAllTheSame(): void
+    {
+        $this->transport->hold = true;
+        $this->files->dumpFile($this->cache->path('README.md'), content: 'mine, first');
+        $this->files->dumpFile($this->cache->path('docs/mine.md'), content: 'mine');
+        $this->server->write('docs/theirs.md', content: 'theirs');
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->transport->release();
+
+        $this->assertFileExists($this->server->path('docs/theirs.md'));
     }
 
     /** With a change of ours in it still on its way, what is there is about to be ours: removed unasked, as a file is. */

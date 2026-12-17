@@ -18,10 +18,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - **Remote projects:** deleting a folder no longer deletes, unseen, what
   someone has put in it on the server since you last listed it, or a file in it
-  they changed. Porta lists the folder again first; if it holds anything you
-  were never shown, the deletion is refused and the folder comes back, with
-  theirs in it. Folders inside it that were never opened are not checked, as
-  you never saw what they hold.
+  they changed to another size. Porta lists the folder again first; if it
+  holds anything you were never shown, the deletion is refused and the folder
+  comes back, with theirs in it. Not checked: folders inside it that were never
+  opened this session, as you never saw what they hold; what the tree never
+  shows (links and partial uploads over FTP); and a deletion still unsent when
+  Porta quit, sent again next session, as for a file.
 - **Remote projects:** over SSH, renaming a file onto a name where someone has
   since made a folder no longer moves your file inside their folder, where the
   tree never showed it. The rename is refused and said, as FTP already did.

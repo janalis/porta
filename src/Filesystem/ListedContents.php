@@ -7,11 +7,13 @@ namespace Porta\Filesystem;
 /**
  * What a folder about to be removed held as this session last listed it:
  * for each folder at or under it whose listing landed whole, every name in it
- * and each file's stamp. The removal goes only if the server's holds nothing
- * else: no name never shown here, no file changed since, nothing turned from
- * a file into a folder or back — else what someone put there would go with
- * it unseen. A folder never listed this session was never shown whole: what
- * is in it is not asked, as before.
+ * and each file's size. The removal goes only if the server's holds nothing
+ * else: no name never shown here, no file of another size since, nothing
+ * turned from a file into a folder or back — else what someone put there
+ * would go with it unseen. A folder never listed this session was never
+ * shown whole: what is in it is not asked, as before; nor is what a listing
+ * never shows (a link or a partial upload over FTP), nor a file changed to
+ * the same size. One gone there since holds nothing to keep.
  *
  * Asked, then removed: what lands there between the two goes, as between a
  * stamp's check and its removal.
@@ -75,13 +77,33 @@ final readonly class ListedContents
         $dir = \array_shift($dirs);
         $transport->list($dir, function (array|string $answer) use ($transport, $dirs, $dir, $done): void {
             if (\is_string($answer)) {
-                $done($answer);
+                // Gone there since: nothing in it to keep — nor in what it held. Else refused, as it failed.
+                $rest = \array_map(\strval(...), \array_keys(RemotePaths::without(\array_flip($dirs), $dir)));
+                $this->ifStillThere($transport, $dir, static fn () => $done($answer), fn () => $this->next($transport, $rest, $done));
 
                 return;
             }
             /** @var list<RemoteEntry> $answer */
             $why = $this->unlike($dir, $answer);
             null === $why ? $this->next($transport, $dirs, $done) : $done($why);
+        });
+    }
+
+    /**
+     * $there if anything is at $dir there still — a file someone put in its
+     * place is theirs — or its folder's listing failed too: then it may be;
+     * else $gone.
+     *
+     * @param \Closure(): void $there
+     * @param \Closure(): void $gone
+     */
+    private function ifStillThere(RemoteTransport $transport, string $dir, \Closure $there, \Closure $gone): void
+    {
+        $parent = RemotePaths::parent($dir);
+        $name = \substr($dir, offset: '' === $parent ? 0 : \strlen($parent) + 1);
+        $transport->list($parent, static function (array|string $answer) use ($name, $there, $gone): void {
+            $still = \is_string($answer) || \array_any($answer, static fn (RemoteEntry $entry): bool => $entry->name === $name);
+            [$gone, $there][(int) $still]();
         });
     }
 
@@ -103,8 +125,9 @@ final readonly class ListedContents
                 && match (true) {
                     null === $was => $entry->isDir,
                     $entry->isDir => false,
-                    // An empty file is the same empty file whatever time a server without one reads for it.
-                    default => $was->equals($entry->stamp) || [0, 0] === [$was->size, $entry->stamp->size],
+                    // Its size, not its time: a server's listing and its fetch may read times otherwise (an FTP
+                    // MLSD and its HEAD), and the index holds what either said last.
+                    default => $was->size === $entry->stamp->size,
                 };
             if (!$same) {
                 return RemotePaths::join($dir, $entry->name).' is on the server as it never was here: not removed';

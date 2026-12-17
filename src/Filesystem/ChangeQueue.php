@@ -96,6 +96,18 @@ final class ChangeQueue
     }
 
     /**
+     * Whether a waiting or running change at or under $relative will still
+     * land — $dropped of their own, path => how many go sent as nothing, not
+     * counted.
+     *
+     * @param array<array-key, int> $dropped
+     */
+    public function landsUnder(string $relative, array $dropped): bool
+    {
+        return \array_any($this->touchedUnder($relative), fn (string $path): bool => $this->touched[$path] > ($dropped[$path] ?? 0));
+    }
+
+    /**
      * Every path a waiting or running change touches.
      *
      * @return list<string>
