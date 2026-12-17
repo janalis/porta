@@ -36,6 +36,7 @@ final class MenuModel
             self::SEP,
             'e:save',
             'e:save_all',
+            'i:ide_take_server_copy',
             'e:recent_files',
             'i:goto_file',
             'e:close_buffer',
@@ -295,7 +296,7 @@ final class MenuModel
      * IDE commands that operate on the current file (so they are disabled when no
      * file is open, alongside every editor action except `recent_files`).
      */
-    private const array FILE_SCOPED_IDE = ['reformat', 'ide_local_history', 'git_stage', 'git_blame'];
+    private const array FILE_SCOPED_IDE = ['reformat', 'ide_local_history', 'git_stage', 'git_blame', 'ide_take_server_copy'];
 
     /**
      * @param (\Closure(string, string): void)|null $beforeRun  called with the item's scope and id before it runs

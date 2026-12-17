@@ -321,6 +321,28 @@ final class MenuModelTest extends TestCase
         $this->assertSame(['gate', 'run', 'gate'], $order, 'the gate is asked before the command runs');
     }
 
+    /**
+     * Take the Server's Copy sits under Save All in the File menu: greyed
+     * with no file open, and where its own gate — a remote project — says no.
+     */
+    public function testTakeTheServersCopyIsInTheFileMenuGreyedWithNoFileOrNoServer(): void
+    {
+        $remote = true;
+        $commands = new CommandRegistry()->add('ide_take_server_copy', static function (): void {}, label: "Take the Server's Copy", when: static function () use (&$remote): bool {
+            return $remote;
+        });
+        $file = \array_map(static fn ($item): string => $item->label, $this->build($commands, new CodeEditorWidget())[0]->items);
+        $this->assertSame("Take the Server's Copy", $file[\array_search('Save All', $file, strict: true) + 1]);
+        $this->assertFalse($this->item($this->build($commands, new CodeEditorWidget()), title: 'File', label: "Take the Server's Copy")->enabled(), 'no file open');
+
+        $editor = new CodeEditorWidget();
+        $editor->openFile('x.php', content: "<?php\n");
+        $item = $this->item($this->build($commands, $editor), title: 'File', label: "Take the Server's Copy");
+        $this->assertTrue($item->enabled());
+        $remote = false;
+        $this->assertFalse($item->enabled(), 'a local project: no server');
+    }
+
     public function testSettingsIsListedInTheFileMenu(): void
     {
         $menus = $this->build(new CommandRegistry(), new CodeEditorWidget());

@@ -62,6 +62,17 @@ final class FileCommandsTest extends TestCase
         }
     }
 
+    /** A local project has no server to take a copy from: Take the Server's Copy is greyed in the File menu. */
+    public function testTakeTheServersCopyIsNotOfferedOnALocalProject(): void
+    {
+        $ide = $this->boot();
+        try {
+            $this->assertFalse(Services::resolve($ide, CommandRegistry::class)->isEnabled('ide_take_server_copy'));
+        } finally {
+            $this->closeIde($ide);
+        }
+    }
+
     public function testOpenAsTextIsDisabledForAPlainTextBuffer(): void
     {
         $ide = $this->boot();

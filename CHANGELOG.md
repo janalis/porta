@@ -7,7 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Remote projects:** **Take the Server's Copy**, in the command palette. When
+- **Remote projects:** **Take the Server's Copy**, in the command palette and the
+  File menu, under Save All. When
   a save is refused because the file changed on the server, it drops your copy
   for the server's, and the tab reloads with it. It asks first: press it twice.
   Before, the only way out of the conflict was to save again and overwrite

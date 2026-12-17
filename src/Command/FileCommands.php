@@ -76,8 +76,10 @@ final readonly class FileCommands implements CommandProvider
             ->add('ide_install_command', fn () => $this->settings->openOn(CommandLineSection::ID), label: 'Install the porta Command…')
             ->add('ide_trust_project', fn () => $this->projects->trustCurrent(), label: 'Trust This Project')
             ->add('ide_restrict_project', fn () => $this->projects->restrictCurrent(), label: 'Open This Project Restricted')
-            // Palette-only: the way out of a remote conflict its warning names, not a verb worth a chord.
-            ->add('ide_take_server_copy', fn () => $this->serverCopy->take(), label: "Take the Server's Copy")
+            // The way out of a remote conflict its warning names, not a verb worth a chord: the palette, and the
+            // File menu — greyed where there is no server to take a copy from. The palette ignores `when`: take()
+            // answers there by itself.
+            ->add('ide_take_server_copy', fn () => $this->serverCopy->take(), label: "Take the Server's Copy", when: $this->serverCopy->offered(...))
             // From the tree, the row under the cursor rather than the open file.
             ->add('copy_path', fn () => $this->references->copyPath($this->tree->focusedNode()?->path), keyBound: KeyDispatch::Bound)
             ->add('copy_reference', fn () => $this->references->copyReference(), keyBound: KeyDispatch::Bound)

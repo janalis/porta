@@ -214,6 +214,21 @@ final class ServerCopyTakerTest extends TestCase
         $this->assertSame('mine, to overwrite', \file_get_contents($this->server->path('README.md')), 'the overwrite asked for went');
     }
 
+    /** Offered — its menu item not greyed — only where there is a server to take a copy from. */
+    public function testOfferedOnlyOnARemoteProject(): void
+    {
+        $local = new ServerCopyTaker(
+            $this->buffers,
+            FakeRemoteTransport::over($this->transport, spec: null, cacheDir: $this->cache->dir),
+            new Notifier($this->status, TestTui::create()),
+            new Translator('en'),
+            $this->clock,
+        );
+
+        $this->assertTrue($this->taker->offered());
+        $this->assertFalse($local->offered());
+    }
+
     public function testNoFileOpenIsSaid(): void
     {
         $this->taker->take();

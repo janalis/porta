@@ -324,10 +324,10 @@ final class FakeRemoteTransport extends RemoteTransport
         return self::over($this, new RemoteSpec('ssh', 'example.org', '/srv'), $cacheDir, $status, $events, $disk, $log, $toasts, $buffers);
     }
 
-    /** A remote project at $cacheDir served by $transport — a fake one, or a real one against a real server. */
+    /** A remote project at $cacheDir served by $transport — a fake one, or a real one against a real server; a local one with no $spec. */
     public static function over(
         RemoteTransport $transport,
-        RemoteSpec $spec,
+        ?RemoteSpec $spec,
         string $cacheDir,
         ?StatusBarWidget $status = null,
         ?EventDispatcherInterface $events = null,

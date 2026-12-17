@@ -46,6 +46,12 @@ final class ServerCopyTaker
         $this->files->takeTheirs($buffer->path, $this->confirmed(...));
     }
 
+    /** Whether there is a server to take a copy from: the project is remote. */
+    public function offered(): bool
+    {
+        return $this->files->isRemote();
+    }
+
     /** Whether $relative was warned of by the press before, within the window; else it is warned of now. */
     private function confirmed(string $relative): bool
     {
