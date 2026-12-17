@@ -429,8 +429,13 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   is a plain one: the first may have made it.
 - A file removed here is removed there with `RemoteTransport::removeUnchanged()`,
   against the stamp the index had for it, so a save someone made since the
-  last listing is refused, said, and shown again by the next listing. Not
-  checked: a folder; a file never fetched, whose stamp the index does not
+  last listing is refused, said, and shown again by the next listing. A
+  folder is removed only if each folder at or under it that this session
+  listed whole holds what that listing showed — listed again first
+  (`Filesystem/ListedContents`): a name never shown, a file changed, or one
+  turned into the other refuses it; a folder never listed is not asked, and
+  neither is one with a change of ours in it still to land or a conflict in
+  it said. Not checked: a file never fetched, whose stamp the index does not
   hold; one with a change of it, or of a folder it is in, still to land,
   whose answer the index will not get now (a save of it still waiting is
   dropped by the removal, so it does not count); one whose conflict was said, removed knowing as a save then

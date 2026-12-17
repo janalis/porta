@@ -1,0 +1,193 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Porta\Tests\Unit\Filesystem;
+
+use PHPUnit\Framework\TestCase;
+use Porta\Filesystem\RemoteFilesystem;
+use Porta\Filesystem\RemoteStamp;
+use Porta\Tests\Support\FakeRemoteTransport;
+use Porta\Tests\Support\StatusReads;
+use Porta\Tests\Support\TempProject;
+use Porta\Widget\StatusBarWidget;
+
+/**
+ * A folder removed here is removed there only as this session's listings
+ * showed it: what someone put in it since, or changed, is not deleted with
+ * it unseen. A folder whose listing never landed whole is removed as before.
+ */
+final class RemoteFolderRemovalsTest extends TestCase
+{
+    use StatusReads;
+
+    /** Held for the test's length: dropped, a TempProject deletes its tree. */
+    private TempProject $server;
+    private TempProject $cache;
+    private FakeRemoteTransport $transport;
+    private StatusBarWidget $status;
+    private RemoteFilesystem $files;
+
+    protected function setUp(): void
+    {
+        $this->server = new TempProject(['README.md' => "# hi\n", 'docs/a.md' => 'a', 'docs/empty.md' => '', 'docs/sub/b.md' => 'b']);
+        $this->cache = new TempProject();
+        $this->transport = new FakeRemoteTransport($this->server->dir);
+        $this->status = new StatusBarWidget();
+        $this->files = $this->transport->filesystem($this->cache->dir, $this->status);
+        $this->files->listed($this->cache->dir);
+        $this->files->listed($this->cache->path('docs'));
+    }
+
+    public function testAFolderAsItWasListedIsRemovedAfterItsListingIsAsked(): void
+    {
+        $this->files->listed($this->cache->path('docs/sub'));
+        $this->transport->calls = [];
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+        $this->assertSame(['list docs', 'list docs/sub', 'rmdir docs'], $this->transport->calls);
+    }
+
+    /** What someone put in it since: not removed, said, and shown with the next listing. */
+    public function testAFolderSomeonePutAFileInSinceIsNotRemoved(): void
+    {
+        $this->server->write('docs/theirs.md', content: 'theirs');
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertSame('theirs', \file_get_contents($this->server->path('docs/theirs.md')));
+        $this->assertFileExists($this->server->path('docs/a.md'), 'nothing of it removed');
+        $this->assertSame('Cannot change docs on the server: docs/theirs.md is on the server as it never was here: not removed', $this->flashText($this->status));
+        $this->files->poll();
+        $this->assertDirectoryExists($this->cache->path('docs'), 'back with the next listing');
+        $this->files->listed($this->cache->path('docs'));
+        $this->assertFileExists($this->cache->path('docs/theirs.md'), 'theirs in it, listed');
+    }
+
+    public function testAFolderWithAFileChangedSinceIsNotRemoved(): void
+    {
+        $this->server->write('docs/a.md', content: 'a, theirs, longer');
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertSame('a, theirs, longer', \file_get_contents($this->server->path('docs/a.md')));
+    }
+
+    /** A folder in it listed too is asked too, deepest last. */
+    public function testAFolderWithSomethingNewInAListedFolderInItIsNotRemoved(): void
+    {
+        $this->files->listed($this->cache->path('docs/sub'));
+        $this->server->write('docs/sub/theirs.md', content: 'theirs');
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertFileExists($this->server->path('docs/sub/theirs.md'));
+        $this->assertStringContainsString('docs/sub/theirs.md is on the server as it never was here', $this->flashText($this->status));
+    }
+
+    /** One never listed this session was never shown whole: what is in it is not asked, as before. */
+    public function testWhatIsInAFolderNeverListedIsNotAsked(): void
+    {
+        $this->server->write('docs/sub/theirs.md', content: 'theirs');
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
+    public function testAFolderNeverListedIsRemovedUnasked(): void
+    {
+        $this->transport->calls = [];
+
+        $this->files->remove($this->cache->path('docs/sub'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs/sub'));
+        $this->assertSame(['rmdir docs/sub'], $this->transport->calls);
+    }
+
+    /** A folder someone made in it is no more what was shown than a file. */
+    public function testAFolderSomeoneMadeAFolderInSinceIsNotRemoved(): void
+    {
+        \mkdir($this->server->path('docs/theirs'));
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryExists($this->server->path('docs/theirs'));
+    }
+
+    /** A file turned into a folder is not what was shown, whatever stamp a listing gives the folder. */
+    public function testAFileTurnedIntoAFolderWithItsStampIsNotRemoved(): void
+    {
+        $this->transport->listedAs['docs/a.md'] = $this->transport->stamp('docs/a.md');
+        \unlink($this->server->path('docs/a.md'));
+        \mkdir($this->server->path('docs/a.md'));
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryExists($this->server->path('docs/a.md'));
+    }
+
+    /** Once a conflict in it was said, it is removed knowing: theirs goes, as a file's does. */
+    public function testAFolderWithAConflictSaidInItIsRemoved(): void
+    {
+        $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $this->server->write('docs/a.md', content: 'a, theirs, longer');
+        $this->files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
+    /** A file turned into a folder, or a folder into a file, is not what was shown. */
+    public function testAFileOrFolderTurnedIntoTheOtherIsNotRemoved(): void
+    {
+        \unlink($this->server->path('docs/a.md'));
+        $this->server->write('docs/a.md/theirs.md', content: 'theirs');
+        $this->files->remove($this->cache->path('docs'));
+        $this->assertFileExists($this->server->path('docs/a.md/theirs.md'), 'a file turned folder');
+
+        $this->files->poll();
+        $this->files->listed($this->cache->path('docs'));
+        \unlink($this->server->path('docs/sub/b.md'));
+        \rmdir($this->server->path('docs/sub'));
+        $this->server->write('docs/sub', content: 'theirs');
+        $this->files->remove($this->cache->path('docs'));
+        $this->assertFileExists($this->server->path('docs/sub'), 'a folder turned file');
+    }
+
+    /** An empty file is the same one whatever time a server that keeps none reads for it. */
+    public function testAnEmptyFileWhoseTimeReadsOtherwiseIsTheSame(): void
+    {
+        $this->transport->listedAs['docs/empty.md'] = new RemoteStamp(0, 0);
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
+    /** Asked and not answered: not removed, the listing's failure said. */
+    public function testAFolderWhoseListingFailsIsNotRemoved(): void
+    {
+        $this->transport->fail['docs'] = 'docs: permission denied';
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertFileExists($this->server->path('docs/a.md'));
+        $this->assertSame('Cannot change docs on the server: docs: permission denied', $this->flashText($this->status));
+    }
+
+    /** With a change of ours in it still on its way, what is there is about to be ours: removed unasked, as a file is. */
+    public function testAFolderWithAChangeOfOursOnItsWayIsRemovedUnasked(): void
+    {
+        $this->transport->hold = true;
+        $this->files->dumpFile($this->cache->path('docs/mine.md'), content: 'mine');
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->transport->release();
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+}

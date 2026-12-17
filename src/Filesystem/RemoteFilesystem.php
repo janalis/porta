@@ -1724,6 +1724,11 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // not counted — nor once its conflict was said: removed knowing, as a save then overwrites.
         $landing = $this->queue->landsAt($relative, dropped: (int) \array_key_exists($relative, $this->uploading));
         $expected = [$this->index->stamp($relative), null][(int) \in_array(true, [$isDir, $landing, \array_key_exists($relative, $this->force)], strict: true)];
+        // A folder, as its listings this session showed it: removed only if the server's holds only that — not with a
+        // change of ours in it still to land, whose answer the index never gets now, nor once a conflict in it was
+        // said: removed knowing, as a file is. One above it moves the index with it.
+        $mine = [[] !== $this->queue->touchedUnder($relative), [] !== \array_diff_key($this->force, RemotePaths::without($this->force, $relative))];
+        $contents = [static fn (): null => null, fn (): ?ListedContents => ListedContents::of($this->index, $this->listed, $relative)][(int) ($isDir && !\in_array(true, $mine, strict: true))]();
         $this->drop($relative);
         $this->forgetPaths($relative);
         $this->forgetListings($relative); // no longer there to list
@@ -1732,7 +1737,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         $this->index->save();
         $this->change(
             $relative,
-            $this->marks->refusedMoves->remove($relative, $isDir, $new, $expected),
+            $this->marks->refusedMoves->remove($relative, $isDir, $new, $expected, $contents),
             function (string $why) use ($relative): void {
                 $this->marks->refusedMoves->notRemoved($relative);
                 $this->cannotChange($relative, $why);

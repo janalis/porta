@@ -161,13 +161,14 @@ final class RefusedMoves
      * has of what is kept here under another name. One $new here, no upload of it
      * landed as it was removed, is sent only if one landed since: what is there
      * else was never shown. A file $expected to be as that stamp says is
-     * removed only if it still is ({@see RemoteTransport::removeUnchanged()}).
+     * removed only if it still is ({@see RemoteTransport::removeUnchanged()}),
+     * a folder whose $contents were listed only if it holds only those.
      *
      * @return \Closure(RemoteTransport, \Closure(?string): void): void
      */
-    public function remove(string $relative, bool $isDir, bool $new = false, ?RemoteStamp $expected = null): \Closure
+    public function remove(string $relative, bool $isDir, bool $new = false, ?RemoteStamp $expected = null, ?ListedContents $contents = null): \Closure
     {
-        return function (RemoteTransport $transport, \Closure $answered) use ($relative, $isDir, $new, $expected): void {
+        return function (RemoteTransport $transport, \Closure $answered) use ($relative, $isDir, $new, $expected, $contents): void {
             $done = function (?string $why) use ($relative, $answered): void {
                 $this->sent = null === $why ? RemotePaths::without($this->sent, $relative) : $this->sent;
                 $answered($why);
@@ -177,6 +178,7 @@ final class RefusedMoves
                 $new && $this->neverSent($relative) => $answered(null),
                 $this->hides($relative) => $answered($relative.' is not here as the server has it: not removed'),
                 null !== $expected => $transport->removeUnchanged($relative, $expected, $done),
+                null !== $contents => $contents->check($transport, static fn (?string $why) => null === $why ? $transport->remove($relative, true, $done) : $done($why)),
                 default => $transport->remove($relative, $isDir, $done),
             };
         };
