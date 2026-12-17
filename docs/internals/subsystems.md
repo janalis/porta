@@ -434,7 +434,10 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   listed whole holds what that listing showed — listed again first
   (`Filesystem/ListedContents`): a name never shown, a file of another size
   (sizes, not times: an FTP MLSD and its HEAD read times otherwise, and the
-  index holds either), or one turned into the other refuses it. A folder
+  index holds either; a size of 0, which an MLSD with no size fact reads,
+  is no change), or one turned into the other refuses it. A pending change
+  at or above the folder skips the check: a save queued before a rename
+  above counts under the old name. A folder
   whose listing fails is passed only if its own folder's listing shows
   nothing at its name: gone, it holds nothing to keep. Not asked: a folder
   never listed this session, what a listing hides (FTP links and partials,

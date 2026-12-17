@@ -18,9 +18,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - **Remote projects:** deleting a folder no longer deletes, unseen, what
   someone has put in it on the server since you last listed it, or a file in it
-  they changed to another size. Porta lists the folder again first; if it
-  holds anything you were never shown, the deletion is refused and the folder
-  comes back, with theirs in it. Not checked: folders inside it that were never
+  they changed to another size (not one they emptied). Porta lists the folder
+  again first; if it holds anything you were never shown, the deletion is
+  refused and the folder comes back, with theirs in it. If Porta cannot list it again, the deletion
+  is refused too; try again. Not checked: folders inside it that were never
   opened this session, as you never saw what they hold; what the tree never
   shows (links and partial uploads over FTP); and a deletion still unsent when
   Porta quit, sent again next session, as for a file.

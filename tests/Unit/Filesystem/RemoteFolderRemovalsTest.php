@@ -255,6 +255,31 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertFileExists($this->server->path('docs/theirs.md'));
     }
 
+    /** A save of ours queued in it before a rename of a folder above it counts under the old name: not asked, as before. */
+    public function testAFolderWithASaveQueuedBeforeARenameAboveItIsRemovedUnasked(): void
+    {
+        $this->files->listed($this->cache->path('docs/sub'));
+        $this->transport->hold = true;
+        $this->files->dumpFile($this->cache->path('README.md'), content: 'mine, first');
+        $this->files->dumpFile($this->cache->path('docs/sub/b.md'), content: 'mine, longer than theirs');
+        $this->files->rename($this->cache->path('docs'), $this->cache->path('moved'));
+        $this->files->remove($this->cache->path('moved/sub'));
+
+        $this->transport->release();
+
+        $this->assertDirectoryDoesNotExist($this->server->path('moved/sub'));
+    }
+
+    /** A listing with no size for a file — an MLSD without the fact — reads 0: not taken for a change. */
+    public function testAFileListedWithNoSizeIsTheSame(): void
+    {
+        $this->transport->listedAs['docs/a.md'] = new RemoteStamp(0, mtime: 0);
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
     /** With a change of ours in it still on its way, what is there is about to be ours: removed unasked, as a file is. */
     public function testAFolderWithAChangeOfOursOnItsWayIsRemovedUnasked(): void
     {

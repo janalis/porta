@@ -13,7 +13,8 @@ namespace Porta\Filesystem;
  * would go with it unseen. A folder never listed this session was never
  * shown whole: what is in it is not asked, as before; nor is what a listing
  * never shows (a link or a partial upload over FTP), nor a file changed to
- * the same size. One gone there since holds nothing to keep.
+ * the same size, or listed with none. One gone there since holds nothing to
+ * keep; one that cannot be listed again refuses it.
  *
  * Asked, then removed: what lands there between the two goes, as between a
  * stamp's check and its removal.
@@ -127,8 +128,9 @@ final readonly class ListedContents
                     null === $was => $entry->isDir,
                     $entry->isDir => false,
                     // Its size, not its time: a server's listing and its fetch may read times otherwise (an FTP
-                    // MLSD and its HEAD), and the index holds what either said last.
-                    default => $was->size === $entry->stamp->size,
+                    // MLSD and its HEAD), and the index holds what either said last. None listed reads 0: an MLSD
+                    // with no size fact — not told from a file emptied there.
+                    default => \in_array($entry->stamp->size, [0, $was->size], strict: true),
                 };
             if (!$same) {
                 return RemotePaths::join($dir, $entry->name).' is on the server as it never was here: not removed';

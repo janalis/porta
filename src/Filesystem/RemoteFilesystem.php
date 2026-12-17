@@ -1727,9 +1727,14 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
         // A folder, as its listings this session showed it: removed only if the server's holds only that — not with a
         // change of ours still to leave something in it, whose answer the index never gets now (a save in it still
         // waiting is dropped below, so not counted; a removal or a rename away leaves nothing), nor once a conflict in
-        // it was said: removed knowing, as a file is. One above it moves the index with it.
+        // it was said: removed knowing, as a file is — nor with one of a folder above it still to land: a save queued
+        // under it before a rename of it counts under the old name.
         $waiting = \array_filter($this->uploading, static fn (int|string $path): bool => null !== RemoteIndex::moved((string) $path, $relative, $relative), \ARRAY_FILTER_USE_KEY);
-        $mine = [$this->queue->writesUnder($relative, dropped: \array_map(static fn (): int => 1, $waiting)), [] !== \array_diff_key($this->force, RemotePaths::without($this->force, $relative))];
+        $mine = [
+            $this->queue->writesUnder($relative, dropped: \array_map(static fn (): int => 1, $waiting)),
+            $this->queue->touchesAtOrAbove(RemotePaths::parent($relative)),
+            [] !== \array_diff_key($this->force, RemotePaths::without($this->force, $relative)),
+        ];
         $contents = [static fn (): null => null, fn (): ?ListedContents => ListedContents::of($this->index, $this->listed, $relative)][(int) ($isDir && !\in_array(true, $mine, strict: true))]();
         $this->drop($relative);
         $this->forgetPaths($relative);
