@@ -38,10 +38,10 @@ final readonly class ListedContents
      * was listed whole this session.
      *
      * @param array<array-key, bool>  $listed folder => whether its listing landed whole
-     * @param \Closure(string): bool $behind whether a listing found a newer copy of a file than is here, not landed
-     *                                        yet — never removed so: seen here only once it lands
+     * @param \Closure(string): bool $landing whether a listing found a newer copy of a file than is here, its fetch
+     *                                         on its way — never removed so: seen here only once it lands
      */
-    public static function of(RemoteIndex $index, array $listed, string $relative, \Closure $behind): ?self
+    public static function of(RemoteIndex $index, array $listed, string $relative, \Closure $landing): ?self
     {
         $under = $index->under([$relative]);
         $dirs = [];
@@ -55,8 +55,8 @@ final readonly class ListedContents
                 continue;
             }
             $entry = $index->get($path) ?? ['size' => 0, 'mtime' => 0];
-            // Behind: what a listing found there was never seen here — no stamp the server's ever matches.
-            $asListed = [$index->listedAt($path), RemoteStamp::absent()][(int) $behind($path)];
+            // Newer there, on its way: what a listing found was never seen here — no stamp the server's ever matches.
+            $asListed = [$index->listedAt($path), RemoteStamp::absent()][(int) $landing($path)];
             $dirs[$parent][\substr($path, offset: '' === $parent ? 0 : \strlen($parent) + 1)] = $isDir
                 ? null
                 : ['stamp' => $asListed ?? new RemoteStamp($entry['size'], $entry['mtime']), 'listed' => null !== $asListed];
@@ -148,7 +148,11 @@ final readonly class ListedContents
                     default => \in_array($entry->stamp->size, [0, $was['stamp']->size], strict: true),
                 };
             if (!$same) {
-                return RemotePaths::join($dir, $entry->name).' is on the server as it never was here: not removed';
+                $path = RemotePaths::join($dir, $entry->name);
+
+                return true === ($was['stamp'] ?? null)?->isAbsent()
+                    ? $path.' changed on the server and is still on its way here: not removed'
+                    : $path.' is on the server as it never was here: not removed';
             }
         }
 

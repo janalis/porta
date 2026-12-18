@@ -138,21 +138,51 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertSame('b', \file_get_contents($this->server->path('docs/a.md')));
     }
 
-    /** Saved here, then found newer there by a listing — to the same size — it is behind: not removed till theirs lands. */
-    public function testAFileSavedThenFoundNewerAtTheSameSizeIsNotRemoved(): void
+    /** Saved here, then found newer there by a listing — to the same size — its fetch on its way: not removed till theirs lands. */
+    public function testAFileSavedThenFoundNewerAtTheSameSizeIsNotRemovedWhileItsFetchIsOnItsWay(): void
     {
         $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
         $this->files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
         $this->server->write('docs/a.md', content: 'them');
         \touch($this->server->path('docs/a.md'), \time() + 60);
-        $this->transport->fail['docs/a.md'] = 'refused';
+        $this->transport->hold = true;
         $this->transport->calls = [];
         $this->files->poll();
-        $this->assertContains('list docs', $this->transport->calls, 'listed again, theirs found newer');
+        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true) && [] !== $this->transport->held) {
+            \array_shift($this->transport->held)(); // the listings answer, till theirs is asked for
+        }
+        $this->transport->hold = false; // the fetch stays on its way
 
         $this->files->remove($this->cache->path('docs'));
 
         $this->assertSame('them', \file_get_contents($this->server->path('docs/a.md')));
+        $this->assertSame('Cannot change docs on the server: docs/a.md changed on the server and is still on its way here: not removed', $this->flashText($this->status));
+    }
+
+    /** A file just opened, its fetch on its way, is no newer copy found there: removed with it. */
+    public function testAFileOpenedWithItsFetchOnItsWayIsRemovedWithIt(): void
+    {
+        $this->transport->hold = true;
+        $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $this->transport->hold = false; // the fetch stays on its way
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
+    /** Found newer, its fetch refused: told by size again — the server will not send theirs, and a removal is not refused for good. */
+    public function testAFileFoundNewerWhoseFetchWasRefusedIsToldBySize(): void
+    {
+        $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $this->files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
+        \touch($this->server->path('docs/a.md'), \time() + 60);
+        $this->transport->fail['docs/a.md'] = 'refused';
+        $this->files->poll();
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
     }
 
     /** A file saved here since its listing is ours there: removed with it. */

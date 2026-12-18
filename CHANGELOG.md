@@ -23,7 +23,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   is refused too; try again. Not checked: folders inside it that were never
   opened this session, as you never saw what they hold; what the tree never
   shows (links and partial uploads over FTP); a file you opened, saved or moved
-  since its folder was listed, changed to the same size; and a deletion still unsent
+  since its folder was listed, changed to the same size (unless Porta is
+  fetching their copy right then); and a deletion still unsent
   when Porta quit, sent again next session, as for a file.
 - **Remote projects:** over SSH, renaming a file onto a name where someone has
   since made a folder no longer moves your file inside their folder, where the
