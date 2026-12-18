@@ -348,8 +348,12 @@ final class RemoteIndex
     {
         $this->entries();
         $this->entries[$relative] = $entry;
-        // Learnt: the server's, whatever it was; said otherwise, a listing tells its stamp again.
-        unset($this->stale[$relative], $this->listedAt[$relative]);
+        unset($this->stale[$relative]); // learnt: the server's, whatever it was
+        // Said otherwise — a fetch's time, an upload of ours — a listing tells its stamp again; said alike, as a walk
+        // does, it still is what was listed.
+        if (true !== ($this->listedAt[$relative] ?? null)?->equals(new RemoteStamp($entry['size'], $entry['mtime']))) {
+            unset($this->listedAt[$relative]);
+        }
     }
 
     /**

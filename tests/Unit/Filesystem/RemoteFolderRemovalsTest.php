@@ -123,6 +123,21 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertSame('abcdef, theirs', \file_get_contents($this->server->path('docs/a.md')));
     }
 
+    /** A walk that lands a file at the stamp its listing gave says nothing new of it: still told by that listing's time. */
+    public function testAWalkAtTheSameStampKeepsItsListingsTime(): void
+    {
+        $this->transport->walks = true;
+        $this->transport->calls = [];
+        $this->files->poll();
+        $this->assertContains('walk ', $this->transport->calls, 'walked');
+        $this->server->write('docs/a.md', content: 'b');
+        \touch($this->server->path('docs/a.md'), \time() + 60);
+
+        $this->files->remove($this->cache->path('docs'));
+
+        $this->assertSame('b', \file_get_contents($this->server->path('docs/a.md')));
+    }
+
     /** A file saved here since its listing is ours there: removed with it. */
     public function testAFileSavedSinceItsListingIsRemovedWithIt(): void
     {
@@ -245,7 +260,7 @@ final class RemoteFolderRemovalsTest extends TestCase
     /** Fetched since its listing, a file's size is asked, not its time: a listing and a fetch may read times otherwise (an FTP MLSD and its HEAD). */
     public function testAFileFetchedSinceWhoseTimeAListingReadsOtherwiseIsTheSame(): void
     {
-        $this->transport->listedAs['docs/a.md'] = new RemoteStamp(1, mtime: 12_345);
+        $this->listedFromTheStartAs(new RemoteStamp(1, mtime: 12_345));
         $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
 
         $this->files->remove($this->cache->path('docs'));
@@ -332,7 +347,7 @@ final class RemoteFolderRemovalsTest extends TestCase
     /** A listing with no size for a file fetched since — an MLSD without the fact — reads 0: not taken for a change. */
     public function testAFileFetchedSinceListedWithNoSizeIsTheSame(): void
     {
-        $this->transport->listedAs['docs/a.md'] = new RemoteStamp(0, mtime: 0);
+        $this->listedFromTheStartAs(new RemoteStamp(0, mtime: 0));
         $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
 
         $this->files->remove($this->cache->path('docs'));
@@ -350,5 +365,15 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->transport->release();
 
         $this->assertDirectoryDoesNotExist($this->server->path('docs'));
+    }
+
+    /** docs/a.md listed at $stamp from the start, as a server whose listing reads another time than its fetch: the project opened again. */
+    private function listedFromTheStartAs(RemoteStamp $stamp): void
+    {
+        $this->transport->listedAs['docs/a.md'] = $stamp;
+        new Filesystem()->remove($this->cache->path('.porta'));
+        $this->files = $this->transport->filesystem($this->cache->dir, $this->status);
+        $this->files->listed($this->cache->dir);
+        $this->files->listed($this->cache->path('docs'));
     }
 }
