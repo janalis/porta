@@ -7,28 +7,21 @@ namespace Porta\Filesystem;
 /**
  * What a folder about to be removed held as this session last listed it:
  * for each folder at or under it whose listing landed whole, every name in it
- * and each file's stamp as that listing gave it — or, fetched or saved since,
- * its size. The removal goes only if the server's holds nothing else: no name
- * never shown here, no file changed since, nothing turned from a file into a
- * folder or back — else what someone put there would go with it unseen.
- *
- * Not asked: a folder never listed this session, never shown whole, as
- * before; what a listing never shows (a link or a partial upload over FTP);
- * and — fetched or saved since its last listing — a file changed to the same
- * size, or listed with none. One gone there since holds nothing to keep; one
- * that cannot be listed again refuses it.
+ * and each file's size. The removal goes only if the server's holds nothing
+ * else: no name never shown here, no file of another size since, nothing
+ * turned from a file into a folder or back — else what someone put there
+ * would go with it unseen. A folder never listed this session was never
+ * shown whole: what is in it is not asked, as before; nor is what a listing
+ * never shows (a link or a partial upload over FTP), nor a file changed to
+ * the same size, or listed with none. One gone there since holds nothing to
+ * keep; one that cannot be listed again refuses it.
  *
  * Asked, then removed: what lands there between the two goes, as between a
  * stamp's check and its removal.
  */
 final readonly class ListedContents
 {
-    /**
-     * @param array<array-key, array<array-key, array{stamp: RemoteStamp, listed: bool}|null>> $dirs folder => name =>
-     *                                                                                             a file's stamp — and
-     *                                                                                             whether a listing's —
-     *                                                                                             null for a folder
-     */
+    /** @param array<array-key, array<array-key, ?RemoteStamp>> $dirs folder => name => a file's stamp, null for a folder */
     private function __construct(
         private array $dirs,
     ) {}
@@ -37,11 +30,9 @@ final readonly class ListedContents
      * What is known of folder $relative, as listed: null where none of it
      * was listed whole this session.
      *
-     * @param array<array-key, bool>  $listed folder => whether its listing landed whole
-     * @param \Closure(string): bool $landing whether a listing found a newer copy of a file than is here, its fetch
-     *                                         on its way — never removed so: seen here only once it lands
+     * @param array<array-key, bool> $listed folder => whether its listing landed whole
      */
-    public static function of(RemoteIndex $index, array $listed, string $relative, \Closure $landing): ?self
+    public static function of(RemoteIndex $index, array $listed, string $relative): ?self
     {
         $under = $index->under([$relative]);
         $dirs = [];
@@ -55,11 +46,7 @@ final readonly class ListedContents
                 continue;
             }
             $entry = $index->get($path) ?? ['size' => 0, 'mtime' => 0];
-            // Newer there, on its way: what a listing found was never seen here — no stamp the server's ever matches.
-            $asListed = [$index->listedAt($path), RemoteStamp::absent()][(int) $landing($path)];
-            $dirs[$parent][\substr($path, offset: '' === $parent ? 0 : \strlen($parent) + 1)] = $isDir
-                ? null
-                : ['stamp' => $asListed ?? new RemoteStamp($entry['size'], $entry['mtime']), 'listed' => null !== $asListed];
+            $dirs[$parent][\substr($path, offset: '' === $parent ? 0 : \strlen($parent) + 1)] = $isDir ? null : new RemoteStamp($entry['size'], $entry['mtime']);
         }
 
         return [] === $dirs ? null : new self($dirs);
@@ -140,19 +127,13 @@ final readonly class ListedContents
                 && match (true) {
                     null === $was => $entry->isDir,
                     $entry->isDir => false,
-                    // As its last listing gave it: a listing told against a listing, its time too.
-                    $was['listed'] => $was['stamp']->equals($entry->stamp),
-                    // Fetched or saved since: its size, not its time — a listing and a fetch may read times otherwise
-                    // (an FTP MLSD and its HEAD). None listed reads 0: an MLSD with no size fact — not told from a file
-                    // emptied there.
-                    default => \in_array($entry->stamp->size, [0, $was['stamp']->size], strict: true),
+                    // Its size, not its time: a server's listing and its fetch may read times otherwise (an FTP
+                    // MLSD and its HEAD), and the index holds what either said last. None listed reads 0: an MLSD
+                    // with no size fact — not told from a file emptied there.
+                    default => \in_array($entry->stamp->size, [0, $was->size], strict: true),
                 };
             if (!$same) {
-                $path = RemotePaths::join($dir, $entry->name);
-
-                return true === ($was['stamp'] ?? null)?->isAbsent()
-                    ? $path.' changed on the server and is still on its way here: not removed'
-                    : $path.' is on the server as it never was here: not removed';
+                return RemotePaths::join($dir, $entry->name).' is on the server as it never was here: not removed';
             }
         }
 

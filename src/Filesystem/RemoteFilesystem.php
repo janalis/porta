@@ -949,7 +949,6 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $seen[$entry->name] = true;
             if (!$this->ours($relative)) {
                 $failed[] = $this->land($relative, $entry);
-                $this->index->listed($relative, $entry->stamp); // what it is listed at, after the land: a folder's is never asked
             }
         }
         \array_map(fn () => $this->notAllHere($dir), \array_filter($failed, \is_string(...)));
@@ -1736,15 +1735,7 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->queue->touchesAtOrAbove(RemotePaths::parent($relative)),
             [] !== \array_diff_key($this->force, RemotePaths::without($this->force, $relative)),
         ];
-        $contents = [
-            static fn (): null => null,
-            fn (): ?ListedContents => ListedContents::of(
-                $this->index,
-                $this->listed,
-                $relative,
-                fn (string $path): bool => !\in_array(false, [$this->order->isBehind($path), \array_key_exists($path, $this->fetching)], strict: true),
-            ),
-        ][(int) ($isDir && !\in_array(true, $mine, strict: true))]();
+        $contents = [static fn (): null => null, fn (): ?ListedContents => ListedContents::of($this->index, $this->listed, $relative)][(int) ($isDir && !\in_array(true, $mine, strict: true))]();
         $this->drop($relative);
         $this->forgetPaths($relative);
         $this->forgetListings($relative); // no longer there to list

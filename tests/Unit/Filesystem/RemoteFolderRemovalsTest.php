@@ -76,17 +76,6 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertSame('a, theirs, longer', \file_get_contents($this->server->path('docs/a.md')));
     }
 
-    /** As its listing gave it, a file is told by its time too: one changed there to the same size is not removed. */
-    public function testAFileChangedToTheSameSizeSinceItsListingIsNotRemoved(): void
-    {
-        $this->server->write('docs/a.md', content: 'b');
-        \touch($this->server->path('docs/a.md'), \time() + 60);
-
-        $this->files->remove($this->cache->path('docs'));
-
-        $this->assertSame('b', \file_get_contents($this->server->path('docs/a.md')));
-    }
-
     /** A file moved over another keeps its own listing's stamp, not the one it replaced: our move is no change of theirs. */
     public function testAFileMovedOverAnotherInItIsRemovedWithIt(): void
     {
@@ -97,66 +86,15 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->server->path('docs'));
     }
 
-    /** A folder moved is told by size till listed again: a server that renames by copying gives every file a new time. */
-    public function testAFolderMovedIsToldBySizeTillListedAgain(): void
-    {
-        $this->files->rename($this->cache->path('docs'), $this->cache->path('moved'));
-        \touch($this->server->path('moved/a.md'), \time() + 60);
-
-        $this->files->remove($this->cache->path('moved'));
-
-        $this->assertDirectoryDoesNotExist($this->server->path('moved'));
-    }
-
-    /** A listing that found theirs newer than what was fetched told nothing seen here: their change is not removed unseen. */
-    public function testAFileListedNewerThanFetchedIsNotRemovedBeforeItLands(): void
+    /** A file saved here since its listing is ours there: removed with it. */
+    public function testAFileSavedSinceItsListingIsRemovedWithIt(): void
     {
         $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
-        $this->server->write('docs/a.md', content: 'abcdef, theirs');
-        $this->transport->fail['docs/a.md'] = 'refused';
-        $this->transport->calls = [];
-        $this->files->poll();
-        $this->assertContains('list docs', $this->transport->calls, 'listed again, theirs found newer');
+        $this->files->dumpFile($this->cache->path('docs/a.md'), content: 'mine, longer');
 
         $this->files->remove($this->cache->path('docs'));
 
-        $this->assertSame('abcdef, theirs', \file_get_contents($this->server->path('docs/a.md')));
-    }
-
-    /** A walk that lands a file at the stamp its listing gave says nothing new of it: still told by that listing's time. */
-    public function testAWalkAtTheSameStampKeepsItsListingsTime(): void
-    {
-        $this->transport->walks = true;
-        $this->transport->calls = [];
-        $this->files->poll();
-        $this->assertContains('walk ', $this->transport->calls, 'walked');
-        $this->server->write('docs/a.md', content: 'b');
-        \touch($this->server->path('docs/a.md'), \time() + 60);
-
-        $this->files->remove($this->cache->path('docs'));
-
-        $this->assertSame('b', \file_get_contents($this->server->path('docs/a.md')));
-    }
-
-    /** Saved here, then found newer there by a listing — to the same size — its fetch on its way: not removed till theirs lands. */
-    public function testAFileSavedThenFoundNewerAtTheSameSizeIsNotRemovedWhileItsFetchIsOnItsWay(): void
-    {
-        $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
-        $this->files->dumpFile($this->cache->path('docs/a.md'), content: 'mine');
-        $this->server->write('docs/a.md', content: 'them');
-        \touch($this->server->path('docs/a.md'), \time() + 60);
-        $this->transport->hold = true;
-        $this->transport->calls = [];
-        $this->files->poll();
-        while (!\in_array('fetch docs/a.md', $this->transport->calls, strict: true) && [] !== $this->transport->held) {
-            \array_shift($this->transport->held)(); // the listings answer, till theirs is asked for
-        }
-        $this->transport->hold = false; // the fetch stays on its way
-
-        $this->files->remove($this->cache->path('docs'));
-
-        $this->assertSame('them', \file_get_contents($this->server->path('docs/a.md')));
-        $this->assertSame('Cannot change docs on the server: docs/a.md changed on the server and is still on its way here: not removed', $this->flashText($this->status));
+        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
     }
 
     /** A file just opened, its fetch on its way, is no newer copy found there: removed with it. */
@@ -179,17 +117,6 @@ final class RemoteFolderRemovalsTest extends TestCase
         \touch($this->server->path('docs/a.md'), \time() + 60);
         $this->transport->fail['docs/a.md'] = 'refused';
         $this->files->poll();
-
-        $this->files->remove($this->cache->path('docs'));
-
-        $this->assertDirectoryDoesNotExist($this->server->path('docs'));
-    }
-
-    /** A file saved here since its listing is ours there: removed with it. */
-    public function testAFileSavedSinceItsListingIsRemovedWithIt(): void
-    {
-        $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
-        $this->files->dumpFile($this->cache->path('docs/a.md'), content: 'mine, longer');
 
         $this->files->remove($this->cache->path('docs'));
 
@@ -304,11 +231,10 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertFileExists($this->server->path('docs/sub'), 'a folder turned file');
     }
 
-    /** Fetched since its listing, a file's size is asked, not its time: a listing and a fetch may read times otherwise (an FTP MLSD and its HEAD). */
-    public function testAFileFetchedSinceWhoseTimeAListingReadsOtherwiseIsTheSame(): void
+    /** A file's size is asked, not its time: a listing and a fetch may read times otherwise (an FTP MLSD and its HEAD). */
+    public function testAFileWhoseTimeAListingReadsOtherwiseIsTheSame(): void
     {
-        $this->listedFromTheStartAs(new RemoteStamp(1, mtime: 12_345));
-        $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $this->transport->listedAs['docs/a.md'] = new RemoteStamp(1, mtime: 12_345);
 
         $this->files->remove($this->cache->path('docs'));
 
@@ -391,11 +317,10 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->server->path('moved/sub'));
     }
 
-    /** A listing with no size for a file fetched since — an MLSD without the fact — reads 0: not taken for a change. */
-    public function testAFileFetchedSinceListedWithNoSizeIsTheSame(): void
+    /** A listing with no size for a file — an MLSD without the fact — reads 0: not taken for a change. */
+    public function testAFileListedWithNoSizeIsTheSame(): void
     {
-        $this->listedFromTheStartAs(new RemoteStamp(0, mtime: 0));
-        $this->files->available($this->cache->path('docs/a.md'), static fn (): null => null);
+        $this->transport->listedAs['docs/a.md'] = new RemoteStamp(0, mtime: 0);
 
         $this->files->remove($this->cache->path('docs'));
 
@@ -412,15 +337,5 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->transport->release();
 
         $this->assertDirectoryDoesNotExist($this->server->path('docs'));
-    }
-
-    /** docs/a.md listed at $stamp from the start, as a server whose listing reads another time than its fetch: the project opened again. */
-    private function listedFromTheStartAs(RemoteStamp $stamp): void
-    {
-        $this->transport->listedAs['docs/a.md'] = $stamp;
-        new Filesystem()->remove($this->cache->path('.porta'));
-        $this->files = $this->transport->filesystem($this->cache->dir, $this->status);
-        $this->files->listed($this->cache->dir);
-        $this->files->listed($this->cache->path('docs'));
     }
 }

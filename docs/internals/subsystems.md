@@ -432,17 +432,10 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   last listing is refused, said, and shown again by the next listing. A
   folder is removed only if each folder at or under it that this session
   listed whole holds what that listing showed — listed again first
-  (`Filesystem/ListedContents`): a name never shown, a file changed, or
-  one turned into the other refuses it. A file is told by the stamp its last
-  listing gave (`RemoteIndex::listedAt()`, in memory, kept only where the
-  index holds that stamp, dropped by anything else said of it) — a listing
-  against a listing; fetched, saved or moved since, by its size only (a
-  server may rename by copying, every time new; an FTP MLSD and its HEAD read times
-  otherwise; a size of 0, which an MLSD with no size fact reads, is no
-  change). One a listing found newer than what is here, its fetch on its
-  way (`ListingOrder::isBehind()`), refuses it whatever its size; once that
-  fetch is refused, it is told by size again — a same-size change the
-  server will not send is not seen. A pending change
+  (`Filesystem/ListedContents`): a name never shown, a file of another size
+  (sizes, not times: an FTP MLSD and its HEAD read times otherwise, and the
+  index holds either; a size of 0, which an MLSD with no size fact reads,
+  is no change), or one turned into the other refuses it. A pending change
   at or above the folder skips the check: a save queued before a rename
   above counts under the old name. A folder moved in from outside the
   project over one the server has is not waited on: its removal refused,
