@@ -439,7 +439,8 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   against a listing; fetched, saved or moved since, by its size only (a
   server may rename by copying, every time new; an FTP MLSD and its HEAD read times
   otherwise; a size of 0, which an MLSD with no size fact reads, is no
-  change). A pending change
+  change). One a listing found newer than what is here, not landed yet
+  (`ListingOrder::isBehind()`), refuses it whatever its size. A pending change
   at or above the folder skips the check: a save queued before a rename
   above counts under the old name. A folder moved in from outside the
   project over one the server has is not waited on: its removal refused,

@@ -1736,7 +1736,9 @@ final class RemoteFilesystem implements ProjectFilesystem, StatusSegment
             $this->queue->touchesAtOrAbove(RemotePaths::parent($relative)),
             [] !== \array_diff_key($this->force, RemotePaths::without($this->force, $relative)),
         ];
-        $contents = [static fn (): null => null, fn (): ?ListedContents => ListedContents::of($this->index, $this->listed, $relative)][(int) ($isDir && !\in_array(true, $mine, strict: true))]();
+        $contents = [static fn (): null => null, fn (): ?ListedContents => ListedContents::of($this->index, $this->listed, $relative, $this->order->isBehind(...))][(int) (
+            $isDir && !\in_array(true, $mine, strict: true)
+        )]();
         $this->drop($relative);
         $this->forgetPaths($relative);
         $this->forgetListings($relative); // no longer there to list

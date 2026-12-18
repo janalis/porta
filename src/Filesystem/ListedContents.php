@@ -37,9 +37,11 @@ final readonly class ListedContents
      * What is known of folder $relative, as listed: null where none of it
      * was listed whole this session.
      *
-     * @param array<array-key, bool> $listed folder => whether its listing landed whole
+     * @param array<array-key, bool>  $listed folder => whether its listing landed whole
+     * @param \Closure(string): bool $behind whether a listing found a newer copy of a file than is here, not landed
+     *                                        yet — never removed so: seen here only once it lands
      */
-    public static function of(RemoteIndex $index, array $listed, string $relative): ?self
+    public static function of(RemoteIndex $index, array $listed, string $relative, \Closure $behind): ?self
     {
         $under = $index->under([$relative]);
         $dirs = [];
@@ -53,7 +55,8 @@ final readonly class ListedContents
                 continue;
             }
             $entry = $index->get($path) ?? ['size' => 0, 'mtime' => 0];
-            $asListed = $index->listedAt($path);
+            // Behind: what a listing found there was never seen here — no stamp the server's ever matches.
+            $asListed = [$index->listedAt($path), RemoteStamp::absent()][(int) $behind($path)];
             $dirs[$parent][\substr($path, offset: '' === $parent ? 0 : \strlen($parent) + 1)] = $isDir
                 ? null
                 : ['stamp' => $asListed ?? new RemoteStamp($entry['size'], $entry['mtime']), 'listed' => null !== $asListed];
