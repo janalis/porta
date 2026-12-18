@@ -97,16 +97,15 @@ final class RemoteFolderRemovalsTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->server->path('docs'));
     }
 
-    /** A folder moved keeps what its listing gave: one changed to the same size there since is not removed. */
-    public function testAFolderMovedKeepsItsListingsStamps(): void
+    /** A folder moved is told by size till listed again: a server that renames by copying gives every file a new time. */
+    public function testAFolderMovedIsToldBySizeTillListedAgain(): void
     {
         $this->files->rename($this->cache->path('docs'), $this->cache->path('moved'));
-        $this->server->write('moved/a.md', content: 'b');
         \touch($this->server->path('moved/a.md'), \time() + 60);
 
         $this->files->remove($this->cache->path('moved'));
 
-        $this->assertSame('b', \file_get_contents($this->server->path('moved/a.md')));
+        $this->assertDirectoryDoesNotExist($this->server->path('moved'));
     }
 
     /** A listing that found theirs newer than what was fetched told nothing seen here: their change is not removed unseen. */

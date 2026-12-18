@@ -434,9 +434,10 @@ file cannot be uploaded into a directory whose `mkdir` has not landed.
   listed whole holds what that listing showed — listed again first
   (`Filesystem/ListedContents`): a name never shown, a file changed, or
   one turned into the other refuses it. A file is told by the stamp its last
-  listing gave (`RemoteIndex::listedAt()`, in memory, moved with a rename,
-  dropped by anything else said of it) — a listing against a listing; fetched
-  or saved since, by its size only (an FTP MLSD and its HEAD read times
+  listing gave (`RemoteIndex::listedAt()`, in memory, kept only where the
+  index holds that stamp, dropped by anything else said of it) — a listing
+  against a listing; fetched, saved or moved since, by its size only (a
+  server may rename by copying, every time new; an FTP MLSD and its HEAD read times
   otherwise; a size of 0, which an MLSD with no size fact reads, is no
   change). A pending change
   at or above the folder skips the check: a save queued before a rename

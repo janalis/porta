@@ -57,7 +57,7 @@ final class RemoteIndex
      * Per file, the stamp its folder's last listing this session gave — kept
      * in memory only, and forgotten once anything else is said of it (a
      * fetch, an upload of ours): a listing told against a listing, where a
-     * fetch may read another time (an FTP MLSD and its HEAD). Read only for
+     * fetch may read another time (an FTP MLSD and its HEAD), or moved. Read only for
      * a name the index knows, which nothing makes known again without
      * saying it anew: one forgotten keeps its stamp unread.
      *
@@ -145,7 +145,9 @@ final class RemoteIndex
     public function move(string $from, string $to): void
     {
         $this->entries();
-        $this->listedAt = RemotePaths::movedKeys(RemotePaths::without($this->listedAt, $to), $from, $to);
+        // Not moved with it: a server may rename by copying, every time new — told by size till listed again. What
+        // stood at $to is not what is there now; what was at $from is no name the index knows, so unread.
+        $this->listedAt = RemotePaths::without($this->listedAt, $to);
         $this->stale = RemotePaths::movedKeys(RemotePaths::without($this->stale, $to), $from, $to); // as stale where it went
         foreach ($this->entries() as $relative => $entry) {
             $moved = self::moved((string) $relative, $from, $to); // a folder named `2024` is an int key
