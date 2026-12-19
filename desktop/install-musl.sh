@@ -19,6 +19,14 @@ sum=a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
 if [ -e "/lib/ld-musl-$(uname -m).so.1" ] && [ -e /usr/local/musl/lib/libc.a ]; then
     exit 0
 fi
+# A bare host has not the tools to build it: the doctor installs them before musl, so musl is
+# left to the doctor there, as before.
+for tool in gcc g++ make patch; do
+    if ! command -v "$tool" > /dev/null 2>&1; then
+        echo "install-musl: no $tool here; the doctor installs it, and musl after it"
+        exit 0
+    fi
+done
 
 work=$(mktemp -d)
 cd "$work"
