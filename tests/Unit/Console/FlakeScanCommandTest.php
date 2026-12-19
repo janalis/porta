@@ -612,7 +612,10 @@ final class FlakeScanCommandTest extends TestCase
      * stands: pgrep sees the whole box, and paratest --functional runs
      * testTheRealRunnerBuildsAnInvocationParatestUnderstands beside it, whose
      * shell and paratest, alive for their second, matched a bare porta-flake-
-     * log — two "survivors" of a kill that had left none. Read from one `ps`
+     * log — two "survivors" of a kill that had left none. And by its process
+     * group, this test's: nothing on the way calls setsid(), so the run's
+     * shell, its paratest and any orphan of them keep it, where a scan in
+     * another session or checkout has its own. Read from one `ps`
      * listing, filtered here: a pattern handed to pgrep is in the command line
      * of the shell that runs it, and on Linux that shell was found too.
      */
@@ -620,9 +623,10 @@ final class FlakeScanCommandTest extends TestCase
     {
         $suite = '/--testsuite='.\preg_quote(self::KILLED_SUITE, delimiter: '/').'(?:[\'"\s]|$)/';
         $found = [];
-        foreach (\explode("\n", (string) \shell_exec('ps -A -ww -o pid= -o command=')) as $row) {
-            [$pid, $command] = \explode(' ', \trim($row), limit: 2) + [1 => ''];
-            if (\str_contains($command, 'paratest') && \str_contains($command, 'porta-flake-') && 1 === \preg_match($suite, $command)) {
+        $group = (string) \posix_getpgrp();
+        foreach (\explode("\n", (string) \shell_exec('ps -A -ww -o pid= -o pgid= -o command=')) as $row) {
+            [$pid, $pgid, $command] = \preg_split('/\s+/', \trim($row), limit: 3) + [1 => '', 2 => ''];
+            if ($group === $pgid && \str_contains($command, 'paratest') && \str_contains($command, 'porta-flake-') && 1 === \preg_match($suite, $command)) {
                 $found[] = $pid;
             }
         }
