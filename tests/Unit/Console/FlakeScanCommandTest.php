@@ -23,6 +23,9 @@ use Symfony\Component\Console\Tester\CommandTester;
  */
 final class FlakeScanCommandTest extends TestCase
 {
+    /** The suite the kill test's run names — and the one thing its survivors are told by. */
+    private const string KILLED_SUITE = 'Integration';
+
     /**
      * A runner that writes a JUnit log naming $failuresPerRun[$run] as failed.
      *
@@ -515,7 +518,7 @@ final class FlakeScanCommandTest extends TestCase
         $previous = \getenv('TMPDIR');
         \putenv('TMPDIR='.$temp->dir);
         try {
-            $tester->execute(['--runs' => 1, '--processes' => 2, '--testsuite' => 'Integration', '--timeout' => 1]);
+            $tester->execute(['--runs' => 1, '--processes' => 2, '--testsuite' => self::KILLED_SUITE, '--timeout' => 1]);
         } finally {
             \putenv(\is_string($previous) ? 'TMPDIR='.$previous : 'TMPDIR');
         }
@@ -603,18 +606,27 @@ final class FlakeScanCommandTest extends TestCase
     }
 
     /**
-     * The pids of any paratest still writing a flake scan's log, one per line.
+     * The pids of any paratest of the kill test's run still alive, one per line.
      *
-     * `[-]-`, not `--`: the shell shell_exec() runs pgrep through carries the
-     * pattern in its own command line, and on Linux (dash forks for it, where
-     * macOS's sh execs) pgrep found that shell — every time, as a survivor.
-     * The bracket keeps the pattern from matching its own spelling.
+     * Told by the suite it names, as an argument of its own wherever it
+     * stands: pgrep sees the whole box, and paratest --functional runs
+     * testTheRealRunnerBuildsAnInvocationParatestUnderstands beside it, whose
+     * shell and paratest, alive for their second, matched a bare porta-flake-
+     * log — two "survivors" of a kill that had left none. Read from one `ps`
+     * listing, filtered here: a pattern handed to pgrep is in the command line
+     * of the shell that runs it, and on Linux that shell was found too.
      */
     private static function flakeRuns(): string
     {
-        // This test's own run, by the suite it names: pgrep sees the whole box, and paratest --functional runs
-        // testTheRealRunnerBuildsAnInvocationParatestUnderstands beside it, whose shell and paratest, alive for
-        // their second, matched a bare porta-flake- log — two "survivors" of a kill that had left none.
-        return \trim((string) \shell_exec("pgrep -f -- '[-]-log-junit=[^ ]*porta-flake-.*--testsuite=.?Integration' 2>/dev/null"));
+        $suite = '/--testsuite='.\preg_quote(self::KILLED_SUITE, delimiter: '/').'(?:[\'"\s]|$)/';
+        $found = [];
+        foreach (\explode("\n", (string) \shell_exec('ps -A -ww -o pid= -o command=')) as $row) {
+            [$pid, $command] = \explode(' ', \trim($row), limit: 2) + [1 => ''];
+            if (\str_contains($command, 'paratest') && \str_contains($command, 'porta-flake-') && 1 === \preg_match($suite, $command)) {
+                $found[] = $pid;
+            }
+        }
+
+        return \implode("\n", $found);
     }
 }
