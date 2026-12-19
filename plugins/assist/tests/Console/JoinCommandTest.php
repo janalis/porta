@@ -88,7 +88,10 @@ final class JoinCommandTest extends TestCase
                 return $exit;
             },
             $this->home->dir,
-            timeout: 0.5,
+            // The host is a process of its own: it reaches the relay only once it has seen the guest's claim and
+            // done its half of the handshake — half a second was too little for it under coverage on a loaded box
+            // ("nobody came to the relay"). The one case that waits this out, no file list, waits six of it.
+            timeout: 2.0,
             answerTimeout: 1.0,
         ));
         $tester = new CommandTester($application->find('assist'));
