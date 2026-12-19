@@ -44,10 +44,14 @@ for url in \
     "https://musl.libc.org/releases/$name.tar.gz" \
     "https://sources.buildroot.net/musl/$name.tar.gz" \
     "https://deb.debian.org/debian/pool/main/m/musl/musl_1.2.5.orig.tar.gz"; do
-    if curl -fsSL --connect-timeout 20 --max-time 300 -o "$name.tar.gz" "$url" \
-        && printf '%s  %s\n' "$sum" "$name.tar.gz" | shasum -a 256 -c - > /dev/null 2>&1; then
+    if ! curl -fsSL --connect-timeout 20 --max-time 300 -o "$name.tar.gz" "$url"; then
+        echo "install-musl: $url did not answer" >&2
+    elif [ "$(shasum -a 256 "$name.tar.gz" | cut -d' ' -f1)" = "$sum" ]; then
         echo "install-musl: $name from $url"
         break
+    else
+        # Another tarball under the same name: worth a look, never taken.
+        echo "install-musl: $url served $(shasum -a 256 "$name.tar.gz" | cut -d' ' -f1), not $sum" >&2
     fi
     rm -f "$name.tar.gz"
 done
