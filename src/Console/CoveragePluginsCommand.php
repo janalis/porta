@@ -205,7 +205,7 @@ final class CoveragePluginsCommand extends Command
         $queue = self::longestFirst($shards, $outputDir.'/'.self::TIMINGS);
         /** @var array<string, array{process: Process, started: int}> $running */
         $running = [];
-        /** @var array<string, array{seconds: float, exit: int}> $results */
+        /** @var array<string, array{seconds: float, exit: int, why: string}> $results */
         $results = [];
         $wall = \hrtime(as_number: true);
         while ([] !== $queue || [] !== $running) {
@@ -227,7 +227,11 @@ final class CoveragePluginsCommand extends Command
                 if (null === $exit) {
                     continue;
                 }
-                $results[$name] = ['seconds' => (\hrtime(as_number: true) - $shard['started']) / 1_000_000_000, 'exit' => $exit];
+                $results[$name] = [
+                    'seconds' => (\hrtime(as_number: true) - $shard['started']) / 1_000_000_000,
+                    'exit' => $exit,
+                    'why' => 0 === $exit ? '' : self::why($shard['process']),
+                ];
                 unset($running[$name]);
             }
         }
@@ -284,7 +288,22 @@ final class CoveragePluginsCommand extends Command
     }
 
     /**
-     * @param array<string, array{seconds: float, exit: int}> $results
+     * Why a shard failed, as it said: its phpunit report from the first
+     * failure on, or — dead before any — the last lines it printed, where a
+     * fatal error is. Colours and progress dots are dropped.
+     */
+    private static function why(Process $process): string
+    {
+        $report = [];
+        $said = (string) \preg_replace('/\e\[[0-9;]*m/', replacement: '', subject: $process->getOutput().$process->getErrorOutput());
+
+        return 1 === \preg_match('/^There (?:was|were) .*/ms', $said, $report)
+            ? \rtrim($report[0])
+            : \implode("\n", \array_slice(\explode("\n", \rtrim($said)), offset: -30));
+    }
+
+    /**
+     * @param array<string, array{seconds: float, exit: int, why: string}> $results
      */
     private function report(SymfonyStyle $io, OutputInterface $errors, array $results, float $wall): int
     {
@@ -317,6 +336,7 @@ final class CoveragePluginsCommand extends Command
         $errors->writeln('coverage:plugins: FAILED — these shards did not pass:');
         foreach ($failed as $name => $result) {
             $errors->writeln(\sprintf('  %s (exit %d%s)', $name, $result['exit'], self::WEDGED === $result['exit'] ? ', wedged' : ''));
+            $errors->writeln(\preg_replace('/^/m', replacement: '    ', subject: $result['why']), OutputInterface::OUTPUT_RAW);
         }
 
         return Command::FAILURE;

@@ -119,6 +119,43 @@ final class CoveragePluginsCommandTest extends TestCase
         $this->assertStringContainsString('alpha-foo (exit 2)', $display, 'the shard is named, or nobody knows which file to run by hand');
     }
 
+    /**
+     * A failed shard says why under its name: its phpunit report, from the
+     * first failure on, without the progress dots or the colours. A flake on
+     * CI was otherwise a name and an exit code, and nothing to go on.
+     */
+    public function testAFailingShardSaysWhyUnderItsName(): void
+    {
+        $project = $this->project();
+        $seen = [];
+        $report = '"....F..\n\nThere was 1 failure:\n\n1) A\\BTest::testC\nFailed asserting that false is true.\n<info>said</info>\n\e[37;41mFAILURES!\e[0m\n"';
+        $tester = $this->tester($project, $this->spawning($seen, exit: 1, script: 'echo '.$report.';'));
+
+        $tester->execute(['--output-dir' => $project->path('out')]);
+        $display = $tester->getDisplay();
+
+        $this->assertStringContainsString("alpha-foo (exit 1)\n    There was 1 failure:\n    \n    1) A\\BTest::testC\n    Failed asserting that false is true.", $display);
+        $this->assertStringContainsString("    FAILURES!\n", $display, 'its colours gone');
+        $this->assertStringContainsString('    <info>said</info>', $display, 'as printed, not read as a style');
+        $this->assertStringNotContainsString('....F..', $display, 'the dots say nothing');
+    }
+
+    /** A shard that died before any report says its last lines: a fatal error is at the end of what it printed. */
+    public function testAShardThatDiedWithNoReportSaysItsLastLines(): void
+    {
+        $project = $this->project();
+        $seen = [];
+        $script = 'for ($i = 1; $i <= 40; $i++) { echo "line $i\n"; } fwrite(STDERR, "PHP Fatal error: boom\n");';
+        $tester = $this->tester($project, $this->spawning($seen, exit: 255, script: $script));
+
+        $tester->execute(['--output-dir' => $project->path('out')]);
+        $display = $tester->getDisplay();
+
+        $this->assertStringContainsString("    line 40\n    PHP Fatal error: boom\n", $display);
+        $this->assertStringContainsString('    line 12', $display, 'the last thirty lines');
+        $this->assertStringNotContainsString('line 11', $display);
+    }
+
     public function testAShardThatOutlivesItsBudgetIsKilledAndReportedAsWedged(): void
     {
         $project = $this->project();
