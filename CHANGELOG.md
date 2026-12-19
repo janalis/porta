@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-19
+
 ### Added
 
 - **Remote projects:** **Take the Server's Copy**, in the command palette and the
