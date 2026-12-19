@@ -612,6 +612,9 @@ final class FlakeScanCommandTest extends TestCase
      */
     private static function flakeRuns(): string
     {
-        return \trim((string) \shell_exec("pgrep -f -- '[-]-log-junit=.*porta-flake-' 2>/dev/null"));
+        // This test's own run, by the suite it names: pgrep sees the whole box, and paratest --functional runs
+        // testTheRealRunnerBuildsAnInvocationParatestUnderstands beside it, whose shell and paratest, alive for
+        // their second, matched a bare porta-flake- log — two "survivors" of a kill that had left none.
+        return \trim((string) \shell_exec("pgrep -f -- '[-]-log-junit=[^ ]*porta-flake-.*--testsuite=.?Integration' 2>/dev/null"));
     }
 }
