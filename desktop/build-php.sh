@@ -24,6 +24,8 @@ curl -fsSL -o spc.tar.gz "https://github.com/crazywhalecc/static-php-cli/release
 printf '%s  spc.tar.gz\n' "$sum" | shasum -a 256 -c -
 tar -xzf spc.tar.gz spc
 chmod +x spc
+# The musl wrapper first, from wherever its tarball answers: the doctor fetches it from one site only.
+[ "$(uname -s)" != Linux ] || "$here/install-musl.sh" "$spc_version"
 ./spc doctor --auto-fix
 # Every source at its pinned version (php-sources.pins): left to itself, static-php-cli fetches
 # each project's latest, and the lock refuses it the day upstream releases.
