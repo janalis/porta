@@ -289,15 +289,17 @@ final class CoveragePluginsCommand extends Command
 
     /**
      * Why a shard failed, as it said: its phpunit report from the first
-     * failure on, or — dead before any — the last lines it printed, where a
-     * fatal error is. Colours and progress dots are dropped.
+     * failure on, or the first deprecation, notice or warning (they fail a
+     * run too, and head their section "N tests triggered …", not "There
+     * was …"); dead before any, the last lines it printed, where a fatal
+     * error is. Colours and progress dots are dropped.
      */
     private static function why(Process $process): string
     {
         $report = [];
         $said = (string) \preg_replace('/\e\[[0-9;]*m/', replacement: '', subject: $process->getOutput().$process->getErrorOutput());
 
-        return 1 === \preg_match('/^There (?:was|were) .*/ms', $said, $report)
+        return 1 === \preg_match('/^(?:There (?:was|were) |\d+ tests? triggered ).*/ms', $said, $report)
             ? \rtrim($report[0])
             : \implode("\n", \array_slice(\explode("\n", \rtrim($said)), offset: -30));
     }

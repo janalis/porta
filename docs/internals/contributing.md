@@ -298,7 +298,7 @@ runs two passes: the parallel one over `src`, then
 `composer coverage:plugins` over `plugins/`, one serial phpunit per shard. Plugin code must therefore be
 covered by that plugin's OWN tests — see [testing.md](testing.md) for why the
 plugin half cannot ride the parallel run. A shard that fails is named with its
-phpunit report under it, from the first failure on (or its last 30 lines, when
+phpunit report under it, from the first failure, deprecation or warning on (or its last 30 lines, when
 it died before one) — on CI too, where that is all there is to go on.
 
 **`composer analyze`** — mago reports zero issues, warnings or help messages.

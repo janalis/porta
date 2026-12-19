@@ -140,6 +140,21 @@ final class CoveragePluginsCommandTest extends TestCase
         $this->assertStringNotContainsString('....F..', $display, 'the dots say nothing');
     }
 
+    /** A shard that failed on deprecations alone says them from their heading on, however many lines follow. */
+    public function testAShardFailedOnDeprecationsSaysThemFromTheirHeading(): void
+    {
+        $project = $this->project();
+        $seen = [];
+        $script = 'echo "....D\n\n2 tests triggered 3 deprecations:\n\n1) A\\\\BTest::testC\n"; for ($i = 1; $i <= 40; $i++) { echo "trace $i\n"; }';
+        $tester = $this->tester($project, $this->spawning($seen, exit: 1, script: $script));
+
+        $tester->execute(['--output-dir' => $project->path('out')]);
+        $display = $tester->getDisplay();
+
+        $this->assertStringContainsString("alpha-foo (exit 1)\n    2 tests triggered 3 deprecations:\n    \n    1) A\\BTest::testC\n    trace 1\n", $display);
+        $this->assertStringNotContainsString('....D', $display);
+    }
+
     /** A shard that died before any report says its last lines: a fatal error is at the end of what it printed. */
     public function testAShardThatDiedWithNoReportSaysItsLastLines(): void
     {
