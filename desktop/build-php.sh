@@ -12,6 +12,7 @@ mkdir -p "$work"
 cd "$work"
 
 # The builder is pinned and checked before it runs: it writes the PHP every package ships.
+# install-musl.sh installs the musl its doctor would, and refuses another version: bump it with this.
 spc_version=2.8.5
 case $(uname -s)-$(uname -m) in
     Darwin-arm64) asset=spc-macos-aarch64 sum=acf2f25d56d0cbf8e65aa82e5054fef555f7be7c5c38046c6e0819f266d83225 ;;

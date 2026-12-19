@@ -8,19 +8,27 @@
 # not connect to it three times running (other projects' CI reported the same from the 17th),
 # and v0.2.5's Linux and Windows packages were not built. The same tarball is fetched here from
 # whichever of its sources answers, held to its digest, patched and installed as the
-# doctor would.
+# doctor would. Wherever the doctor would decide otherwise, it is left to the doctor.
 set -eu
 
 spc_version=$1
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+
+# What static-php-cli 2.8.5's doctor installs: another release may want another musl, and the
+# musl-cross toolchain it fetches must match. Bump both together, after reading its doctor.
+case $spc_version in
+    2.8.5) ;;
+    *) echo "install-musl: written for static-php-cli 2.8.5's musl; check $spc_version's doctor" >&2; exit 2 ;;
+esac
 name=musl-1.2.5
 sum=a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
 
-# Where the doctor looks: installed, there is nothing to do.
-if [ -e "/lib/ld-musl-$(uname -m).so.1" ] && [ -e /usr/local/musl/lib/libc.a ]; then
+# Left to the doctor: a host with a musl loader already (a musl distribution, or one installed),
+# where it installs nothing or only finishes the job; a toolchain or libc chosen by hand, which
+# it may not want musl for at all; a bare host, which it gives a compiler first.
+if [ -e "/lib/ld-musl-$(uname -m).so.1" ] || [ -n "${SPC_TOOLCHAIN:-}${SPC_LIBC:-}${SPC_TARGET:-}" ]; then
     exit 0
 fi
-# A bare host has not the tools to build it: the doctor installs them before musl, so musl is
-# left to the doctor there, as before.
 for tool in gcc g++ make patch; do
     if ! command -v "$tool" > /dev/null 2>&1; then
         echo "install-musl: no $tool here; the doctor installs it, and musl after it"
@@ -46,13 +54,9 @@ done
 [ -f "$name.tar.gz" ] || { echo "install-musl: no source gave $name.tar.gz with its digest" >&2; exit 1; }
 tar -xzf "$name.tar.gz"
 
-# CVE-2025-26519, patched as the doctor patches it: its two files at the pinned release.
-for patch in \
-    0001:8f84c6c23e34c5cb839a4009537d2dbcd90bb2a42d4dd1873120449a0be7adba \
-    0002:fa82af1748d279dd66b8cbff08456a54a4dde7f5ccf40741fc211f1cfa188ec3; do
-    file=${name}_CVE-2025-26519_${patch%%:*}.patch
-    curl -fsSL -o "$file" "https://raw.githubusercontent.com/crazywhalecc/static-php-cli/$spc_version/src/globals/patch/$file"
-    printf '%s  %s\n' "${patch#*:}" "$file" | shasum -a 256 -c -
+# CVE-2025-26519, patched as the doctor patches it: musl's own two fixes, the files
+# static-php-cli 2.8.5 ships (src/globals/patch), kept here so that nothing more is fetched.
+for file in "$here"/musl-patches/"${name}"_CVE-2025-26519_000[12].patch; do
     patch -p1 -d "$name" < "$file"
 done
 
