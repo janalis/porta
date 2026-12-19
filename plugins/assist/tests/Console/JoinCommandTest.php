@@ -33,6 +33,9 @@ final class JoinCommandTest extends TestCase
 {
     private const string KEY = '00112233445566778899aabbccddeeff';
 
+    /** The command's network timeout here: a file list is waited for six of it. */
+    private const float TIMEOUT = 2.0;
+
     private TempProject $home;
 
     /** @var list<string> */
@@ -97,7 +100,7 @@ final class JoinCommandTest extends TestCase
             // The host is a process of its own: it reaches the relay only once it has seen the guest's claim and
             // done its half of the handshake — half a second was too little for it under coverage on a loaded box
             // ("nobody came to the relay"). The one case that waits this out, no file list, waits six of it: Large.
-            timeout: 2.0,
+            timeout: self::TIMEOUT,
             answerTimeout: 1.0,
         ));
         $tester = new CommandTester($application->find('assist'));
@@ -221,7 +224,10 @@ final class JoinCommandTest extends TestCase
 
         // The command's own timeout, not the socket's minute: a host's
         // TLS session ticket makes the socket readable with nothing to read.
-        $this->assertLessThan(20.0, (\hrtime(true) - $started) / 1e9, 'answered in its own time');
+        // Bounded by the longest wait the command makes itself — six timeouts, for
+        // a file list — and room for the host to start and meet the guest under
+        // load: half the socket's minute, still.
+        $this->assertLessThan((6 * self::TIMEOUT) + 18.0, (\hrtime(true) - $started) / 1e9, 'answered in its own time');
         $this->assertSame(1, $tester->getStatusCode(), $tester->getDisplay());
         $this->assertStringContainsString($says, $tester->getErrorOutput());
         $this->assertSame([], $this->launched, 'no IDE opened');
