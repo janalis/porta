@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\AssistPlugin\Tests\Console;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
 use Porta\AssistPlugin\Console\JoinCommand;
 use Porta\AssistPlugin\Session\GuestSession;
@@ -22,7 +23,12 @@ use Symfony\Component\Process\Process;
  * through a mailbox server and relay of the test's own: asked in, the copy
  * brought in line — only what differs fetched, what the host lacks removed
  * — the session written for the IDE, and the IDE opened on it.
+ *
+ * Large: each test is a real host process met over real sockets, and the
+ * case with no file list waits out six of the command's timeout — twelve
+ * seconds, past the ten a test is given otherwise.
  */
+#[Large]
 final class JoinCommandTest extends TestCase
 {
     private const string KEY = '00112233445566778899aabbccddeeff';
@@ -90,7 +96,7 @@ final class JoinCommandTest extends TestCase
             $this->home->dir,
             // The host is a process of its own: it reaches the relay only once it has seen the guest's claim and
             // done its half of the handshake — half a second was too little for it under coverage on a loaded box
-            // ("nobody came to the relay"). The one case that waits this out, no file list, waits six of it.
+            // ("nobody came to the relay"). The one case that waits this out, no file list, waits six of it: Large.
             timeout: 2.0,
             answerTimeout: 1.0,
         ));
