@@ -53,7 +53,8 @@ A GitHub-Desktop-style view in a window over the editor — movable,
 resizable, closed by Esc or a click beside it: a changes list + commit box on one side, a diff pane on the other.
 Status re-reads on every action and polls every 2 s while open (the
 **Status refresh interval** setting). Two tabs:
-**Changes** (`1`) and **History** (`2`); `Tab` cycles panes; `Esc` closes.
+**Changes** (`1`) and **History** (`2`), keys the list panes answer and the
+diff pane does not; `Tab` cycles panes; `Esc` closes.
 
 ### Toolbar
 
@@ -103,7 +104,7 @@ a hunk's header shows more of the file around it.
 | --- | --- |
 | `v`, then `Space` | Select a line range, then stage just those lines |
 | `Space` | Stage the hunk/selection |
-| `c` (or click ⇕) | Cycle diff context (git default → ±10 lines → whole file) |
+| `c` (or click ⇕) | Cycle diff context (git default → ±10 lines → whole file); not in a read-only diff, as History's is |
 | `s` | Toggle unified / side-by-side (persisted); the ⚙ menu checks the one shown |
 | `w` | Toggle hide-whitespace (`-w`, persisted); checked in the ⚙ menu while on |
 | `Ctrl+C` | Copy the selected code lines |
@@ -215,8 +216,8 @@ side with the name git gave it, so read the labels rather than the sides.
 ## Remote & branches
 
 `Git: Fetch`, `Git: Pull` and `Git: Push` live in the command palette and the
-Git menu; inside the git view, `f` / `p` / `Shift+P` run them directly, and
-`Alt+K` pushes from anywhere. Pull tries a fast-forward first: when the
+Git menu; in the git view's list panes, `f` / `p` / `Shift+P` run them
+directly (not from the diff pane), and `Alt+K` pushes from anywhere. Pull tries a fast-forward first: when the
 branch has diverged, a chooser offers **Rebase** (local commits replayed on
 top of the remote) or **Merge** (a merge commit) — Cancel leaves everything
 untouched. If the integration hits conflicts it stops with git's first
@@ -330,11 +331,11 @@ The view window `Ctrl+Alt+D` opens; `Tab` cycles panes and `Esc` closes.
 
 | Key | Action |
 | --- | --- |
-| `1` / `2` | Changes tab / History tab |
+| `1` / `2` | Changes tab / History tab, from a list pane |
 | `Space` | Stage or unstage — the selected file in Changes, the hunk or selection in the diff |
 | `d` / `Delete` | Discard the selected file's changes (inline confirm) |
 | `v` | Start a line range in the diff, then `Space` stages just those lines |
-| `c` | Cycle diff context (git default → ±10 lines → whole file) |
+| `c` | Cycle diff context (git default → ±10 lines → whole file), in Changes |
 | `s` | Toggle unified / side-by-side (persisted) |
 | `w` | Toggle hide-whitespace (persisted) |
 | `Ctrl+C` | Copy the selected diff lines |
@@ -342,5 +343,5 @@ The view window `Ctrl+Alt+D` opens; `Tab` cycles panes and `Esc` closes.
 | `Alt+M` | Toggle amend, prefilling the last commit's message |
 | `Enter` | In History, move between the commits and the selected commit's files |
 | `y` | In a commit's files, copy the commit's full sha |
-| `f` / `p` / `Shift+P` | Fetch / pull / push |
+| `f` / `p` / `Shift+P` | Fetch / pull / push, from a list pane |
 | `Alt+K` | Push, from anywhere — not only the view |

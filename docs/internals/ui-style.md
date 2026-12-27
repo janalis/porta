@@ -76,19 +76,20 @@ only the box and a column either side of it toggle.
   The Welcome cards' buttons too: a box beside the title and detail on a roomy
   screen, the card growing to its rows, and one row on a compact one, where a
   box on each card would halve the steps the modal shows.
-- **An option toggle is a control too** — `.*`, `Aa`, the diff's `S split`:
+- **An option toggle is a control too** — `.*`, `Aa`:
   `FieldBox::toggle()` at the height the host drew its fields. Boxed, its
   frame is always the idle one (a toggle never takes the keys; its shortcut
   flips it) and the caption carries the state, on in the selection's shade and
   off faint; one row, it is the tag, `[.*]` on and ` .* ` off. Either way it is
-  its whole box to the pointer: the find bar, Find in Files' options band and
-  the diff toolbar hit-test the band, not a row. The find bar's ↑ ↓ ✖ are boxed
+  its whole box to the pointer: the find bar and Find in Files' options band
+  hit-test the band, not a row. The find bar's ↑ ↓ ✖ are boxed
   `FieldBox::button()`s beside boxed toggles; a pane too narrow for both keeps
   boxed fields with one-row tags on their value row. Its key hints centre on
   the boxes past the buttons: one line on the middle row, two on the top and
   bottom, three on all of them; beside one-row tags the middle row is theirs,
-  so the hints keep above and below. The diff toolbar's title rides the middle
-  row of its boxed toggles, and every body row counts the header's height.
+  so the hints keep above and below. The diff pane has no toggles of its
+  own: its header is one bar row, the path and a `⚙ ▾` that drops the display
+  settings, over a rule.
 - The screen's density is the terminal's, never a pane's: `Ui/ScreenDensity`
   is the live holder, updated before each frame by `Layout/ChromeHeight`, which
   clears every chrome cache on a flip. A contributed view gets it through

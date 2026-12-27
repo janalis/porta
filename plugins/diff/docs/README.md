@@ -80,7 +80,7 @@ In the diff pane:
 | `←` / `→` | Scroll sideways |
 | `v` | Start a line range |
 | `Space` | Act on the hunk or the range — stage it, in the Git view |
-| `c` | Cycle the context around each hunk |
+| `c` | Cycle the context around each hunk; not in a read-only diff |
 | `s` | Toggle unified / side-by-side |
 | `w` | Toggle hiding whitespace-only changes |
 | `Ctrl+C` | Copy the selected lines |
