@@ -4,21 +4,27 @@ declare(strict_types=1);
 
 namespace Porta\ReviewPlugin\View;
 
-use Porta\DiffPlugin\DiffDocument;
-use Porta\GitPlugin\Process\GitProcessRunner;
+use Porta\Layout\DiffLayout;
 use Porta\Overlay\State\ToastSeverity;
 use Porta\Plugin\Api\PluginApi;
+use Porta\ReviewPlugin\Local\NewReview;
 use Porta\ReviewPlugin\Model\Anchor;
+use Porta\ReviewPlugin\Model\Changeset;
 use Porta\ReviewPlugin\Model\Review;
 use Porta\ReviewPlugin\Model\Side;
-use Porta\ReviewPlugin\Model\SourceKind;
+use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Model\Thread;
+use Porta\ReviewPlugin\Source\ChangesetLoader;
 use Porta\ReviewPlugin\Source\ReviewSource;
 use Porta\ReviewPlugin\Source\ReviewStore;
+use Porta\ReviewPlugin\Source\ThreadContext;
+use Porta\ReviewPlugin\Source\ViewedFiles;
+use Porta\ReviewPlugin\Widget\ChangesetWidget;
 use Porta\ReviewPlugin\Widget\ReplyBoxWidget;
-use Porta\ReviewPlugin\Widget\ReviewContentWidget;
 use Porta\ReviewPlugin\Widget\ReviewListWidget;
-use Porta\Support\Files;
+use Porta\ReviewPlugin\Widget\ReviewSection;
+use Porta\Support\AnsiText;
+use Porta\Ui\Role;
 use Porta\Workbench\Menu\ViewMenuSource;
 use Porta\Workbench\View\ContributedView;
 use Porta\Workbench\View\ViewPointer;
@@ -27,13 +33,19 @@ use Symfony\Component\Tui\Widget\AbstractWidget;
 use Symfony\Component\Tui\Widget\FocusableInterface;
 
 /**
- * The review view: the thread list and the reply box on the left, the file's
- * review diff with its threads — or the review's conversation — on the right.
+ * The review view: every changed file on the left, all of their diffs in one
+ * scroll on the right, and the box a comment is written in under the files
+ * while there is one to write.
  *
- * The reply box writes to one TARGET at a time, and every verb that points it
+ * What it shows starts from a CHANGESET, not from a review: the branch's
+ * review when it has one, else what is not committed, else the last commit —
+ * or the range it was opened on ({@see openOn()}). A review adds its threads
+ * and its conversation to that.
+ *
+ * The box writes to one TARGET at a time, and every verb that points it
  * somewhere says so in the box's legend before a word is typed: `r` on a
- * thread replies to it, `c` on a code line starts a thread there, `c` in the
- * list writes to the review itself.
+ * thread replies to it, `c` on a code line starts a thread there, `c` on
+ * anything else writes to the review itself.
  */
 final class ReviewViewController implements ContributedView
 {
@@ -41,65 +53,76 @@ final class ReviewViewController implements ContributedView
 
     private bool $open = false;
 
+    /** What it was opened on; the automatic one follows the branch's review. */
+    private Target $asked;
+
+    private ?Changeset $changeset = null;
+
+    /** Why the files are missing, once reading them failed. */
+    private ?string $error = null;
+
     /** Where the reply box writes; null while it has nowhere to. */
     private ?ReplyTarget $target = null;
 
-    /** The file the content pane shows, or null for the conversation. */
-    private ?string $shownPath = null;
+    /** The pane the reply box was opened from, and gives the keys back to. */
+    private ChangesetWidget|ReviewListWidget $back;
 
-    private int $generation = 0;
+    /** The thread to land on, or the file, once a changeset that has it is shown. */
+    private ?string $wantedThread = null;
+    private ?string $wantedPath = null;
 
-    /**
-     * The thread a file still loading was opened on — what the pane will
-     * focus, which the pane cannot say until the load lands. Null when none
-     * is loading, and when the one loading was asked for no thread.
-     *
-     * @var array{focus: ?string}|null
-     */
-    private ?array $loading = null;
+    /** The thread last asked for by name, or resolved here: shown though it is resolved and those are hidden. */
+    private ?string $unhidden = null;
 
     private readonly ReviewMouseRouter $pointer;
 
-    /** @param \Closure(): bool $showResolved */
+    /** @param \Closure(string): bool $setting reads one of the plugin's switches */
     public function __construct(
         private readonly ViewServices $services,
         private readonly PluginApi $api,
         private readonly ReviewStore $store,
-        private readonly GitProcessRunner $git,
+        private readonly ChangesetLoader $loader,
+        private readonly ViewedFiles $viewed,
+        private readonly NewReview $newReview,
         private readonly ReviewListWidget $list,
         private readonly ReplyBoxWidget $reply,
-        private readonly ReviewContentWidget $content,
-        private readonly \Closure $showResolved,
+        private readonly ChangesetWidget $content,
+        private readonly \Closure $setting,
     ) {
+        $this->asked = new Target();
+        $this->back = $list;
         $services->region->sidebar()->add($list);
         $services->region->setSidebarPanes(new ReviewSidebar($list, $reply));
         $services->region->sidebar()->add($reply);
         $services->region->content()->add($content);
-        // The diff's toolbar sits flush under the window's title bar, as git's does.
+        // The diff's title row sits flush under the window's title bar, as git's does.
         $services->region->flushContentTop();
 
         $list
-            ->onSelect($this->select(...))
-            ->bind('reply', fn (string $id) => $this->replyTo($this->store->review?->thread($id)))
-            ->bind('resolve', fn (string $id) => $this->toggleResolved($this->store->review?->thread($id)))
-            ->bind('open', fn (string $id) => $this->openInEditor($this->store->review?->thread($id)?->anchor))
-            ->bind('comment', $this->writeToReview(...))
-            ->bind('refresh', fn () => $this->store->refresh())
-            ->bind('toggle_resolved', $this->toggleShowResolved(...));
-        $list->onFocusNext(fn () => $this->services->host->focus($this->reply))->onExit($this->close(...));
+            ->onSelect(static function (string $path) use ($content): void {
+                $content->showSection($path);
+            })
+            ->onKey($content->handleFileKey(...));
+        $list->onFocusNext(fn (): bool => $this->cycleFocus(1))->onExit($this->close(...));
         $reply
             ->onSubmit($this->send(...))
-            ->onFocusNext(fn () => $this->services->host->focus($this->content))
-            ->onExit(fn () => $this->services->host->focus($this->list));
+            ->onFocusNext(fn (): bool => $this->cycleFocus(1))
+            ->onExit($this->leaveReply(...));
         $content
-            ->bind('reply', fn (?Anchor $anchor, ?Thread $thread) => $this->replyTo($thread))
-            ->bind('resolve', fn (?Anchor $anchor, ?Thread $thread) => $this->toggleResolved($thread))
-            ->bind('comment', fn (?Anchor $anchor, ?Thread $thread) => null === $anchor ? $this->replyTo($thread) : $this->commentAt($anchor))
-            ->bind('open', fn (?Anchor $anchor, ?Thread $thread) => $this->openInEditor($anchor ?? $thread?->anchor));
-        $content->onToggleResolved($this->toggleShowResolved(...));
+            ->bind('reply', fn (string $path, ?Anchor $anchor, ?Thread $thread) => $this->replyTo($thread))
+            ->bind('resolve', fn (string $path, ?Anchor $anchor, ?Thread $thread) => $this->toggleResolved($thread))
+            ->bind('comment', $this->comment(...))
+            ->bind('open', fn (string $path, ?Anchor $anchor, ?Thread $thread) => $this->openInEditor($path, $anchor ?? $thread?->anchor))
+            ->bind('refresh', fn () => $this->store->refresh())
+            ->onToggle('toggle_resolved', fn () => $this->flip('showResolved'))
+            ->onToggle('toggle_split', fn () => $this->flip('diffSplit'))
+            ->onSection(static function (string $path) use ($list): void {
+                $list->selectPath($path);
+            })
+            ->onViewed($this->markViewed(...));
+        $content->onFocusNext(fn (): bool => $this->cycleFocus(1))->onExit($this->close(...));
         $this->pointer = new ReviewMouseRouter($services->hit, $services->host, $list, $reply, $content);
-        $content->onFocusNext(fn () => $this->services->host->focus($this->list))->onExit($this->close(...));
-        $store->onChange($this->sync(...));
+        $store->onChange($this->storeChanged(...));
     }
 
     #[\Override]
@@ -135,7 +158,13 @@ final class ReviewViewController implements ContributedView
         $this->open = true;
         $this->services->host->show($this->services->region, self::ID);
         $this->services->host->focus($this->list);
-        $this->sync();
+        $this->show();
+        if ($this->asked->isRange()) {
+            $this->load();
+
+            return;
+        }
+        // Its answer is what the changeset is read for.
         if (!$this->store->loading) {
             $this->store->refresh();
         }
@@ -178,7 +207,7 @@ final class ReviewViewController implements ContributedView
     #[\Override]
     public function cycleFocus(int $direction): bool
     {
-        $ring = [$this->list, $this->reply, $this->content];
+        $ring = null === $this->target ? [$this->list, $this->content] : [$this->list, $this->reply, $this->content];
         $at = \array_search($this->services->host->focused(), $ring, strict: true);
         $next = false === $at ? 0 : ($at + $direction + \count($ring)) % \count($ring);
         $this->services->host->focus($ring[$next]);
@@ -186,119 +215,191 @@ final class ReviewViewController implements ContributedView
         return true;
     }
 
+    /** Show $target instead of whatever is shown now, opening the view for it. */
+    public function openOn(Target $target): void
+    {
+        $changed = (string) $target !== (string) $this->asked;
+        $this->asked = $target;
+        if ($changed) {
+            $this->loader->forget();
+            $this->changeset = null;
+            $this->error = null;
+        }
+        if (!$this->open) {
+            $this->open();
+
+            return;
+        }
+        if ($changed) {
+            $this->show();
+            $this->load();
+        }
+    }
+
+    /** Show the branch's review again, whatever range was asked for before. The store is told apart. */
+    public function follow(): void
+    {
+        $this->asked = new Target();
+    }
+
     /** Open the view on one thread — the editor's "show conversation" lands here. */
     public function showThread(string $id): void
     {
-        $this->open();
-        if ($this->list->selectId($id)) {
-            $this->select($id);
-        }
+        $this->wantedThread = $id;
+        $this->unhidden = $id;
+        $this->openOn(new Target());
+        $this->show();
+        $this->land();
     }
 
     /** Open the view writing a new thread on a line — the editor's "comment on this line". */
     public function commentAt(Anchor $anchor): void
     {
-        $this->open();
-        if (null === $this->store->review) {
-            $this->api->notify($this->api->trans('No review for this branch'), ToastSeverity::Warn);
-
-            return;
-        }
-        if ($anchor->path !== $this->shownPath) {
-            $this->loadFile($this->store->review, $anchor->path, focus: null);
-        }
+        $this->wantedPath = $anchor->path;
+        $this->openOn(new Target());
+        $this->land();
         $this->aim(ReplyTarget::line($anchor), $this->api->trans('New comment on %path%:%line%', ['%path%' => $anchor->path, '%line%' => $anchor->line]));
     }
 
-    private function sync(): void
+    /** A file of the project was written, or git moved: read the changes again when they are the working copy's. */
+    public function workingTreeChanged(): void
     {
-        $review = $this->store->review;
-        $this->list->show($review, $this->store->loading, $this->store->error, ($this->showResolved)());
-        $this->content->showResolved(($this->showResolved)());
-        // No review once a load settles: cleared even while the view is closed
-        // — it moves the generation on, and a file's diff still on its way
-        // would otherwise land on no review at all and crash on it.
-        if (null === $review && !$this->store->loading) {
-            $this->clearShown();
+        if ($this->open && !$this->store->loading && !$this->asked->isRange() && (null === $this->store->review || true === $this->changeset?->live)) {
+            $this->load();
         }
-        if (!$this->open || $this->store->loading) {
-            return;
+    }
+
+    /** A setting the view is drawn by changed. */
+    public function settingChanged(): void
+    {
+        if ($this->open) {
+            $this->show();
         }
-        // A reply target the reload took away is no target any more.
+    }
+
+    /** The review shown: none beside a range that was asked for, which no review is of. */
+    private function review(): ?Review
+    {
+        return $this->asked->isRange() ? null : $this->store->review;
+    }
+
+    private function storeChanged(): void
+    {
+        // A reply to a thread the reload took away has nowhere to go any more.
         $thread = $this->target?->thread;
-        if (null !== $thread && null === $review?->thread($thread->id)) {
-            $this->aim(null, label: '');
+        if (null !== $thread && !$this->store->loading && null === $this->store->review?->thread($thread->id)) {
+            $this->dropTarget();
         }
-        if (null === $review) {
+        if (!$this->open) {
             return;
         }
-        // Re-read whatever the pane shows, now with the answer's threads. A
-        // file still loading is not on the pane yet: what it was opened on is
-        // the focus, not what the pane shows from before.
-        match (true) {
-            null === $this->shownPath => $this->select($this->list->selectedId() ?? ReviewListWidget::CONVERSATION),
-            default => $this->loadFile($review, $this->shownPath, null === $this->loading ? $this->content->currentThread()?->id : $this->loading['focus']),
+        $this->show();
+        if (!$this->store->loading && !$this->asked->isRange()) {
+            $this->load();
+        }
+    }
+
+    /** Read the changeset; what is shown stays until it is here. */
+    private function load(): void
+    {
+        $this->loader->load($this->asked, $this->review(), function (?Changeset $changeset, ?string $error): void {
+            $this->changeset = $changeset;
+            $this->error = $error;
+            $this->show();
+            $this->land();
+            $this->services->host->invalidate();
+        });
+    }
+
+    /** Lay out what is known now: the files, the review's threads on them, and its conversation. */
+    private function show(): void
+    {
+        $review = $this->review();
+        $showResolved = ($this->setting)('showResolved');
+        $threads = \array_values(\array_filter(
+            $review->threads ?? [],
+            fn (Thread $thread): bool => $showResolved || !$thread->resolved || $thread->id === $this->unhidden,
+        ));
+        $changeset = $this->changeset?->with(ThreadContext::files($this->api->projectRoot(), $this->changeset, $threads));
+        $viewed = null === $changeset ? [] : $this->viewed->of($changeset);
+        $sections = null === $review || null === $changeset ? [] : [new ReviewSection(null, conversation: $review->conversation)];
+        foreach ($changeset->files ?? [] as $file) {
+            $on = \array_values(\array_filter($threads, static fn (Thread $thread): bool => $file->path === $thread->anchor->path));
+            \usort($on, static fn (Thread $a, Thread $b): int => $a->anchor->line <=> $b->anchor->line);
+            $sections[] = new ReviewSection($file, $on, viewed: \in_array($file->path, $viewed, strict: true));
+        }
+        $this->content->useLayout(($this->setting)('diffSplit') ? DiffLayout::Split : DiffLayout::Unified);
+        $this->content->show($changeset->title ?? $this->api->trans('Review'), $sections, $this->message(), $showResolved);
+        $this->list->show(null === $changeset ? null : $review, $changeset, $this->status($review), $viewed);
+        $path = $this->content->currentPath();
+        if (null !== $path) {
+            $this->list->selectPath($path);
+        }
+    }
+
+    /** Go to the thread, or the file, the view was opened for, once it is there. */
+    private function land(): void
+    {
+        if (null === $this->changeset) {
+            return;
+        }
+        $thread = null !== $this->wantedThread && $this->content->showThread($this->wantedThread);
+        $there = $thread || (null !== $this->wantedPath && $this->content->showSection($this->wantedPath));
+        if ($there) {
+            $this->list->selectPath((string) $this->content->currentPath());
+        }
+        if ($there || !$this->store->loading) {
+            $this->wantedThread = null;
+            $this->wantedPath = null;
+        }
+    }
+
+    /** What the pane says while it has no file to show. */
+    private function message(): string
+    {
+        return match (true) {
+            null !== $this->error => $this->error,
+            null !== $this->changeset => $this->api->trans('Nothing has changed'),
+            default => $this->api->trans('Reading the changes…'),
         };
     }
 
-    /** No review any more: nothing to show, and no answer in flight still wanted. */
-    private function clearShown(): void
+    /** The list's second row: the review, or why there is none. */
+    private function status(?Review $review): string
     {
-        ++$this->generation;
-        $this->content->clearContent();
+        $styles = $this->services->styles;
+
+        return match (true) {
+            null !== $this->error => $styles->of(Role::StatusError)->apply(AnsiText::oneLine($this->error)),
+            null !== $review => $styles->of(Role::Bright)->apply($review->label()).' '.AnsiText::oneLine($review->title),
+            $this->asked->isRange() => AnsiText::oneLine($this->changeset->title ?? ''),
+            $this->store->loading => $styles->of(Role::Dim)->apply($this->api->trans('Looking for a review…')),
+            null !== $this->store->error => $styles->of(Role::StatusError)->apply(AnsiText::oneLine($this->store->error)),
+            default => $styles->of(Role::Dim)->apply($this->api->trans('No review for this branch')),
+        };
     }
 
     /**
-     * The toolbar's show-resolved toggle, like the git diff's hide-whitespace:
-     * the setting is written — so it persists, and the editor follows through
-     * the setting hook — and the view re-filters what it already has.
+     * A toggle's key or tag: the setting is written, so it persists, and the
+     * hook on it lays this view out again ({@see settingChanged()}) — and the
+     * editor's threads, for show-resolved.
      */
-    private function toggleShowResolved(): void
+    private function flip(string $setting): void
     {
-        $this->api->changeSetting('showResolved', !($this->showResolved)());
-        $this->sync();
+        $this->api->changeSetting($setting, !($this->setting)($setting));
     }
 
-    private function select(string $id): void
+    private function markViewed(string $path, bool $viewed): bool
     {
-        $review = $this->store->review;
-        \assert(null !== $review, description: 'the list has entries only while a review is loaded');
-        if (ReviewListWidget::CONVERSATION === $id) {
-            $this->shownPath = null;
-            $this->loading = null;
-            ++$this->generation;
-            $this->content->showConversation($review->label().' · '.$review->title, $review->conversation);
+        // A file is on the pane only while its changeset is here.
+        $changeset = $this->changeset;
+        $file = $changeset?->file($path);
+        $kept = null !== $file && $this->viewed->mark($changeset, $file, $viewed);
+        $kept
+            ? $this->list->markViewed($this->viewed->of($changeset))
+            : $this->api->notify($this->api->trans('Could not remember what you have viewed'), ToastSeverity::Error);
 
-            return;
-        }
-        $thread = $review->thread($id);
-        if (null !== $thread) {
-            $this->loadFile($review, $thread->anchor->path, $thread->id);
-        }
-    }
-
-    private function loadFile(Review $review, string $path, ?string $focus): void
-    {
-        $this->shownPath = $path;
-        $this->loading = ['focus' => $focus];
-        $generation = ++$this->generation;
-        $absolute = \rtrim($this->api->projectRoot(), characters: '/').'/'.$path;
-        $range =
-            SourceKind::Local === $review->kind || null === $review->headSha
-                ? [$review->baseSha ?? 'HEAD']
-                : [(string) $review->baseSha.'...'.$review->headSha];
-        $this->git->run(['diff', '--no-color', '--no-ext-diff', ...$range, '--', $absolute], function (string $diff) use ($generation, $path, $absolute, $focus): void {
-            if ($generation !== $this->generation) {
-                return; // another file was asked for, or the review went away, since
-            }
-            $this->loading = null;
-            // Read now, not captured: a reload that landed meanwhile has the newer threads.
-            $review = $this->store->review;
-            \assert(null !== $review, description: 'losing the review bumps the generation');
-            $text = Files::read($absolute);
-            $threads = \array_values(\array_filter($review->threadsOn($path), fn (Thread $t): bool => ($this->showResolved)() || !$t->resolved || $t->id === $focus));
-            $this->content->showFile($path, DiffDocument::parse($diff), $text, $threads, $focus);
-        });
+        return $kept;
     }
 
     private function replyTo(?Thread $thread): void
@@ -316,42 +417,87 @@ final class ReviewViewController implements ContributedView
         );
     }
 
-    private function writeToReview(): void
+    /** `c`: on the line, into the thread, or — on anything else — to the review. */
+    private function comment(string $path, ?Anchor $anchor, ?Thread $thread): void
     {
-        if (null === $this->store->review) {
+        $review = $this->review();
+        if (null === $review && true !== $this->changeset?->live) {
+            $this->api->notify($this->api->trans('A comment needs a review, or changes that are not committed'), ToastSeverity::Warn);
+
             return;
         }
-        $this->aim(ReplyTarget::review(), $this->api->trans('Comment on %review%', ['%review%' => $this->store->review->label()]));
+        match (true) {
+            null !== $anchor => $this->aim(ReplyTarget::line($anchor), $this->api->trans('New comment on %path%:%line%', ['%path%' => $anchor->path, '%line%' => $anchor->line])),
+            null !== $thread => $this->replyTo($thread),
+            default => $this->aim(ReplyTarget::review(), $this->api->trans('Comment on %review%', ['%review%' => $review?->label() ?? $this->api->trans('Local changes')])),
+        };
     }
 
-    private function aim(?ReplyTarget $target, string $label): void
+    private function aim(ReplyTarget $target, string $label): void
     {
+        $from = $this->services->host->focused();
+        if ($from === $this->content || $from === $this->list) {
+            $this->back = $from;
+        }
         $this->target = $target;
         $this->reply->target($label);
-        if (null !== $target) {
-            $this->services->host->focus($this->reply);
+        $this->services->host->focus($this->reply);
+    }
+
+    /** Esc in the box: back to where it was opened from, taking the box away unless something is written in it. */
+    private function leaveReply(): void
+    {
+        if ('' === \trim($this->reply->text())) {
+            $this->dropTarget();
+
+            return;
         }
+        $this->services->host->focus($this->back);
+    }
+
+    private function dropTarget(): void
+    {
+        // Before the box goes: a widget with no rows cannot keep the keys.
+        if ($this->reply === $this->services->host->focused()) {
+            $this->services->host->focus($this->back);
+        }
+        $this->target = null;
+        $this->reply->target('');
     }
 
     private function send(string $body): void
     {
         $target = $this->target;
-        \assert(null !== $target, description: 'the box has a legend, and so submits, only while it has a target');
-        $this->store->act(static function (ReviewSource $source, Review $review, \Closure $done) use ($target, $body): void {
-            match (true) {
-                null !== $target->thread => $source->reply($review, $target->thread, $body, $done),
-                null !== $target->anchor => $source->comment($review, $target->anchor, $body, $done),
-                default => $source->converse($review, $body, $done),
-            };
-        }, function (?string $error) use ($body): void {
+        \assert(null !== $target, description: 'the box is there, and so submits, only while it has a target');
+        $sent = function (?string $error) use ($body, $target): void {
             if (null !== $error) {
                 $this->api->notify($error, ToastSeverity::Error, seconds: 6.0);
 
                 return;
             }
             $this->reply->clearSent($body);
+            // The box may have moved on, or have more written in it, by now.
+            if ($target === $this->target && '' === $this->reply->text()) {
+                $this->dropTarget();
+            }
             $this->api->notify($this->api->trans('Sent'), ToastSeverity::Success);
-        });
+        };
+        if (null === $this->store->review) {
+            $error = $this->newReview->start($target->anchor, $body);
+            $sent($error);
+            if (null === $error) {
+                $this->store->refresh();
+            }
+
+            return;
+        }
+        $this->store->act(static function (ReviewSource $source, Review $review, \Closure $done) use ($target, $body): void {
+            match (true) {
+                null !== $target->thread => $source->reply($review, $target->thread, $body, $done),
+                null !== $target->anchor => $source->comment($review, $target->anchor, $body, $done),
+                default => $source->converse($review, $body, $done),
+            };
+        }, $sent);
     }
 
     private function toggleResolved(?Thread $thread): void
@@ -359,6 +505,8 @@ final class ReviewViewController implements ContributedView
         if (null === $thread) {
             return;
         }
+        // Still there to be read, or reopened, though resolved ones are hidden.
+        $this->unhidden = $thread->id;
         $this->store->act(
             static fn (ReviewSource $source, Review $review, \Closure $done) => $source->setResolved($review, $thread, !$thread->resolved, $done),
             fn (?string $error) => null === $error
@@ -367,13 +515,14 @@ final class ReviewViewController implements ContributedView
         );
     }
 
-    private function openInEditor(?Anchor $anchor): void
+    /** The file, at the line when the caret was on one. */
+    private function openInEditor(string $path, ?Anchor $anchor): void
     {
-        if (null === $anchor) {
+        if ('' === $path) {
             return;
         }
         $this->close();
-        $this->api->openFile(\rtrim($this->api->projectRoot(), characters: '/').'/'.$anchor->path);
-        $this->api->jumpTo(\max(0, (Side::Old === $anchor->side ? 1 : $anchor->line) - 1));
+        $this->api->openFile(\rtrim($this->api->projectRoot(), characters: '/').'/'.$path);
+        $this->api->jumpTo(null === $anchor || Side::Old === $anchor->side ? 0 : \max(0, $anchor->line - 1));
     }
 }

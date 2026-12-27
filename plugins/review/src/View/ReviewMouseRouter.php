@@ -6,17 +6,19 @@ namespace Porta\ReviewPlugin\View;
 
 use Porta\Input\HitTester;
 use Porta\Input\MouseEvent;
+use Porta\ReviewPlugin\Widget\ChangesetWidget;
 use Porta\ReviewPlugin\Widget\ReplyBoxWidget;
-use Porta\ReviewPlugin\Widget\ReviewContentWidget;
 use Porta\ReviewPlugin\Widget\ReviewListWidget;
 use Porta\Workbench\View\ViewHost;
 use Porta\Workbench\View\ViewPointer;
+use Porta\Workbench\View\WheelAxis;
 use Porta\Workbench\View\WheelGesture;
 
 /**
  * The review view's pointer: a click focuses the pane it lands in and acts
- * there — an entry shows, a row takes the caret, the Send button sends, the
- * toolbar toggle toggles — and the pointer tints what a click would act on.
+ * there — an entry shows, a row takes the caret, a Viewed box is ticked, the
+ * Send button sends — and the pointer tints what a click would act on. The
+ * wheel scrolls the pane it is over, and that alone.
  * The divider between the column and the pane is core's, like every view's.
  */
 final readonly class ReviewMouseRouter implements ViewPointer
@@ -26,7 +28,7 @@ final readonly class ReviewMouseRouter implements ViewPointer
         private ViewHost $host,
         private ReviewListWidget $list,
         private ReplyBoxWidget $reply,
-        private ReviewContentWidget $content,
+        private ChangesetWidget $content,
     ) {}
 
     #[\Override]
@@ -79,10 +81,10 @@ final readonly class ReviewMouseRouter implements ViewPointer
     #[\Override]
     public function hover(MouseEvent $mouse): void
     {
-        $button = $this->hit->hover($mouse->row, $mouse->col, $this->reply);
+        $rows = $this->hit->hover($mouse->row, $mouse->col, $this->reply, $this->list);
         $rel = $this->hit->hit($this->content, $mouse->row, $mouse->col);
         $toggle = null === $rel ? $this->content->clearHeaderHover() : $this->content->hoverHeader($rel['row'], $rel['col']);
-        if ($button || $toggle) {
+        if ($rows || $toggle) {
             $this->host->invalidate();
         }
     }
@@ -90,6 +92,18 @@ final readonly class ReviewMouseRouter implements ViewPointer
     #[\Override]
     public function wheel(WheelGesture $gesture): bool
     {
-        return false; // the panes scroll by key; the wheel falls through
+        $mouse = $gesture->mouse;
+        $sideways = WheelAxis::Horizontal === $gesture->axis;
+        // Only the diffs go sideways.
+        $scroll = match (true) {
+            null !== $this->hit->hit($this->content, $mouse->row, $mouse->col) => $sideways ? $this->content->scrollHBy(...) : $this->content->scrollBy(...),
+            !$sideways && null !== $this->hit->hit($this->list, $mouse->row, $mouse->col) => $this->list->scrollBy(...),
+            default => null,
+        };
+        if (null !== $scroll) {
+            $scroll($gesture->step);
+        }
+
+        return null !== $scroll;
     }
 }

@@ -43,7 +43,7 @@ final class ChangesetLoader
         ++$this->generation;
     }
 
-    /** @param \Closure(?Changeset, ?string): void $onDone the changeset, or null and why; not called when overtaken */
+    /** @param \Closure(?Changeset, ?string): void $onDone the changeset, and why its files are missing — a review's is then empty, any other null; not called when overtaken */
     public function load(Target $target, ?Review $review, \Closure $onDone): void
     {
         $generation = ++$this->generation;
@@ -85,6 +85,8 @@ final class ChangesetLoader
     {
         $key = 'review:'.$review->label();
         $title = $review->label() === $review->title ? $review->title : $review->label().' · '.$review->title;
+        // With its files out of reach a review still has conversations to show.
+        $settle = static fn (?Changeset $changeset, ?string $error) => $settle($changeset ?? new Changeset($key, $title, []), $error);
         if (SourceKind::Local === $review->kind || null === $review->headSha) {
             // Outside a repository a local review still has its conversations to show.
             $this->git->isAvailable()

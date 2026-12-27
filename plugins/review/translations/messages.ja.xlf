@@ -43,96 +43,196 @@
         <target>コメントするプロジェクトのファイルを開いてください</target>
       </trans-unit>
       <trans-unit id="11">
-        <source>Pick a thread, or press c on a line</source>
-        <target>スレッドを選ぶか、行で c を押します</target>
-      </trans-unit>
-      <trans-unit id="12">
         <source>Reply</source>
         <target>返信</target>
       </trans-unit>
-      <trans-unit id="13">
+      <trans-unit id="12">
         <source>Reply to %author% on %path%:%line%</source>
         <target>%path%:%line% の %author% に返信</target>
       </trans-unit>
-      <trans-unit id="14">
+      <trans-unit id="13">
         <source>Review (%count% open)</source>
         <target>レビュー (未解決 %count%)</target>
       </trans-unit>
-      <trans-unit id="15">
+      <trans-unit id="14">
         <source>Show which review?</source>
         <target>どのレビューを表示しますか？</target>
       </trans-unit>
-      <trans-unit id="16">
+      <trans-unit id="15">
         <source>The branch's pull or merge request</source>
         <target>ブランチのプルリクエストまたはマージリクエスト</target>
       </trans-unit>
-      <trans-unit id="17">
+      <trans-unit id="16">
         <source>This review has no link</source>
         <target>このレビューにはリンクがありません</target>
       </trans-unit>
-      <trans-unit id="18">
+      <trans-unit id="17">
         <source>Thread reopened</source>
         <target>スレッドを再開しました</target>
       </trans-unit>
-      <trans-unit id="19">
+      <trans-unit id="18">
         <source>Thread resolved</source>
         <target>スレッドを解決しました</target>
       </trans-unit>
-      <trans-unit id="20">
+      <trans-unit id="19">
         <source>outdated</source>
         <target>古い</target>
       </trans-unit>
-      <trans-unit id="21">
+      <trans-unit id="20">
         <source>Show Review</source>
         <target>レビューを表示</target>
       </trans-unit>
-      <trans-unit id="22">
+      <trans-unit id="21">
         <source>Refresh Review</source>
         <target>レビューを更新</target>
       </trans-unit>
-      <trans-unit id="23">
+      <trans-unit id="22">
         <source>Choose Review…</source>
         <target>レビューを選択…</target>
       </trans-unit>
-      <trans-unit id="24">
+      <trans-unit id="23">
         <source>Copy Review Link</source>
         <target>レビューのリンクをコピー</target>
       </trans-unit>
-      <trans-unit id="25">
+      <trans-unit id="24">
         <source>Show Conversation on This Line</source>
         <target>この行の会話を表示</target>
       </trans-unit>
-      <trans-unit id="26">
+      <trans-unit id="25">
         <source>Comment on This Line</source>
         <target>この行にコメント</target>
       </trans-unit>
-      <trans-unit id="27">
+      <trans-unit id="26">
         <source>Show resolved conversations</source>
         <target>解決済みの会話を表示</target>
       </trans-unit>
-      <trans-unit id="28">
-        <source> S show-resolved </source>
-        <target> S show-resolved </target>
-      </trans-unit>
-      <trans-unit id="29">
+      <trans-unit id="27">
         <source>This project is not a git repository</source>
         <target>このプロジェクトは git リポジトリではありません</target>
       </trans-unit>
-      <trans-unit id="30">
+      <trans-unit id="28">
         <source>Local changes</source>
         <target>ローカルの変更</target>
       </trans-unit>
-      <trans-unit id="31">
+      <trans-unit id="29">
         <source>The commits under review are not here, and could not be fetched: %reason%</source>
         <target>レビュー対象のコミットがここになく、取得もできませんでした: %reason%</target>
       </trans-unit>
-      <trans-unit id="32">
+      <trans-unit id="30">
         <source>This branch against %ref%</source>
         <target>このブランチと %ref% の比較</target>
       </trans-unit>
-      <trans-unit id="33">
+      <trans-unit id="31">
         <source>git could not read %range%</source>
         <target>git は %range% を読み取れませんでした</target>
+      </trans-unit>
+      <trans-unit id="32">
+        <source>%count% unmodified line|%count% unmodified lines</source>
+        <target>変更のない %count% 行</target>
+      </trans-unit>
+      <trans-unit id="33">
+        <source>Too large to show here</source>
+        <target>大きすぎるため、ここには表示できません</target>
+      </trans-unit>
+      <trans-unit id="34">
+        <source>Binary file</source>
+        <target>バイナリファイル</target>
+      </trans-unit>
+      <trans-unit id="35">
+        <source>This file is not in the project</source>
+        <target>このファイルはプロジェクトにありません</target>
+      </trans-unit>
+      <trans-unit id="36">
+        <source>Moved, not edited</source>
+        <target>移動のみ、編集なし</target>
+      </trans-unit>
+      <trans-unit id="37">
+        <source>Only its mode changed</source>
+        <target>変更はモードのみ</target>
+      </trans-unit>
+      <trans-unit id="38">
+        <source>Empty file</source>
+        <target>空のファイル</target>
+      </trans-unit>
+      <trans-unit id="39">
+        <source>Viewed</source>
+        <target>確認済み</target>
+      </trans-unit>
+      <trans-unit id="40">
+        <source>%count%/%total% viewed</source>
+        <target>%count%/%total% 確認済み</target>
+      </trans-unit>
+      <trans-unit id="41">
+        <source>S split</source>
+        <target>S 左右分割</target>
+      </trans-unit>
+      <trans-unit id="42">
+        <source>T show-resolved</source>
+        <target>T 解決済み</target>
+      </trans-unit>
+      <trans-unit id="43">
+        <source>Old and new side by side</source>
+        <target>新旧を左右に並べて表示</target>
+      </trans-unit>
+      <trans-unit id="44">
+        <source>%key% file</source>
+        <target>%key% ファイル</target>
+      </trans-unit>
+      <trans-unit id="45">
+        <source>%key% hunk</source>
+        <target>%key% ハンク</target>
+      </trans-unit>
+      <trans-unit id="46">
+        <source>%key% comment</source>
+        <target>%key% コメント</target>
+      </trans-unit>
+      <trans-unit id="47">
+        <source>%key% reply</source>
+        <target>%key% 返信</target>
+      </trans-unit>
+      <trans-unit id="48">
+        <source>%key% resolve</source>
+        <target>%key% 解決</target>
+      </trans-unit>
+      <trans-unit id="49">
+        <source>%key% viewed</source>
+        <target>%key% 確認済み</target>
+      </trans-unit>
+      <trans-unit id="50">
+        <source>%key% collapse</source>
+        <target>%key% 折りたたむ</target>
+      </trans-unit>
+      <trans-unit id="51">
+        <source>%key% open</source>
+        <target>%key% 開く</target>
+      </trans-unit>
+      <trans-unit id="52">
+        <source>Production</source>
+        <target>本体</target>
+      </trans-unit>
+      <trans-unit id="53">
+        <source>Total</source>
+        <target>合計</target>
+      </trans-unit>
+      <trans-unit id="54">
+        <source>Nothing has changed</source>
+        <target>変更はありません</target>
+      </trans-unit>
+      <trans-unit id="55">
+        <source>Reading the changes…</source>
+        <target>変更を読み込んでいます…</target>
+      </trans-unit>
+      <trans-unit id="56">
+        <source>A comment needs a review, or changes that are not committed</source>
+        <target>コメントするには、レビューか未コミットの変更が必要です</target>
+      </trans-unit>
+      <trans-unit id="57">
+        <source>Could not remember what you have viewed</source>
+        <target>確認済みの状態を保存できませんでした</target>
+      </trans-unit>
+      <trans-unit id="58">
+        <source>Test code</source>
+        <target>テストコード</target>
       </trans-unit>
     </body>
   </file>

@@ -7,6 +7,7 @@ use Porta\Event\PluginObservable;
 use Porta\Event\SoftWrapChanged;
 use Porta\Event\WorkingTreeChanged;
 use Porta\GitPlugin\Process\GitProcessRunner;
+use Porta\GitPlugin\Process\GitRemote;
 use Porta\GitPlugin\Process\ProcessLane;
 use Porta\Plugin\Api\AbstractPlugin;
 use Porta\Plugin\Api\DisposablePlugin;
@@ -14,14 +15,17 @@ use Porta\Plugin\Api\PluginApi;
 use Porta\ReviewPlugin\Editor\EditorDisplay;
 use Porta\ReviewPlugin\Editor\EditorPublisher;
 use Porta\ReviewPlugin\Local\LocalReviews;
+use Porta\ReviewPlugin\Local\NewReview;
 use Porta\ReviewPlugin\ReviewCommands;
 use Porta\ReviewPlugin\ReviewTools;
+use Porta\ReviewPlugin\Source\ChangesetLoader;
 use Porta\ReviewPlugin\Source\Refresher;
 use Porta\ReviewPlugin\Source\ReviewStore;
 use Porta\ReviewPlugin\Source\Sources;
+use Porta\ReviewPlugin\Source\ViewedFiles;
 use Porta\ReviewPlugin\View\ReviewViewController;
+use Porta\ReviewPlugin\Widget\ChangesetWidget;
 use Porta\ReviewPlugin\Widget\ReplyBoxWidget;
-use Porta\ReviewPlugin\Widget\ReviewContentWidget;
 use Porta\ReviewPlugin\Widget\ReviewListWidget;
 use Porta\Support\PathExecutables;
 use Porta\Workbench\Menu\MenuModel;
@@ -60,6 +64,7 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
             hint: 'gutter: a ✎ mark · summary: and the first comment after the line · inline: and the whole thread under it',
         );
         $api->registerSetting('showResolved', label: 'Show resolved threads', kind: 'bool', default: false);
+        $api->registerSetting('diffSplit', label: 'Diff: side-by-side', kind: 'bool', default: false);
         $api->registerSetting('refreshSeconds', label: 'Re-read a forge review every (seconds, 0 = never)', kind: 'int', default: 0, min: 0, step: 30);
         $api->registerSetting('hosts', label: 'Self-hosted forges', kind: 'text', default: '', hint: 'host=github or host=gitlab, comma-separated');
         $api->registerSetting('ghBinary', label: 'gh path', kind: 'text', default: '', hint: 'empty: found on PATH');
@@ -75,17 +80,10 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
             $author = '' === trim($name) ? $author : trim($name);
         });
         $finder = PathExecutables::here();
-        $sources = new Sources(
-            $root,
-            $git,
-            $lane,
-            $local,
-            $api->setting(...),
-            static function () use (&$author): string {
-                return $author;
-            },
-            $finder->find(...),
-        );
+        $signature = static function () use (&$author): string {
+            return $author;
+        };
+        $sources = new Sources($root, $git, $lane, $local, $api->setting(...), $signature, $finder->find(...));
         $store = new ReviewStore($sources->resolve(...));
         $display = static fn (): EditorDisplay => EditorDisplay::fromSetting($api->setting('editorDisplay'));
         $showResolved = static fn (): bool => (bool) $api->setting('showResolved');
@@ -108,16 +106,20 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
         $api->onBufferSwitched($publisher->publish(...));
         $api->onFileSaved($publisher->publish(...));
         $api->onFileReloaded($publisher->publish(...));
-        $api->on(WorkingTreeChanged::class, $refresher->branchMayHaveMoved(...));
+        $api->on(WorkingTreeChanged::class, static function () use ($refresher, &$view): void {
+            $refresher->branchMayHaveMoved();
+            $view?->workingTreeChanged();
+        });
         $api->on(GitRemoteCompleted::class, $store->refresh(...));
-        $api->onSettingChanged(static function (string $key) use ($store, $publisher, $refresher): void {
+        $api->onSettingChanged(static function (string $key) use ($store, $publisher, $refresher, &$view): void {
             match ($key) {
                 'editorDisplay' => $publisher->publish(),
                 'refreshSeconds' => $refresher->rearm(),
                 // What is shown, not what the forge says: no re-read.
-                'showResolved' => $publisher->publish(),
+                'showResolved', 'diffSplit' => $publisher->publish(),
                 default => $store->refresh(),
             };
+            $view?->settingChanged();
         });
         $api->onReady(static function () use ($store, $refresher): void {
             $refresher->start();
@@ -135,19 +137,41 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
             }
             $content?->useOneRowPerLine();
         });
-        $api->registerView(ReviewViewController::ID, static function (ViewServices $services) use ($api, $store, $git, $showResolved, &$view, &$content): ReviewViewController {
-            $width = 48;
+        $api->registerView(ReviewViewController::ID, static function (ViewServices $services) use (
+            $api,
+            $store,
+            $git,
+            $root,
+            $lane,
+            $local,
+            $sources,
+            $signature,
+            &$view,
+            &$content,
+        ): ReviewViewController {
+            $width = 40;
             $list = new ReviewListWidget($services->translator, $width, $services->styles);
-            $list->setId('review-threads');
+            $list->setId('review-files');
             $reply = new ReplyBoxWidget($services->translator, $width, $services->styles, $services->cursorStyle, $services->density);
             $reply->setId('review-reply');
-            $content = new ReviewContentWidget($services->translator, $services->styles, $services->density, $api->syntaxTheme());
+            $content = new ChangesetWidget($services->translator, $services->styles, $api->syntaxTheme());
             $content->setId('review-diff');
             if ($api->softWrap()) {
                 $content->useSoftWrap();
             }
 
-            return $view = new ReviewViewController($services, $api, $store, $git, $list, $reply, $content, $showResolved);
+            return $view = new ReviewViewController(
+                $services,
+                $api,
+                $store,
+                new ChangesetLoader($api, $git, new GitRemote($root, lane: $lane)),
+                new ViewedFiles($root),
+                new NewReview($local, $sources, $signature),
+                $list,
+                $reply,
+                $content,
+                static fn (string $key): bool => (bool) $api->setting($key),
+            );
         });
 
         $api->registerCommand('open', label: 'Show Review', handler: static fn () => $api->toggleView(ReviewViewController::ID));
@@ -157,7 +181,7 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
         $api->registerCommand('show_conversation', label: 'Show Conversation on This Line', handler: $commands->showConversationAtCaret(...));
         $api->registerCommand('comment_line', label: 'Comment on This Line', handler: $commands->commentAtCaret(...));
         $api->addMenuItem('show_conversation', static fn (): bool => null !== $store->review, MenuSurface::EditorContext);
-        $api->addMenuItem('comment_line', static fn (): bool => null !== $store->review, MenuSurface::EditorContext);
+        $api->addMenuItem('comment_line', null, MenuSurface::EditorContext);
         $api->registerMenu(
             'Review',
             after: 'Run',

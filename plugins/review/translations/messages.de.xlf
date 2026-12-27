@@ -43,96 +43,196 @@
         <target>Eine Projektdatei zum Kommentieren öffnen</target>
       </trans-unit>
       <trans-unit id="11">
-        <source>Pick a thread, or press c on a line</source>
-        <target>Einen Thread wählen oder c auf einer Zeile drücken</target>
-      </trans-unit>
-      <trans-unit id="12">
         <source>Reply</source>
         <target>Antworten</target>
       </trans-unit>
-      <trans-unit id="13">
+      <trans-unit id="12">
         <source>Reply to %author% on %path%:%line%</source>
         <target>%author% zu %path%:%line% antworten</target>
       </trans-unit>
-      <trans-unit id="14">
+      <trans-unit id="13">
         <source>Review (%count% open)</source>
         <target>Review (%count% offen)</target>
       </trans-unit>
-      <trans-unit id="15">
+      <trans-unit id="14">
         <source>Show which review?</source>
         <target>Welches Review anzeigen?</target>
       </trans-unit>
-      <trans-unit id="16">
+      <trans-unit id="15">
         <source>The branch's pull or merge request</source>
         <target>Der Pull- oder Merge-Request des Branches</target>
       </trans-unit>
-      <trans-unit id="17">
+      <trans-unit id="16">
         <source>This review has no link</source>
         <target>Dieses Review hat keinen Link</target>
       </trans-unit>
-      <trans-unit id="18">
+      <trans-unit id="17">
         <source>Thread reopened</source>
         <target>Thread wieder geöffnet</target>
       </trans-unit>
-      <trans-unit id="19">
+      <trans-unit id="18">
         <source>Thread resolved</source>
         <target>Thread erledigt</target>
       </trans-unit>
-      <trans-unit id="20">
+      <trans-unit id="19">
         <source>outdated</source>
         <target>veraltet</target>
       </trans-unit>
-      <trans-unit id="21">
+      <trans-unit id="20">
         <source>Show Review</source>
         <target>Review anzeigen</target>
       </trans-unit>
-      <trans-unit id="22">
+      <trans-unit id="21">
         <source>Refresh Review</source>
         <target>Review aktualisieren</target>
       </trans-unit>
-      <trans-unit id="23">
+      <trans-unit id="22">
         <source>Choose Review…</source>
         <target>Review wählen…</target>
       </trans-unit>
-      <trans-unit id="24">
+      <trans-unit id="23">
         <source>Copy Review Link</source>
         <target>Review-Link kopieren</target>
       </trans-unit>
-      <trans-unit id="25">
+      <trans-unit id="24">
         <source>Show Conversation on This Line</source>
         <target>Unterhaltung dieser Zeile anzeigen</target>
       </trans-unit>
-      <trans-unit id="26">
+      <trans-unit id="25">
         <source>Comment on This Line</source>
         <target>Diese Zeile kommentieren</target>
       </trans-unit>
-      <trans-unit id="27">
+      <trans-unit id="26">
         <source>Show resolved conversations</source>
         <target>Erledigte Unterhaltungen anzeigen</target>
       </trans-unit>
-      <trans-unit id="28">
-        <source> S show-resolved </source>
-        <target> S show-resolved </target>
-      </trans-unit>
-      <trans-unit id="29">
+      <trans-unit id="27">
         <source>This project is not a git repository</source>
         <target>Dieses Projekt ist kein Git-Repository</target>
       </trans-unit>
-      <trans-unit id="30">
+      <trans-unit id="28">
         <source>Local changes</source>
         <target>Lokale Änderungen</target>
       </trans-unit>
-      <trans-unit id="31">
+      <trans-unit id="29">
         <source>The commits under review are not here, and could not be fetched: %reason%</source>
         <target>Die zu prüfenden Commits sind nicht hier und konnten nicht geholt werden: %reason%</target>
       </trans-unit>
-      <trans-unit id="32">
+      <trans-unit id="30">
         <source>This branch against %ref%</source>
         <target>Dieser Branch gegenüber %ref%</target>
       </trans-unit>
-      <trans-unit id="33">
+      <trans-unit id="31">
         <source>git could not read %range%</source>
         <target>git konnte %range% nicht lesen</target>
+      </trans-unit>
+      <trans-unit id="32">
+        <source>%count% unmodified line|%count% unmodified lines</source>
+        <target>%count% unveränderte Zeile|%count% unveränderte Zeilen</target>
+      </trans-unit>
+      <trans-unit id="33">
+        <source>Too large to show here</source>
+        <target>Zu groß, um hier angezeigt zu werden</target>
+      </trans-unit>
+      <trans-unit id="34">
+        <source>Binary file</source>
+        <target>Binärdatei</target>
+      </trans-unit>
+      <trans-unit id="35">
+        <source>This file is not in the project</source>
+        <target>Diese Datei ist nicht im Projekt</target>
+      </trans-unit>
+      <trans-unit id="36">
+        <source>Moved, not edited</source>
+        <target>Verschoben, nicht bearbeitet</target>
+      </trans-unit>
+      <trans-unit id="37">
+        <source>Only its mode changed</source>
+        <target>Nur der Dateimodus wurde geändert</target>
+      </trans-unit>
+      <trans-unit id="38">
+        <source>Empty file</source>
+        <target>Leere Datei</target>
+      </trans-unit>
+      <trans-unit id="39">
+        <source>Viewed</source>
+        <target>Gesehen</target>
+      </trans-unit>
+      <trans-unit id="40">
+        <source>%count%/%total% viewed</source>
+        <target>%count%/%total% gesehen</target>
+      </trans-unit>
+      <trans-unit id="41">
+        <source>S split</source>
+        <target>S nebeneinander</target>
+      </trans-unit>
+      <trans-unit id="42">
+        <source>T show-resolved</source>
+        <target>T erledigte</target>
+      </trans-unit>
+      <trans-unit id="43">
+        <source>Old and new side by side</source>
+        <target>Alt und neu nebeneinander</target>
+      </trans-unit>
+      <trans-unit id="44">
+        <source>%key% file</source>
+        <target>%key% Datei</target>
+      </trans-unit>
+      <trans-unit id="45">
+        <source>%key% hunk</source>
+        <target>%key% Abschnitt</target>
+      </trans-unit>
+      <trans-unit id="46">
+        <source>%key% comment</source>
+        <target>%key% kommentieren</target>
+      </trans-unit>
+      <trans-unit id="47">
+        <source>%key% reply</source>
+        <target>%key% antworten</target>
+      </trans-unit>
+      <trans-unit id="48">
+        <source>%key% resolve</source>
+        <target>%key% erledigen</target>
+      </trans-unit>
+      <trans-unit id="49">
+        <source>%key% viewed</source>
+        <target>%key% gesehen</target>
+      </trans-unit>
+      <trans-unit id="50">
+        <source>%key% collapse</source>
+        <target>%key% einklappen</target>
+      </trans-unit>
+      <trans-unit id="51">
+        <source>%key% open</source>
+        <target>%key% öffnen</target>
+      </trans-unit>
+      <trans-unit id="52">
+        <source>Production</source>
+        <target>Produktion</target>
+      </trans-unit>
+      <trans-unit id="53">
+        <source>Total</source>
+        <target>Gesamt</target>
+      </trans-unit>
+      <trans-unit id="54">
+        <source>Nothing has changed</source>
+        <target>Nichts hat sich geändert</target>
+      </trans-unit>
+      <trans-unit id="55">
+        <source>Reading the changes…</source>
+        <target>Änderungen werden gelesen…</target>
+      </trans-unit>
+      <trans-unit id="56">
+        <source>A comment needs a review, or changes that are not committed</source>
+        <target>Ein Kommentar braucht ein Review oder nicht committete Änderungen</target>
+      </trans-unit>
+      <trans-unit id="57">
+        <source>Could not remember what you have viewed</source>
+        <target>Was Sie gesehen haben, konnte nicht gemerkt werden</target>
+      </trans-unit>
+      <trans-unit id="58">
+        <source>Test code</source>
+        <target>Testcode</target>
       </trans-unit>
     </body>
   </file>

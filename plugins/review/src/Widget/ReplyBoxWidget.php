@@ -34,7 +34,8 @@ use Symfony\Component\Tui\Widget\KeybindingsTrait;
  *
  * It writes to whatever the view last pointed it at — a thread, a line, or
  * the review itself — and says which in its legend, so the reader knows where
- * the words will land before sending them. With no target it is disabled.
+ * the words will land before sending them. With no target it is not there: the
+ * column is the files' until there is something to write.
  */
 final class ReplyBoxWidget extends AbstractWidget implements FocusableInterface, HoverableList, MenuOverlayHost
 {
@@ -50,7 +51,7 @@ final class ReplyBoxWidget extends AbstractWidget implements FocusableInterface,
 
     private readonly MultilineInput $input;
 
-    /** What the reply goes to, in words; '' while there is nothing to reply to. */
+    /** What the reply goes to, in words; '' while there is nothing to reply to, and so no box. */
     private string $target = '';
 
     /** @var (\Closure(string): void)|null */
@@ -163,23 +164,23 @@ final class ReplyBoxWidget extends AbstractWidget implements FocusableInterface,
             $kb->matches($data, action: 'exit_view') => $this->fire($this->onExit),
             $kb->matches($data, action: 'send') => $this->submit(),
             $kb->matches($data, action: 'focus_next_pane') => $this->fire($this->onFocusNext),
-            '' !== $this->target && $this->input->handleKey($data, $kb) => $this->invalidate(),
+            $this->input->handleKey($data, $kb) => $this->invalidate(),
             default => null,
         };
     }
 
     public function render(RenderContext $context): array
     {
+        if ('' === $this->target) {
+            return [];
+        }
         $width = $this->panelColumns($context);
         $lines = [HeaderRenderer::title($this->translator->trans('Reply'), $width, $this->styles, suffix: 'Esc')];
-        $active = '' !== $this->target;
-        $typing = $active && $this->focused;
-        $legend = $active ? $this->target : $this->translator->trans('Pick a thread, or press c on a line');
-        $text = $this->input->render(\max(1, $width - FieldBox::CHROME_COLS), self::TEXT_ROWS, cursor: $typing ? CaretVisibility::Shown : CaretVisibility::Hidden);
+        $text = $this->input->render(\max(1, $width - FieldBox::CHROME_COLS), self::TEXT_ROWS, cursor: $this->focused ? CaretVisibility::Shown : CaretVisibility::Hidden);
         \array_push($lines, ...FieldBox::frame(
-            new FieldSpec($legend),
+            new FieldSpec($this->target),
             \array_pad(\array_slice($text, offset: 0, length: self::TEXT_ROWS), self::TEXT_ROWS, value: ''),
-            $active ? FieldState::of($typing) : FieldState::Disabled,
+            FieldState::of($this->focused),
             $width,
             $this->styles,
         ));

@@ -11,13 +11,12 @@ use Porta\Editor\OpenFocus;
 use Porta\Ide;
 use Porta\ReviewPlugin\Tests\Support\FakeForge;
 use Porta\ReviewPlugin\Tests\Support\UsesFakeForge;
+use Porta\ReviewPlugin\Widget\ChangesetWidget;
 use Porta\ReviewPlugin\Widget\ReplyBoxWidget;
-use Porta\ReviewPlugin\Widget\ReviewContentWidget;
 use Porta\Tests\Support\ClearsPortaLsp;
 use Porta\Tests\Support\GitBinary;
 use Porta\Tests\Support\PreservesPath;
 use Porta\Tests\Support\Probe;
-use Porta\Tests\Support\RendersWidget;
 use Porta\Tests\Support\RunsIde;
 use Porta\Tests\Support\Services;
 use Porta\Tests\Support\TempProject;
@@ -26,7 +25,6 @@ use Porta\Tests\Support\UsesBundledPlugins;
 use Porta\Tests\Support\Widgets;
 use Porta\Workbench\View\ViewRegistry;
 use Symfony\Component\Tui\Ansi\AnsiUtils;
-use Symfony\Component\Tui\Render\RenderContext;
 use Symfony\Component\Tui\Terminal\VirtualTerminal;
 use Symfony\Component\Tui\Tui;
 
@@ -44,7 +42,6 @@ final class GitHubReviewE2eTest extends TestCase
     use RunsIde;
     use UsesBundledPlugins;
     use UsesFakeForge;
-    use RendersWidget;
 
     private FakeForge $forge;
     private string $base = '';
@@ -162,7 +159,7 @@ final class GitHubReviewE2eTest extends TestCase
     /** Every git process the plugin started has answered — its runner's lane, reached through the view. */
     private function awaitGitIdle(Ide $ide): void
     {
-        $lane = Probe::get(Probe::get(Services::resolve($ide, ViewRegistry::class)->find('review'), property: 'git'), property: 'lane');
+        $lane = Probe::get(Probe::get(Probe::get(Services::resolve($ide, ViewRegistry::class)->find('review'), property: 'loader'), property: 'git'), property: 'lane');
         $this->await(static fn (): bool => 0 === $lane->inFlight(), what: 'the plugin\'s git');
     }
 
@@ -238,8 +235,8 @@ final class GitHubReviewE2eTest extends TestCase
                     $this->awaitToast($ide, message: 'Sent');
                 },
                 300 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
-                    $tui->setFocus($tui->getById('review-threads'));
-                    $tui->handleInput("\x1b[B"); // the thread
+                    $tui->setFocus($tui->getById('review-files'));
+                    $tui->handleInput("\x1b[B"); // the file
                     $this->awaitPainted($tui, $terminal, needle: '+$bee = 2;');
                     $tui->handleInput('r');
                     $this->awaitPainted($tui, $terminal, needle: 'Reply to bob on src/A.php:3');
@@ -248,19 +245,18 @@ final class GitHubReviewE2eTest extends TestCase
                     $this->await(fn (): bool => 2 === \count($this->writes()), what: 'the reply');
                 },
                 400 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
-                    $tui->setFocus($tui->getById('review-threads'));
+                    $tui->setFocus($tui->getById('review-files'));
                     $tui->handleInput('x');
                     $this->awaitToast($ide, message: 'Thread resolved');
                     // The toast is the write's answer; the reload it starts re-reads the
                     // diff and puts the cursor back on the thread — after the keys below,
                     // under load, which took the `c` off its line.
                     $this->awaitReloaded($ide);
-                    // Tab round the three panes, then `c` on a diff line starts a thread there.
-                    $tui->handleInput("\t");
-                    $this->assertSame($tui->getById('review-reply'), $tui->getFocus());
+                    // Tab to the diff, then `c` on a line of it starts a thread there.
                     $tui->handleInput("\t");
                     $this->assertSame($tui->getById('review-diff'), $tui->getFocus());
-                    $tui->handleInput("\x1b[A"); // from the thread's head to the added line it is under
+                    $tui->handleInput(']');
+                    $tui->handleInput("\x1b[B"); // from the deleted line to the added one
                     $tui->handleInput('c');
                     $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:3');
                     $tui->handleInput('Nit');
@@ -282,7 +278,7 @@ final class GitHubReviewE2eTest extends TestCase
 
                     // A refused write says why, and keeps the draft.
                     $this->forge->route('mutation(', ['errors' => [['message' => 'Thread is locked']]]);
-                    $tui->setFocus($tui->getById('review-threads'));
+                    $tui->setFocus($tui->getById('review-files'));
                     $tui->handleInput('r');
                     $tui->handleInput('Again');
                     $tui->handleInput("\x1b[13;5u");
@@ -293,13 +289,8 @@ final class GitHubReviewE2eTest extends TestCase
         );
     }
 
-    /**
-     * A reload that lands while a thread's file is still loading keeps that
-     * thread. The pane still showed what was there before, so asking IT what
-     * to focus answered nothing, and the newer load put the caret on the hunk
-     * header instead — the review E2e's `c` then commented on no line.
-     */
-    public function testAReloadDuringAThreadsLoadKeepsTheThread(): void
+    /** Reading the diff again, slowly and twice over, leaves the caret on the thread it was on. */
+    public function testAReloadKeepsTheThread(): void
     {
         $project = $this->project();
         // The review's own diff (base...head) answers late; nothing else does.
@@ -314,12 +305,15 @@ final class GitHubReviewE2eTest extends TestCase
                 200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
                     Services::resolve($ide, CommandRegistry::class)->run('review:open');
                     $this->awaitPainted($tui, $terminal, needle: 'Why bee?');
-                    $tui->setFocus($tui->getById('review-threads'));
-                    $tui->handleInput("\x1b[B"); // the thread: its file starts loading
-                    $tui->handleInput('R'); // and a reload overtakes it
+                    $content = Widgets::byId($tui, id: 'review-diff', class: ChangesetWidget::class);
+                    $this->assertTrue($content->showThread('PRRT_1'));
+                    $tui->setFocus($content);
+                    $tui->handleInput('R');
+                    $tui->handleInput('R'); // and a second reload overtakes the first
                     $this->awaitReloaded($ide);
 
-                    $this->assertSame('PRRT_1', Widgets::byId($tui, id: 'review-diff', class: ReviewContentWidget::class)->currentThread()?->id, 'the caret is on the thread that was asked for');
+                    $tui->handleInput('r');
+                    $this->awaitPainted($tui, $terminal, needle: 'Reply to bob on src/A.php:3');
                 },
             ],
         );
@@ -387,36 +381,6 @@ final class GitHubReviewE2eTest extends TestCase
 
                     $this->assertStringEndsWith('src/B.php', (string) $editor->getFilePath());
                     $this->assertSame([], $editor->decorations->lineAnnotations, 'A\'s late answer did not paint over B');
-                },
-            ],
-        );
-    }
-
-    /** The same for the view: a file that loads after the conversation was picked does not replace it. */
-    public function testAnOvertakenFileLoadInTheViewIsDropped(): void
-    {
-        $project = $this->project();
-
-        $this->runIde(
-            $project,
-            $project->path('src/A.php'),
-            [
-                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
-                    Services::resolve($ide, CommandRegistry::class)->run('review:open');
-                    $this->awaitPainted($tui, $terminal, needle: 'Please review.');
-                    $this->awaitGitIdle($ide);
-
-                    $tui->handleInput("\x1b[B"); // the thread: its file starts loading
-                    $tui->handleInput("\x1b[A"); // back to the conversation before it answers
-                    $this->awaitGitIdle($ide);
-                    $this->frame($tui);
-
-                    $screen = AnsiUtils::stripAnsiCodes($terminal->getOutput());
-                    $this->assertStringContainsString('PR #12 · Tidy the names', $screen, 'the conversation\'s title');
-                    $this->assertStringNotContainsString('+$bee = 2;', \implode(
-                        "\n",
-                        $this->rows(Widgets::byId($tui, id: 'review-diff', class: ReviewContentWidget::class)->render(new RenderContext(80, 20))),
-                    ));
                 },
             ],
         );

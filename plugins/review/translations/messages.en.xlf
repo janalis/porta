@@ -43,96 +43,196 @@
         <target>Open a project file to comment on</target>
       </trans-unit>
       <trans-unit id="11">
-        <source>Pick a thread, or press c on a line</source>
-        <target>Pick a thread, or press c on a line</target>
-      </trans-unit>
-      <trans-unit id="12">
         <source>Reply</source>
         <target>Reply</target>
       </trans-unit>
-      <trans-unit id="13">
+      <trans-unit id="12">
         <source>Reply to %author% on %path%:%line%</source>
         <target>Reply to %author% on %path%:%line%</target>
       </trans-unit>
-      <trans-unit id="14">
+      <trans-unit id="13">
         <source>Review (%count% open)</source>
         <target>Review (%count% open)</target>
       </trans-unit>
-      <trans-unit id="15">
+      <trans-unit id="14">
         <source>Show which review?</source>
         <target>Show which review?</target>
       </trans-unit>
-      <trans-unit id="16">
+      <trans-unit id="15">
         <source>The branch's pull or merge request</source>
         <target>The branch's pull or merge request</target>
       </trans-unit>
-      <trans-unit id="17">
+      <trans-unit id="16">
         <source>This review has no link</source>
         <target>This review has no link</target>
       </trans-unit>
-      <trans-unit id="18">
+      <trans-unit id="17">
         <source>Thread reopened</source>
         <target>Thread reopened</target>
       </trans-unit>
-      <trans-unit id="19">
+      <trans-unit id="18">
         <source>Thread resolved</source>
         <target>Thread resolved</target>
       </trans-unit>
-      <trans-unit id="20">
+      <trans-unit id="19">
         <source>outdated</source>
         <target>outdated</target>
       </trans-unit>
-      <trans-unit id="21">
+      <trans-unit id="20">
         <source>Show Review</source>
         <target>Show Review</target>
       </trans-unit>
-      <trans-unit id="22">
+      <trans-unit id="21">
         <source>Refresh Review</source>
         <target>Refresh Review</target>
       </trans-unit>
-      <trans-unit id="23">
+      <trans-unit id="22">
         <source>Choose Review…</source>
         <target>Choose Review…</target>
       </trans-unit>
-      <trans-unit id="24">
+      <trans-unit id="23">
         <source>Copy Review Link</source>
         <target>Copy Review Link</target>
       </trans-unit>
-      <trans-unit id="25">
+      <trans-unit id="24">
         <source>Show Conversation on This Line</source>
         <target>Show Conversation on This Line</target>
       </trans-unit>
-      <trans-unit id="26">
+      <trans-unit id="25">
         <source>Comment on This Line</source>
         <target>Comment on This Line</target>
       </trans-unit>
-      <trans-unit id="27">
+      <trans-unit id="26">
         <source>Show resolved conversations</source>
         <target>Show resolved conversations</target>
       </trans-unit>
-      <trans-unit id="28">
-        <source> S show-resolved </source>
-        <target> S show-resolved </target>
-      </trans-unit>
-      <trans-unit id="29">
+      <trans-unit id="27">
         <source>This project is not a git repository</source>
         <target>This project is not a git repository</target>
       </trans-unit>
-      <trans-unit id="30">
+      <trans-unit id="28">
         <source>Local changes</source>
         <target>Local changes</target>
       </trans-unit>
-      <trans-unit id="31">
+      <trans-unit id="29">
         <source>The commits under review are not here, and could not be fetched: %reason%</source>
         <target>The commits under review are not here, and could not be fetched: %reason%</target>
       </trans-unit>
-      <trans-unit id="32">
+      <trans-unit id="30">
         <source>This branch against %ref%</source>
         <target>This branch against %ref%</target>
       </trans-unit>
-      <trans-unit id="33">
+      <trans-unit id="31">
         <source>git could not read %range%</source>
         <target>git could not read %range%</target>
+      </trans-unit>
+      <trans-unit id="32">
+        <source>%count% unmodified line|%count% unmodified lines</source>
+        <target>%count% unmodified line|%count% unmodified lines</target>
+      </trans-unit>
+      <trans-unit id="33">
+        <source>Too large to show here</source>
+        <target>Too large to show here</target>
+      </trans-unit>
+      <trans-unit id="34">
+        <source>Binary file</source>
+        <target>Binary file</target>
+      </trans-unit>
+      <trans-unit id="35">
+        <source>This file is not in the project</source>
+        <target>This file is not in the project</target>
+      </trans-unit>
+      <trans-unit id="36">
+        <source>Moved, not edited</source>
+        <target>Moved, not edited</target>
+      </trans-unit>
+      <trans-unit id="37">
+        <source>Only its mode changed</source>
+        <target>Only its mode changed</target>
+      </trans-unit>
+      <trans-unit id="38">
+        <source>Empty file</source>
+        <target>Empty file</target>
+      </trans-unit>
+      <trans-unit id="39">
+        <source>Viewed</source>
+        <target>Viewed</target>
+      </trans-unit>
+      <trans-unit id="40">
+        <source>%count%/%total% viewed</source>
+        <target>%count%/%total% viewed</target>
+      </trans-unit>
+      <trans-unit id="41">
+        <source>S split</source>
+        <target>S split</target>
+      </trans-unit>
+      <trans-unit id="42">
+        <source>T show-resolved</source>
+        <target>T show-resolved</target>
+      </trans-unit>
+      <trans-unit id="43">
+        <source>Old and new side by side</source>
+        <target>Old and new side by side</target>
+      </trans-unit>
+      <trans-unit id="44">
+        <source>%key% file</source>
+        <target>%key% file</target>
+      </trans-unit>
+      <trans-unit id="45">
+        <source>%key% hunk</source>
+        <target>%key% hunk</target>
+      </trans-unit>
+      <trans-unit id="46">
+        <source>%key% comment</source>
+        <target>%key% comment</target>
+      </trans-unit>
+      <trans-unit id="47">
+        <source>%key% reply</source>
+        <target>%key% reply</target>
+      </trans-unit>
+      <trans-unit id="48">
+        <source>%key% resolve</source>
+        <target>%key% resolve</target>
+      </trans-unit>
+      <trans-unit id="49">
+        <source>%key% viewed</source>
+        <target>%key% viewed</target>
+      </trans-unit>
+      <trans-unit id="50">
+        <source>%key% collapse</source>
+        <target>%key% collapse</target>
+      </trans-unit>
+      <trans-unit id="51">
+        <source>%key% open</source>
+        <target>%key% open</target>
+      </trans-unit>
+      <trans-unit id="52">
+        <source>Production</source>
+        <target>Production</target>
+      </trans-unit>
+      <trans-unit id="53">
+        <source>Total</source>
+        <target>Total</target>
+      </trans-unit>
+      <trans-unit id="54">
+        <source>Nothing has changed</source>
+        <target>Nothing has changed</target>
+      </trans-unit>
+      <trans-unit id="55">
+        <source>Reading the changes…</source>
+        <target>Reading the changes…</target>
+      </trans-unit>
+      <trans-unit id="56">
+        <source>A comment needs a review, or changes that are not committed</source>
+        <target>A comment needs a review, or changes that are not committed</target>
+      </trans-unit>
+      <trans-unit id="57">
+        <source>Could not remember what you have viewed</source>
+        <target>Could not remember what you have viewed</target>
+      </trans-unit>
+      <trans-unit id="58">
+        <source>Test code</source>
+        <target>Test code</target>
       </trans-unit>
     </body>
   </file>

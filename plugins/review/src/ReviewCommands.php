@@ -71,6 +71,8 @@ final readonly class ReviewCommands
         }
         $this->api->pick($this->api->trans('Show which review?'), $items, function (string $picked): void {
             $this->sources->picked = $picked;
+            $this->sources->pull = null;
+            ($this->view)()?->follow();
             $this->store->refresh();
         });
     }

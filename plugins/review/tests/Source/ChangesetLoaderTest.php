@@ -153,9 +153,9 @@ final class ChangesetLoaderTest extends TestCase
         $this->assertSame('agent · Tidy', $changeset?->title);
 
         // The base is an agent's to write: an option there is a name git does not know.
-        $this->assertSame([null, 'git could not read --output=pwned'], $this->load($loader, review: new Review(SourceKind::Local, 'agent', 'x', baseSha: '--output=pwned')));
+        $this->assertSame('git could not read --output=pwned', $this->load($loader, review: new Review(SourceKind::Local, 'agent', 'x', baseSha: '--output=pwned'))[1]);
         // And so are the two commits a forge names.
-        $this->assertNull($this->load($loader, review: new Review(SourceKind::GitHub, '1', 'x', baseSha: '--output=pwned', headSha: 'HEAD'))[0]);
+        $this->assertSame('git could not read --output=pwned...HEAD', $this->load($loader, review: new Review(SourceKind::GitHub, '1', 'x', baseSha: '--output=pwned', headSha: 'HEAD'))[1]);
         $this->assertSame([], \glob($project->path('pwned*')), 'and nothing was written');
 
         [$bare] = $this->load($this->loader(new TempProject()), review: new Review(SourceKind::Local, 'agent', 'x'));
@@ -177,10 +177,10 @@ final class ChangesetLoaderTest extends TestCase
         $before = $clone->git('for-each-ref');
 
         [$none, $why] = $this->load($this->loader($clone), review: $review(''));
-        $this->assertSame([null, 'git could not read '.$base.'...'.$head], [$none, $why], 'no remote to ask');
+        $this->assertSame(['PR #42 · Theirs', [], 'git could not read '.$base.'...'.$head], [$none?->title, $none?->files, $why], 'no remote to ask; its conversations can still be shown');
         $loader = $this->loader($clone);
         [$none, $why] = $this->load($loader, review: $review('nowhere'));
-        $this->assertNull($none);
+        $this->assertSame([], $none?->files);
         $this->assertStringStartsWith('The commits under review are not here, and could not be fetched: ', (string) $why);
         $this->assertStringContainsString('nowhere', (string) $why);
         [, $why] = $this->load($loader, review: $review('origin'));

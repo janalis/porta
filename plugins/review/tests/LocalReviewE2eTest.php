@@ -9,17 +9,22 @@ use Porta\Config\CommandRegistry;
 use Porta\Config\ConfigScope;
 use Porta\Editor\BufferService;
 use Porta\Editor\OpenFocus;
+use Porta\Event\WorkingTreeChanged;
 use Porta\Ide;
 use Porta\Layout\ViewRegions;
 use Porta\Overlay\Presenter\ViewWindowPresenter;
 use Porta\Overlay\Region\ModalBox;
 use Porta\Plugin\Lifecycle\PluginLifecycle;
+use Porta\ReviewPlugin\Model\Target;
+use Porta\ReviewPlugin\Model\TargetKind;
 use Porta\ReviewPlugin\View\ReviewMouseRouter;
+use Porta\ReviewPlugin\View\ReviewViewController;
+use Porta\ReviewPlugin\Widget\ChangesetWidget;
 use Porta\ReviewPlugin\Widget\ReplyBoxWidget;
-use Porta\ReviewPlugin\Widget\ReviewContentWidget;
 use Porta\ReviewPlugin\Widget\ReviewListWidget;
 use Porta\Settings\SettingsScope;
 use Porta\Tests\Support\ClearsPortaLsp;
+use Porta\Tests\Support\GitBinary;
 use Porta\Tests\Support\Paint;
 use Porta\Tests\Support\PreservesPath;
 use Porta\Tests\Support\Probe;
@@ -32,6 +37,7 @@ use Porta\Tests\Support\UsesBundledPlugins;
 use Porta\Tests\Support\Widgets;
 use Porta\Ui\Glyphs;
 use Porta\Workbench\View\ViewRegistry;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Tui\Ansi\AnsiUtils;
 use Symfony\Component\Tui\Render\RenderContext;
@@ -47,6 +53,7 @@ use Symfony\Component\Tui\Tui;
 final class LocalReviewE2eTest extends TestCase
 {
     use ClearsPortaLsp;
+    use GitBinary;
     use PreservesPath;
     use RunsIde;
     use ScreenReads;
@@ -88,13 +95,13 @@ final class LocalReviewE2eTest extends TestCase
                     Services::resolve($ide, CommandRegistry::class)->run('review:open');
                     $this->awaitPainted($tui, $terminal, needle: 'Tidy the loop');
                     $screen = AnsiUtils::stripAnsiCodes($terminal->getOutput());
-                    $this->assertStringContainsString(Glyphs::COMMENT.' L4 claude: Use array_sum here.', $screen, 'the thread is listed under its file');
+                    $this->assertStringContainsString(Glyphs::COMMENT.' 1', $screen, 'the file has a thread, though nothing in it changed');
                     $this->assertStringContainsString('Review (1 open)', $screen);
                 },
                 300 => function (Tui $tui, VirtualTerminal $terminal): void {
-                    $tui->handleInput("\x1b[B"); // down: from the conversation to the thread
+                    $tui->handleInput("\x1b[B"); // down: from the conversation to the file
                     $this->awaitPainted($tui, $terminal, needle: '$total += $item;');
-                    $tui->handleInput('r');
+                    $tui->handleInput('r'); // on a file: its first open thread
                     $this->awaitPainted($tui, $terminal, needle: 'Reply to claude on src/A.php:4');
                     $tui->handleInput('Done, thanks');
                     $tui->handleInput("\x1b[13;5u"); // ctrl+enter
@@ -108,8 +115,8 @@ final class LocalReviewE2eTest extends TestCase
                     $this->awaitPainted($tui, $terminal, needle: 'Done, thanks');
                 },
                 500 => function (Tui $tui, VirtualTerminal $terminal) use ($thread): void {
-                    $tui->handleInput("\x1b"); // Esc leaves the reply box for the list
-                    $this->assertSame($tui->getById('review-threads'), $tui->getFocus());
+                    // Sent: the box is gone, and the keys are back where it was opened from.
+                    $this->await(static fn (): bool => $tui->getById('review-files') === $tui->getFocus(), what: 'the list');
                     $tui->handleInput('x');
                     $this->await(static fn (): bool => \file_exists($thread.'/resolved'), what: 'the resolved marker');
                     $this->awaitPainted($tui, $terminal, needle: 'Review (0 open)');
@@ -136,7 +143,7 @@ final class LocalReviewE2eTest extends TestCase
                     $commands->run('review:open');
                     $this->awaitPainted($tui, $terminal, needle: 'Tidy the loop');
                     $content = $tui->getById('review-diff');
-                    $this->assertInstanceOf(ReviewContentWidget::class, $content);
+                    $this->assertInstanceOf(ChangesetWidget::class, $content);
                     $this->assertTrue(Probe::get($content, property: 'wrap'), 'built wrapped: the setting was on when the view opened');
 
                     $commands->run('toggle_soft_wrap');
@@ -198,7 +205,7 @@ final class LocalReviewE2eTest extends TestCase
                     $view = Services::resolve($ide, ViewRegistry::class)->find('review');
                     Services::resolve($ide, CommandRegistry::class)->run('review:open');
                     $this->awaitPainted($tui, $terminal, needle: 'Review (2 open)');
-                    $this->assertSame($tui->getById('review-threads'), $view?->focusTarget());
+                    $this->assertSame($tui->getById('review-files'), $view?->focusTarget());
                     $this->assertInstanceOf(ReviewMouseRouter::class, $view?->pointer());
                     $this->assertNull($view?->contextMenus());
 
@@ -206,19 +213,34 @@ final class LocalReviewE2eTest extends TestCase
                     foreach (['r', 'x', 'o'] as $key) {
                         $tui->handleInput($key);
                     }
-                    $this->assertSame($tui->getById('review-threads'), $tui->getFocus(), 'nothing took the keys away');
+                    $this->assertSame($tui->getById('review-files'), $tui->getFocus(), 'nothing took the keys away');
                     $this->assertTrue($view?->isOpen());
                     $view?->open(); // already open: nothing to do
 
                     // The focus ring, both ways round — and into it from outside, at its start.
                     $tui->setFocus(Widgets::editor($tui));
                     $this->assertTrue($view?->cycleFocus(1));
-                    $this->assertSame($tui->getById('review-threads'), $tui->getFocus());
-                    $this->assertTrue($view?->cycleFocus(1));
+                    $this->assertSame($tui->getById('review-files'), $tui->getFocus());
+                    $this->assertTrue($view?->cycleFocus(-1));
+                    $this->assertSame($tui->getById('review-diff'), $tui->getFocus(), 'no box to write in yet: two panes');
+                    $tui->handleInput('c');
                     $this->assertSame($tui->getById('review-reply'), $tui->getFocus());
-                    $view?->cycleFocus(-1);
-                    $view?->cycleFocus(-1);
+                    $view?->cycleFocus(1);
                     $this->assertSame($tui->getById('review-diff'), $tui->getFocus());
+                    $view?->cycleFocus(1);
+                    $tui->handleInput("\t");
+                    $this->assertSame($tui->getById('review-reply'), $tui->getFocus());
+
+                    // Esc keeps a draft and its box; with nothing written it takes the box away.
+                    $tui->handleInput('d');
+                    $tui->handleInput("\x1b");
+                    $this->assertSame($tui->getById('review-diff'), $tui->getFocus(), 'where it was opened from');
+                    $view?->cycleFocus(-1);
+                    $this->assertSame($tui->getById('review-reply'), $tui->getFocus());
+                    $tui->handleInput("\x7f");
+                    $tui->handleInput("\x1b");
+                    $view?->cycleFocus(-1);
+                    $this->assertSame($tui->getById('review-files'), $tui->getFocus());
 
                     Services::resolve($ide, CommandRegistry::class)->run('review:copy_link');
                     $this->awaitToast($ide, message: 'This review has no link');
@@ -226,30 +248,26 @@ final class LocalReviewE2eTest extends TestCase
                 },
                 300 => function (Tui $tui, VirtualTerminal $terminal) use ($project): void {
                     // Aim the box at a thread, then the agent deletes that thread: the box lets go.
-                    $tui->setFocus($tui->getById('review-threads'));
+                    $tui->setFocus($tui->getById('review-files'));
                     $tui->handleInput("\x1b[B");
-                    $tui->handleInput("\x1b[B"); // two moves: the first file load is overtaken
                     $tui->handleInput('r');
-                    $this->awaitPainted($tui, $terminal, needle: 'Reply to claude on src/A.php:4');
-                    new Filesystem()->remove($project->path('.porta/reviews/agent/t1'));
-                    $this->awaitPainted($tui, $terminal, needle: 'Pick a thread, or press c on a line');
+                    $this->awaitPainted($tui, $terminal, needle: 'Reply to claude on src/A.php:2');
+                    new Filesystem()->remove($project->path('.porta/reviews/agent/t0'));
+                    $this->await(static fn (): bool => $tui->getById('review-files') === $tui->getFocus(), what: 'the box to go');
+                    $this->assertSame('', Probe::get(Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class), property: 'target'));
                 },
                 400 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
-                    // The whole review goes: the pane empties, and there is nothing to comment on.
+                    // The whole review goes: the pane empties, and no diff takes its place outside a repository.
                     new Filesystem()->remove($project->path('.porta/reviews'));
-                    $this->awaitPainted($tui, $terminal, needle: 'No review for this branch');
-                    $this->assertSame([], Probe::get(Widgets::byId($tui, id: 'review-diff', class: ReviewContentWidget::class), property: 'rows'), 'the pane let go of the file it showed');
-                    $tui->setFocus($tui->getById('review-threads'));
+                    $this->awaitPainted($tui, $terminal, needle: 'This project is not a git repository');
+                    $this->assertNull(Widgets::byId($tui, id: 'review-diff', class: ChangesetWidget::class)->currentPath(), 'the pane let go of the file it showed');
                     $tui->handleInput('c');
-                    $this->assertSame('', Probe::get(Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class), property: 'target'), 'no review to write to');
+                    $this->awaitToast($ide, message: 'A comment needs a review, or changes that are not committed');
+                    $this->assertSame('', Probe::get(Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class), property: 'target'), 'nothing to write to');
 
                     $view = Services::resolve($ide, ViewRegistry::class)->find('review');
                     $view?->close();
                     $view?->close(); // already closed
-                    Services::resolve($ide, CommandRegistry::class)->run('review:comment_line');
-                    $this->awaitToast($ide, message: 'No review for this branch');
-                    $this->assertSame('No review for this branch', Toasts::last($ide), 'and nothing after it: no file loaded for no review');
-                    $this->assertSame('', Probe::get(Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class), property: 'target'), 'nor a comment aimed at it');
                 },
             ],
         );
@@ -364,7 +382,6 @@ final class LocalReviewE2eTest extends TestCase
                     $tui->handleInput('Done');
                     $tui->handleInput("\x1b[13;5u");
                     $this->await(static fn (): bool => 2 === \count((array) \glob($thread.'/*.md')), what: 'the reply');
-                    $tui->handleInput("\x1b");
                     $tui->handleInput('x');
                     $this->await(static fn (): bool => \file_exists($thread.'/resolved'), what: 'the resolve');
                     $this->awaitPainted($tui, $terminal, needle: 'Review (0 open)');
@@ -429,7 +446,7 @@ final class LocalReviewE2eTest extends TestCase
                     \assert(null !== $separator, description: 'the view minted its region');
                     $rect = Services::resolve($ide, Renderer::class)->getWidgetRect($separator);
                     \assert(null !== $rect, description: 'the separator was painted');
-                    $list = Widgets::byId($tui, id: 'review-threads', class: ReviewListWidget::class);
+                    $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
                     $before = $list->width();
 
                     $row = $rect->row + 3;
@@ -450,9 +467,9 @@ final class LocalReviewE2eTest extends TestCase
     }
 
     /**
-     * The view by mouse: a click on a thread shows it, a click on Send sends,
-     * and the toolbar's show-resolved toggle — a click, or `s` — brings the
-     * resolved threads back into the list and the pane, and persists.
+     * The view by mouse: a click on a file shows it, a click on Send sends,
+     * and the toolbar's show-resolved toggle — a click, or `t` — brings the
+     * resolved threads back, and persists; `s` lays the diff out side by side.
      */
     public function testTheViewAnswersTheMouseAndTheShowResolvedToggle(): void
     {
@@ -475,21 +492,27 @@ final class LocalReviewE2eTest extends TestCase
                         $tui->handleInput(\sprintf("\x1b[<0;%d;%dM", $col, $row));
                         $tui->handleInput(\sprintf("\x1b[<0;%d;%dm", $col, $row));
                     };
-                    $list = Widgets::byId($tui, id: 'review-threads', class: ReviewListWidget::class);
-                    $this->assertFalse($list->selectId('t0'), 'resolved: hidden to begin with');
+                    $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
+                    $content = Widgets::byId($tui, id: 'review-diff', class: ChangesetWidget::class);
+                    $shown = static fn (): string => \implode("\n", Paint::lines($content, new RenderContext(80, 60)));
+                    $this->assertStringNotContainsString('Settled already.', $shown(), 'resolved: hidden to begin with');
 
-                    // The list's fourth row is the thread (title, status, conversation, the file heading).
+                    // The list's fourth row is the file (title, status, conversation, the folder).
                     $at = $renderer->getWidgetRect($list);
                     \assert(null !== $at, description: 'the list was painted');
                     $click($at->row + 1, $at->col + 3); // the list's title: no entry, nothing happens
-                    $click($at->row + 4, $at->col + 3); // the file heading: none either
-                    $this->assertSame('', $list->selectedId());
-                    $content = Widgets::byId($tui, id: 'review-diff', class: ReviewContentWidget::class);
+                    $click($at->row + 4, $at->col + 3); // the folder: none either
+                    $this->assertSame('', $list->selectedPath());
                     $tui->setFocus($content);
+                    $tui->handleInput(\sprintf("\x1b[<35;%d;%dM", $at->col + 3, $at->row + 5));
+                    $this->assertSame(
+                        4,
+                        \array_search(true, \array_map(static fn (int $row): bool => $row === (Probe::get($list, property: 'hoveredIndex') + 2), \range(start: 0, end: 9)), strict: true),
+                        'the entry under the pointer tints',
+                    );
                     $click($at->row + 5, $at->col + 3);
-                    // The pane's own thread, not the text: the editor behind the view shows that line too.
-                    $this->await(static fn (): bool => 't1' === $content->currentThread()?->id, what: 'the clicked thread on the pane');
-                    $this->assertSame('t1', $list->selectedId());
+                    $this->assertSame('src/A.php', $list->selectedPath());
+                    $this->assertSame('src/A.php', $content->currentPath(), 'and the pane is on it');
                     $this->assertSame($list, $tui->getFocus(), 'a click focuses the pane it lands on');
 
                     $reply = Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class);
@@ -503,41 +526,196 @@ final class LocalReviewE2eTest extends TestCase
                     $this->assertSame($reply->buttonRow(), Probe::get($reply, property: 'hoveredIndex'), 'a ready button tints under the pointer');
                     $tui->setFocus($list);
                     $click($box->row + $reply->buttonRow() + 1, $box->col + 5); // its first row, boxed or compact
-                    $this->assertSame($reply, $tui->getFocus());
                     $this->await(static fn (): bool => 2 === \count((array) \glob($project->path('.porta/reviews/agent/t1/*.md'))), what: 'the click to send');
+                    $this->assertSame($list, $tui->getFocus(), 'sent: the box is gone');
 
-                    // The toolbar toggle on the pane's header.
+                    // The tag on the pane's title row.
                     $pane = $renderer->getWidgetRect($content);
                     \assert(null !== $pane, description: 'the pane was painted');
                     $window = Services::resolve($ide, ViewWindowPresenter::class)->box();
                     $this->assertInstanceOf(ModalBox::class, $window);
                     $this->assertSame($window->startRow + 1, $pane->row, 'the toolbar is flush under the title bar');
                     $this->assertSame($window->startRow + 2, $at->row, 'the list keeps the top row as its inset');
-                    // The toggle's row: the only one on a short screen, the middle one boxed.
-                    $header = \array_map(AnsiUtils::stripAnsiCodes(...), Paint::lines($content, new RenderContext($pane->columns, 6)));
-                    $row = \array_key_first(\array_filter($header, static fn (string $line): bool => \str_contains($line, 'S show-resolved')));
-                    \assert(null !== $row, description: 'the toggle is drawn');
-                    $col = (int) \mb_strpos($header[$row], needle: 'S show-resolved');
-                    $tui->handleInput(\sprintf("\x1b[<35;%d;%dM", $pane->col + $col + 2, $pane->row + $row + 1));
-                    $click($pane->row + $row + 1, $pane->col + $col + 2);
+                    $title = AnsiUtils::stripAnsiCodes(Paint::lines($content, new RenderContext($pane->columns, $pane->rows))[0]);
+                    $col = (int) \mb_strpos($title, needle: 'T show-resolved');
+                    $this->assertGreaterThan(0, $col, 'the tag is drawn');
+                    $tui->handleInput(\sprintf("\x1b[<35;%d;%dM", $pane->col + $col + 2, $pane->row + 1));
+                    $click($pane->row + 1, $pane->col + $col + 2);
                     $this->frame($tui);
                     $this->assertSame($content, $tui->getFocus());
-                    $this->assertTrue($list->selectId('t0'), 'shown now');
+                    $this->assertStringContainsString('Settled already.', $shown(), 'shown now');
                     $this->assertTrue(
                         (bool) \json_decode((string) \file_get_contents($project->path('.porta.json')), associative: true, flags: \JSON_THROW_ON_ERROR)['plugins']['review']['showResolved'],
                         'and persisted, as the git toggles are',
                     );
 
                     $tui->setFocus($list);
+                    $tui->handleInput('t');
+                    $this->frame($tui);
+                    $this->assertStringNotContainsString('Settled already.', $shown(), '`t` hides them again');
                     $tui->handleInput('s');
                     $this->frame($tui);
-                    $this->assertFalse($list->selectId('t0'), '`s` hides them again');
-                    $this->assertTrue($list->selectId('t1'));
+                    $this->assertStringContainsString('[S split]', $shown(), '`s` is the layout, and it persists too');
+                    $this->assertTrue(
+                        (bool) \json_decode((string) \file_get_contents($project->path('.porta.json')), associative: true, flags: \JSON_THROW_ON_ERROR)['plugins']['review']['diffSplit'],
+                    );
                     $click($at->row + 3, $at->col + 3); // the first entry, right under the header: the conversation
-                    $this->assertSame('', $list->selectedId());
+                    $this->assertSame('', $list->selectedPath());
+
+                    // The wheel: over the list it is the arrow keys, over the pane it scrolls the files, sideways only there.
+                    $wheel = static fn (int $button, int $row, int $col) => $tui->handleInput(\sprintf("\x1b[<%d;%d;%dM", $button, $col, $row));
+                    $wheel(65, $at->row + 5, $at->col + 3);
+                    $this->assertSame('src/A.php', $list->selectedPath());
+                    $wheel(66, $at->row + 5, $at->col + 3);
+                    $this->assertSame('src/A.php', $list->selectedPath(), 'sideways is not up');
+                    $wheel(64, $at->row + 5, $at->col + 3);
+                    $this->assertSame('', $list->selectedPath());
+                    $before = Probe::get(Probe::get($content, property: 'scroll'), property: 'list')->scroll();
+                    $wheel(65, $pane->row + 5, $pane->col + 3);
+                    $this->assertGreaterThanOrEqual($before, Probe::get(Probe::get($content, property: 'scroll'), property: 'list')->scroll());
+                    $wheel(67, $pane->row + 5, $pane->col + 3);
 
                     $click(row: 40, col: 200); // off every pane of the view's: the pointer passes it on
-                    $tui->handleInput(\sprintf("\x1b[<64;%d;%dM", $at->col + 3, $at->row + 5)); // a wheel notch: the panes scroll by key, it falls through
+                    $wheel(65, row: 1, col: 200);
+                },
+            ],
+        );
+    }
+
+    /**
+     * A repository with no review: what is not committed is what there is to
+     * read, a comment on it starts a review, and once it is all committed the
+     * last commit takes its place — where a comment has nowhere to go.
+     */
+    public function testWithoutAReviewTheLocalChangesAreShownAndACommentStartsOne(): void
+    {
+        $this->skipWithoutGit();
+        \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH);
+        $project = new TempProject(['src/A.php' => "<?php\n\$a = 1;\n", '.porta.json' => self::CONFIG, '.gitignore' => ".porta/\n.porta.json\n"]);
+        $project->initGit();
+        $project->git('config', 'user.name', 'Ada Lovelace');
+        $project->commitAll('first');
+        $project->write('src/A.php', content: "<?php\n\$a = 2;\n");
+        $project->write('src/New.php', content: "<?php\n");
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
+                    Services::resolve($ide, CommandRegistry::class)->run('review:open');
+                    $this->awaitPainted($tui, $terminal, needle: 'Local changes');
+                    $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
+                    $content = Widgets::byId($tui, id: 'review-diff', class: ChangesetWidget::class);
+                    $this->assertSame('src/A.php', $content->currentPath());
+
+                    // Saved from outside: the view follows the working copy.
+                    $project->write('src/Later.php', content: "<?php\n");
+                    Services::resolve($ide, EventDispatcherInterface::class)->dispatch(new WorkingTreeChanged());
+                    $this->await(static fn (): bool => $list->selectPath('src/Later.php'), what: 'the new file');
+                    $list->selectPath('src/A.php');
+
+                    $tui->handleInput('v'); // viewed: folded, and on to the next
+                    $this->assertSame('src/Later.php', $list->selectedPath(), 'the list follows the pane');
+                    $this->assertStringContainsString('src/A.php', (string) \file_get_contents($project->path('.porta/review-viewed.json')));
+                    $tui->handleInput('p');
+                    $tui->handleInput('v');
+
+                    $tui->setFocus($content);
+                    $tui->handleInput(']');
+                    $tui->handleInput("\x1b[B"); // past the deleted line, to the added one
+                    $tui->handleInput('c');
+                    $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:2');
+                    $tui->handleInput('Why two?');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitPainted($tui, $terminal, needle: 'Review (1 open)');
+                    $this->assertSame($content, $tui->getFocus());
+                    $thread = (string) \json_encode(
+                        \array_map(static fn (string $f): string => (string) \file_get_contents($f), (array) \glob($project->path('.porta/reviews/Ada-Lovelace/*/thread.json'))),
+                        \JSON_THROW_ON_ERROR,
+                    );
+                    $this->assertStringContainsString('$a = 2;', $thread, 'under a name a directory can have');
+                },
+                300 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
+                    new Filesystem()->remove($project->path('.porta/reviews'));
+                    $project->commitAll('all of it');
+                    Services::resolve($ide, CommandRegistry::class)->run('review:refresh');
+                    $this->awaitPainted($tui, $terminal, needle: 'all of it');
+                    $tui->handleInput('c');
+                    $this->awaitToast($ide, message: 'A comment needs a review, or changes that are not committed');
+                    $this->assertSame('', Probe::get(Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class), property: 'target'));
+                    $tui->handleInput('o');
+                    $this->assertFalse(Services::resolve($ide, ViewRegistry::class)->isOpen('review'), 'a file with no line under the caret opens too');
+                },
+            ],
+        );
+    }
+
+    /** A mark that cannot be written is not shown as if it had been. */
+    public function testAViewedMarkThatCannotBeKeptIsSaid(): void
+    {
+        $this->skipWithoutGit();
+        \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH);
+        $elsewhere = new TempProject(['kept' => 'mine']);
+        $project = new TempProject(['src/A.php' => "<?php\n", '.porta.json' => self::CONFIG, '.gitignore' => ".porta/\n.porta.json\n"]);
+        $project->initGit();
+        $project->commitAll('first');
+        new Filesystem()->mkdir($project->path('.porta'));
+        \symlink($elsewhere->path('kept'), $project->path('.porta/review-viewed.json'));
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    Services::resolve($ide, CommandRegistry::class)->run('review:open');
+                    $this->awaitPainted($tui, $terminal, needle: '0/2 viewed');
+                    $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
+                    $this->await(static fn (): bool => 'src/A.php' === $list->selectedPath(), what: 'the file');
+                    $tui->handleInput('v');
+                    $this->awaitToast($ide, message: 'Could not remember what you have viewed');
+                    $this->assertStringContainsString('0/2 viewed', AnsiUtils::stripAnsiCodes($terminal->getOutput()));
+                },
+            ],
+        );
+        $this->assertSame('mine', \file_get_contents($elsewhere->path('kept')));
+    }
+
+    /** Opened on a range, the view shows that range and no review — until a review is asked for again. */
+    public function testARangeAskedForIsShownWithoutTheReview(): void
+    {
+        $this->skipWithoutGit();
+        \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH);
+        $project = self::project();
+        $project->write('.gitignore', content: ".porta/\n.porta.json\n");
+        $project->initGit('main');
+        $project->commitAll('first');
+        $project->write('src/B.php', content: "<?php\n");
+        $project->commitAll('second');
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    $this->await(static fn (): bool => [] !== Widgets::editor($tui)->decorations->commentMarks, what: 'the review loaded');
+                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
+                    $this->assertInstanceOf(ReviewViewController::class, $view);
+                    $view->openOn(new Target(TargetKind::Commit, 'HEAD'));
+                    $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
+                    $this->awaitPainted($tui, $terminal, needle: 'second');
+                    $this->await(static fn (): bool => 'src/B.php' === $list->selectedPath(), what: 'the commit\'s file');
+                    $this->assertFalse($list->selectPath(ReviewListWidget::CONVERSATION), 'no review is of it');
+                    $tui->handleInput('c');
+                    $this->awaitToast($ide, message: 'A comment needs a review, or changes that are not committed');
+
+                    $view->openOn(new Target(TargetKind::Commit, 'nowhere'));
+                    $this->awaitPainted($tui, $terminal, needle: 'git could not read nowhere');
+                    $view->openOn(new Target(TargetKind::Commit, 'nowhere')); // the same: nothing to do
+
+                    $view->showThread('t1');
+                    $this->awaitPainted($tui, $terminal, needle: 'Use array_sum here.');
+                    $this->await(static fn (): bool => 'src/A.php' === $list->selectedPath(), what: 'the thread\'s file');
                 },
             ],
         );

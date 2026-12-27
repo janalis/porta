@@ -387,7 +387,7 @@ final class PluginScreenshotsTest extends TestCase
                     $this->awaitLspReady($tui, $terminal, ShopProject::SERVER);
                     Services::resolve($ide, CommandRegistry::class)->run('review:open');
                     $this->awaitPainted($tui, $terminal, needle: 'Review (2 open)');
-                    // Down from the conversation to the first thread, so its comment shows.
+                    // Down from the conversation to the first file, so its threads show.
                     $tui->handleInput("\x1b[B");
                     $this->awaitPainted($tui, $terminal, needle: 'rather than a');
                     $this->screenshot('plugin-review', $tui, $terminal, $ide);

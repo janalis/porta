@@ -1,8 +1,8 @@
 Feature: Local reviews
   An agent leaves a review as files under .porta/reviews/: a thread per
-  directory, a comment per file. The Review view lists the threads by file
-  beside the code they are about, and a reply or a new thread lands as a new
-  file, never as an edit of the agent's. In the editor the thread's line is
+  directory, a comment per file. The Review view shows each thread under the
+  line it is about, and a reply or a new thread lands as a new file, never as
+  an edit of the agent's. In the editor the thread's line is
   marked, and its first comment or whole conversation can be shown there too.
 
   Background:
@@ -30,12 +30,14 @@ Feature: Local reviews
       """
     And a file ".porta/reviews/agent/t1/20260929T100000Z--claude.md" containing "Use array_sum here."
 
-  Scenario: The Review view lists the agent's threads under their file
+  Scenario: The Review view shows the agent's threads under their lines
     Given I start the app in a 120x40 terminal with the arguments "src/A.php"
     When I use the action "review:open"
     Then I should see "Tidy the loop"
     And I should see "Review (1 open)"
-    And I should see "✎ L4 claude: Use array_sum here."
+    And I should see "A.php"
+    And I should see "✎ L4"
+    And I should see "Use array_sum here."
     And I should see "✎ agent · 1"
 
   Scenario: Re-reading the review brings in what the agent wrote since
@@ -48,7 +50,7 @@ Feature: Local reviews
       """
     And a file ".porta/reviews/agent/t2/20260929T100100Z--claude.md" containing "Start at 1?"
     And I use the action "review:refresh"
-    Then I should see "✎ L2 claude: Start at 1?"
+    Then I should see "Start at 1?"
     And I should see "Review (2 open)"
 
   Scenario: Another review on disk is chosen instead of the newest
@@ -64,7 +66,7 @@ Feature: Local reviews
     When I type "Local review: other"
     And I press "Enter"
     And I use the action "review:open"
-    Then I should see "✎ L1 bot: Header?"
+    Then I should see "Header?"
     And I should not see "Use array_sum here."
 
   Scenario: Comment on This Line starts a thread on the caret's line
@@ -75,7 +77,7 @@ Feature: Local reviews
     Then I should see "New comment on src/A.php:2"
     When I type "Start at 1?"
     And I press "Ctrl+Enter"
-    Then I should see "✎ L2 "
+    Then I should see "✎ L2"
     And the review should have a thread on "src/A.php" line 2 reading "$total = 0;"
 
   Scenario: Show Conversation on This Line opens the view on that thread
@@ -84,7 +86,7 @@ Feature: Local reviews
     When I put the caret on line 4
     And I use the action "review:show_conversation"
     Then I should see "Tidy the loop"
-    And I should see "Use array_sum here." 2 times
+    And I should see "Use array_sum here."
 
   Scenario: Show Conversation where there is none says so
     Given I start the app with the arguments "src/A.php"
@@ -130,6 +132,6 @@ Feature: Local reviews
     When I use the action "review:open"
     Then I should see "Start at 1?"
     And I should not see "Use array_sum here."
-    When I press "s"
+    When I press "t"
     Then I should see "Use array_sum here."
     And the "review" plugin setting "showResolved" should be "true"
