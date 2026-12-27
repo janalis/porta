@@ -309,7 +309,6 @@ final class ProjectSearchController
         }
         $this->scopeStore->addPinned($relative, [$relative]);
         $this->notifier->flash($this->translator->trans('Added %dir% to search scopes', ['%dir%' => $relative]));
-        $this->tui->requestRender();
     }
 
     /** Run a new query (from the debounced modal/panel input). */
@@ -770,7 +769,6 @@ final class ProjectSearchController
     {
         if ([] === $this->lastSearchResults) {
             $this->notifier->flash($this->translator->trans('Nothing to export'));
-            $this->tui->requestRender();
 
             return '';
         }
