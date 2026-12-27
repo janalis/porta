@@ -7,9 +7,7 @@ namespace Porta\Plugin\Api;
 use Porta\Config\PortaHome;
 use Porta\Filesystem\ProjectLocation;
 use Porta\Filesystem\RemoteSpec;
-use Porta\Install\PortaBinary;
 use Porta\Onboarding\OnboardingState;
-use Porta\Support\ProcessEnvironment;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
@@ -91,20 +89,4 @@ abstract class OpenRemoteCommand extends PluginCommand
 
         return ($this->launch ?? self::launchPorta(...))($root);
     }
-
-    /**
-     * This Porta, on the terminal this command runs in, until it quits. The
-     * tests hand the command a launcher of their own: a real IDE needs a
-     * real terminal.
-     */
-    // @codeCoverageIgnoreStart
-    private static function launchPorta(string $root): int
-    {
-        $pipes = [];
-        $process = \proc_open([...PortaBinary::command(\PHP_BINARY, PortaBinary::path()), $root], [\STDIN, \STDOUT, \STDERR], $pipes, env_vars: ProcessEnvironment::forNestedPorta(\getenv()));
-
-        return false === $process ? 1 : \proc_close($process);
-    }
-
-    // @codeCoverageIgnoreEnd
 }

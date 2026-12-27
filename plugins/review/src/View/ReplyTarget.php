@@ -10,26 +10,37 @@ use Porta\ReviewPlugin\Model\Thread;
 /**
  * Where the reply box's words go: into a thread, onto a line as a new thread,
  * or to the review itself — exactly one of the three.
+ *
+ * And of WHICH review: the one shown when the box was opened. Another may have
+ * loaded since — a pull request where there was none — and words written to
+ * oneself must not be posted there ({@see ReviewViewController}).
  */
 final readonly class ReplyTarget
 {
     private function __construct(
         public ?Thread $thread,
         public ?Anchor $anchor,
+        /** the review's label; '' for one this comment would start */
+        public string $review,
     ) {}
 
-    public static function thread(Thread $thread): self
+    public static function thread(Thread $thread, string $review): self
     {
-        return new self($thread, null);
+        return new self($thread, null, $review);
     }
 
-    public static function line(Anchor $anchor): self
+    public static function line(Anchor $anchor, string $review): self
     {
-        return new self(null, $anchor);
+        return new self(null, $anchor, $review);
     }
 
-    public static function review(): self
+    public static function review(string $review): self
     {
-        return new self(null, null);
+        return new self(null, null, $review);
+    }
+
+    public function of(string $review): self
+    {
+        return new self($this->thread, $this->anchor, $review);
     }
 }

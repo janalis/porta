@@ -363,6 +363,7 @@ final class PluginScreenshotsTest extends TestCase
 
     public function testReview(): void
     {
+        \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH); // git reads the changes
         $project = ShopProject::create(
             [
                 '.porta/reviews/agent/review.json' => '{"title":"Checkout: charge the order total"}',
@@ -379,6 +380,14 @@ final class PluginScreenshotsTest extends TestCase
             ],
             ['enabledPlugins' => [...IdeConfig::DEFAULT_ENABLED_PLUGINS, 'tempest', 'review'], 'plugins' => ['review' => ['provider' => 'local']]],
         );
+        $controller = ShopProject::files()['src/Checkout/CheckoutController.php'];
+        $order = ShopProject::files()['src/Order/Order.php'];
+        $project->write('src/Checkout/CheckoutController.php', content: \str_replace('$order->total()', replace: '$order->subtotal()', subject: $controller));
+        $project->write('src/Order/Order.php', content: \str_replace("        \$total = Money::zero('EUR');\n", replace: '', subject: $order));
+        $project->initGit('feature/order-total', name: 'Ada', email: 'ada@example.com');
+        $project->commitAll('Checkout');
+        $project->write('src/Checkout/CheckoutController.php', content: $controller);
+        $project->write('src/Order/Order.php', content: $order);
         $this->runIde(
             $project,
             $project->path('src/Checkout/CheckoutController.php'),

@@ -1,9 +1,11 @@
 # Code review
 
-The bundled `review` plugin shows code-review conversations and lets you answer
-them without leaving Porta. It supports three sources:
+The bundled `review` plugin shows what changed — every file in one scroll, with
+the conversations about it under their lines — and lets you answer without
+leaving Porta. The changes are a branch's, a commit's, or the ones you have not
+committed yet; the conversations come from one of three sources:
 
-![A review: its threads by file, and the selected comment beside its line](/screenshots/plugin-review.svg)
+![A review: the changed files with their counts, and their diffs with the comments under their lines](/screenshots/plugin-review.svg)
 
 - a **GitHub pull request**;
 - a **GitLab merge request**;
@@ -51,40 +53,37 @@ The token goes to `curl` on its standard input, never on the command line.
 
 Open it with **Review → Show Review**, or **Show Review** in the command palette.
 
-The left column is resizable: drag the separator. Its width is kept per
-project, like the git view's. The file pane's toolbar carries a **show-resolved**
-toggle (`s`, or click it), like the git diff's hide-whitespace: it writes the
-`showResolved` setting, so it persists, and the editor follows. Everything in
-the view answers the mouse — an entry, a row, the Send button.
+It shows the branch's review when there is one. Without one it shows your
+**local changes**, and on a clean tree the **last commit** — so there is
+always something to read. [`porta review`](#porta-review-the-view-from-a-shell)
+opens it on something else.
 
-- **Left, top — the review.** Its title, the **Conversation** (review-level
-  comments), then each file's threads under the file name. A thread's row
-  shows its line, the first comment and how many replies it has. Resolved
-  threads are hidden unless `showResolved` is on; when shown they are ticked
-  `✓` and dimmed.
-- **Left, bottom — the reply box.** Its legend says where the words will go
-  before you type them. `Ctrl+Enter` sends.
-- **Right — the thread's file.** The review's own diff, drawn as the git view
-  draws one — syntax colours, green and red bands, the changed words a shade
-  stronger — with each thread written under the line it is about. When there
-  is no diff to show, it shows
-  the file itself: a local review of a file with nothing uncommitted, or a
-  forge review whose commits you have not fetched. The Conversation shows
-  here too. Under core's soft wrap (`Alt+Z`) a long code line continues on
-  the rows below, and a key on any of them acts on that line.
+- **Left — the changed files**, by folder: production code first, then tests,
+  then the rest, each with its `+` and `-` counts and its open threads. Above
+  them, the **Conversation** (review-level comments); below, the totals, on a
+  terminal tall enough. The column is resizable: drag the separator. Its width
+  is kept per project, like the git view's.
+- **Right — their diffs**, all in one scroll, in the same order, drawn as the
+  git view draws one: syntax colours, green and red bands, the changed words a
+  shade stronger. Each thread is written under the line it is about. A thread
+  on a line the diff does not show stands at the end of its file, and a file
+  that only has threads is listed too. Resolved threads are hidden unless
+  `showResolved` is on. Under core's soft wrap (`Alt+Z`) a long code line
+  continues on the rows below, and a key on any of them acts on that line.
+- **The reply box** appears under the files while there is something to write.
+  Its legend says where the words will go before you type them. `Ctrl+Enter`
+  sends. If another review has loaded since — a pull request where there was
+  none — Porta says where the comment would go now, and sends it only when you
+  ask again.
 
-| Key | In the list | In the file pane |
-| --- | --- | --- |
-| `↑` `↓` `PgUp` `PgDn` | Move between entries | Move between rows |
-| `Enter` | Show the entry | Open the file in the editor, at the line |
-| `r` | Reply to the thread | Reply to the thread the caret is in |
-| `x` | Resolve / reopen the thread | The same |
-| `c` | Comment on the review itself | Start a thread on the line the caret is on |
-| `o` | Open the thread's line in the editor | — |
-| `s` | Show / hide resolved threads | The same |
-| `F5` / `Shift+R` | Re-read the review | — |
-| `Tab` | Next pane | Next pane |
-| `Esc` | Close the view | Close the view |
+**Viewed.** `v` marks a file as read: it folds away and the next unread one
+comes up. The mark is kept in `.porta/review-viewed.json`, with the diff as it
+was, so a file that changes again is unread again. Porta ignores that file if
+the repository tracks it, or a branch could show its own changes as read.
+
+**Commenting without a review.** `c` on local changes starts a
+[local review](#local-reviews-the-format-an-agent-writes) under your name. A
+commit or a branch comparison has nowhere to keep a comment, and says so.
 
 A reply, a resolve and a new comment go to the forge, or to the local review's
 files. The review is then read again, so what you see is what the forge
@@ -92,19 +91,47 @@ recorded.
 
 ## Keys
 
-The Review view (**Review → Show Review**); `Tab` cycles
-panes and `Esc` closes.
+The Review view (**Review → Show Review**). The letters work in both panes: in
+the list they act on the file, in the diffs on the line or thread the caret is
+in. `Tab` cycles the panes.
 
 | Key | Action |
 | --- | --- |
-| `Enter` | In the list, show the entry; in the file pane, open the file at the caret's line |
-| `r` | Reply to the thread (the selected one, or the one the caret is in) |
+| `n` / `p` | Next / previous file |
+| `]` / `[`, `Shift+J` / `Shift+K` | Next / previous hunk |
+| `v` | Mark the file as viewed, or not; marking moves to the next unread one |
+| `z` | Fold or unfold the file |
+| `c` | Start a thread on the caret's line. In the list, or on a file's header, comment on the review itself |
+| `r` | Reply to the thread — on a file, to its first open one |
 | `x` | Resolve or reopen that thread |
-| `c` | In the list, comment on the review itself; in the file pane, start a thread on the caret's line |
-| `o` | Open the thread's line in the editor |
-| `s` | Show or hide resolved conversations — the toolbar toggle on the file pane, kept like the git view's |
-| `F5` / `Shift+R` | Re-read the review |
+| `o` / `Enter` | Open the file in the editor, at the caret's line |
+| `s` | Side by side or one column, kept as `diffSplit` |
+| `t` | Show or hide resolved threads, kept as `showResolved` |
+| `F5` / `Shift+R` | Read the review and the changes again |
 | `Ctrl+Enter` | Send what the reply box holds |
+| `Esc` | Close the view. In the reply box, go back, keeping what is written |
+
+Everything answers the mouse too: the wheel over either pane, a click on a
+file, its `▾`, its **Viewed** box, or the tags on the title row. Side by side,
+the half you click is the side a comment goes on.
+
+## `porta review`: the view from a shell
+
+`porta review` opens Porta on the Review view, whether or not the plugin is on
+in your settings. `Esc` leaves you in the IDE.
+
+| Command | Shows |
+| --- | --- |
+| `porta review` | This branch's review, else local changes, else the last commit |
+| `porta review main` | What this branch has that `main` does not (a tag works too) |
+| `porta review a1b2c3d` | One commit; `HEAD~2` and the like work too |
+| `porta review 42`, `pr 42`, `mr 42` | That pull or merge request, whatever branch you are on |
+| `porta review --target=list` | A branch or commit whose name the command would read as something else: an action, or a number |
+
+A pull request's commits are fetched when you do not have them. Your branches
+and your working tree are left alone. Without a terminal the command stops with
+an error, so a script never waits for it; the
+[agent's commands](#porta-review-add-the-same-from-a-shell) work anywhere.
 
 ## In the editor
 
@@ -157,7 +184,7 @@ IDE can write at the same time with plain file tools.
 The IDE notices new files within two seconds. An agent reads your replies back
 by listing the thread's directory.
 
-### `porta review` — the same, from a shell
+### `porta review add`: the same, from a shell
 
 An agent need not write the files itself:
 
@@ -198,7 +225,8 @@ to thirty seconds.
 | --- | --- | --- |
 | `provider` | `auto` | `auto`, `github`, `gitlab` or `local` |
 | `editorDisplay` | `gutter` | `off`, `gutter`, `summary` or `inline` (above) |
-| `showResolved` | `false` | List and show resolved threads |
+| `showResolved` | `false` | Show resolved threads |
+| `diffSplit` | `false` | The old text beside the new, rather than above it |
 | `refreshSeconds` | `0` | Re-read a forge review this often; `0` only on demand, on opening the view, after a push or fetch, and on a branch switch |
 | `hosts` | — | Self-hosted forges, `host=github` or `host=gitlab`, comma-separated |
 | `ghBinary`, `glabBinary` | — | The CLI's path when it is not on `PATH` |

@@ -50,7 +50,7 @@ final class DiffParser
                 $patch .= self::PATCH.\rtrim($section, characters: "\n")."\n";
             }
             $at += $count;
-            $files[] = new ChangedFile($path, $status, self::document($patch), \hash('xxh128', $patch), $oldPath);
+            $files[] = new ChangedFile($path, $status, self::document($patch), \hash('sha256', $patch), $oldPath);
         }
 
         return $files;

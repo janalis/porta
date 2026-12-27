@@ -567,7 +567,7 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
             $this->zones->add($action, $room, $room + $columns);
             $right = FieldBox::toggle($caption, OptionTagState::of($this->isOn($action), $action === $this->hovered), rows: 1, styles: $this->styles)[0].$right;
         }
-        $progress = [] === $changes ? '' : $this->translator->trans('%count%/%total% viewed', ['%count%' => $viewed, '%total%' => \count($changes)]).'  ';
+        $progress = [] === $changes ? '' : '  '.$this->translator->trans('%count%/%total% viewed', ['%count%' => $viewed, '%total%' => \count($changes)]).'  ';
         if (AnsiUtils::visibleWidth($progress) > ($room - 12)) {
             $progress = '';
         }

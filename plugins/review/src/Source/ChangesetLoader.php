@@ -56,6 +56,8 @@ final class ChangesetLoader
             TargetKind::Commit === $target->kind => $this->commit($target->value, $settle),
             TargetKind::Branch === $target->kind => $this->branch($target->value, $settle),
             null !== $review => $this->review($review, $settle),
+            // Asked for by number and not found: anything else in its place would be read as it.
+            TargetKind::Pull === $target->kind => $this->absent($target->value, $settle),
             default => $this->local($settle),
         };
     }
@@ -109,6 +111,12 @@ final class ChangesetLoader
                     : $settle(null, $this->api->trans('The commits under review are not here, and could not be fetched: %reason%', ['%reason%' => $said]));
             });
         });
+    }
+
+    /** @param \Closure(?Changeset, ?string): void $settle */
+    private function absent(string $number, \Closure $settle): void
+    {
+        $settle(null, $this->api->trans('Pull or merge request %number% could not be read', ['%number%' => $number]));
     }
 
     /** @param \Closure(?Changeset, ?string): void $settle */

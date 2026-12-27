@@ -9,6 +9,7 @@ use Porta\Config\CommandRegistry;
 use Porta\Editor\BufferService;
 use Porta\Editor\OpenFocus;
 use Porta\Ide;
+use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Tests\Support\FakeForge;
 use Porta\ReviewPlugin\Tests\Support\UsesFakeForge;
 use Porta\ReviewPlugin\Widget\ChangesetWidget;
@@ -384,5 +385,33 @@ final class GitHubReviewE2eTest extends TestCase
                 },
             ],
         );
+    }
+
+    /** `porta review 12` from another branch: that pull request, asked for by its number, and not this branch's. */
+    public function testAPullRequestIsOpenedByItsNumberFromAnyBranch(): void
+    {
+        $project = $this->project();
+        $project->git('checkout', '-q', '-b', 'elsewhere');
+        $listed = $this->pullRequest([['PRRT_1', 3, false, [['bob', 'Why bee?']]]]);
+        $this->forge = new FakeForge();
+        $this->forge->route('pullRequest(number: $number)', ['data' => ['repository' => ['pullRequest' => $listed['data']['repository']['pullRequests']['nodes'][0]]]]);
+        \putenv(Target::VARIABLE.'=pull:12');
+
+        try {
+            $this->runIde(
+                $project,
+                $project->path('src/A.php'),
+                [
+                    200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                        $this->awaitPainted($tui, $terminal, needle: 'PR #12 · Tidy the names');
+                        $this->awaitPainted($tui, $terminal, needle: 'Why bee?');
+                        $asked = \json_decode($this->forge->calls()[0]['stdin'], associative: true, flags: \JSON_THROW_ON_ERROR);
+                        $this->assertSame(12, $asked['variables']['number'] ?? null);
+                    },
+                ],
+            );
+        } finally {
+            \putenv(Target::VARIABLE);
+        }
     }
 }

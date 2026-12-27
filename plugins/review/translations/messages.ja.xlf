@@ -234,6 +234,18 @@
         <source>Test code</source>
         <target>テストコード</target>
       </trans-unit>
+      <trans-unit id="59">
+        <source>Pull or merge request %number% could not be read</source>
+        <target>プルまたはマージリクエスト %number% を読み込めませんでした</target>
+      </trans-unit>
+      <trans-unit id="60">
+        <source>This would go to %review% now — send it again to do that</source>
+        <target>今送ると %review% に投稿されます — よければもう一度送信してください</target>
+      </trans-unit>
+      <trans-unit id="61">
+        <source>a new local review</source>
+        <target>新しいローカルレビュー</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

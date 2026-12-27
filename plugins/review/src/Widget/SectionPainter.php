@@ -147,7 +147,7 @@ final class SectionPainter
             wrap: $wrap,
         );
 
-        return null === $row->diff ? '' : $this->renderers[$file->path]->segments(-1, $row->diff, $width, $row->segment + 1)[$row->segment] ?? '';
+        return null === $row->diff ? '' : $this->renderers[$file->path]->segment(-1, $row->diff, $width, $row->segment);
     }
 
     /** @return array<string, string> */

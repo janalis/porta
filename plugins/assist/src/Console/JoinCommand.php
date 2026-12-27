@@ -16,7 +16,6 @@ use Porta\AssistPlugin\Workspace\Mirror;
 use Porta\Config\IdeConfig;
 use Porta\Config\PortaHome;
 use Porta\Config\WorkspaceTrust;
-use Porta\Install\PortaBinary;
 use Porta\Onboarding\OnboardingState;
 use Porta\Plugin\Api\PluginCommand;
 use Porta\Support\JsonFile;
@@ -146,7 +145,7 @@ final class JoinCommand extends PluginCommand
             $trust->restrict($mirror->root);
         }
         $output->writeln(\sprintf('Opening <info>%s</info>…', OutputFormatter::escape($mirror->root)));
-        $exit = ($this->launch ?? self::launch(...))($mirror->root, ['--plugin=assist']);
+        $exit = ($this->launch ?? self::launchPorta(...))($mirror->root, ['--plugin=assist']);
 
         return 0 === $exit ? null : \sprintf('Porta exited with %d', $exit);
     }
@@ -370,23 +369,6 @@ final class JoinCommand extends PluginCommand
         $config['enabledPlugins'] = \array_values($enabled);
         \file_put_contents($file, \json_encode($config, \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES)."\n");
     }
-
-    /**
-     * This Porta, on the terminal this command runs in, until it quits. The
-     * tests hand the command a launcher of their own: a real IDE needs a
-     * real terminal.
-     */
-    // @codeCoverageIgnoreStart
-    /** @param list<string> $options */
-    private static function launch(string $root, array $options): int
-    {
-        $pipes = [];
-        $process = \proc_open([...PortaBinary::command(\PHP_BINARY, PortaBinary::path()), ...$options, $root], [\STDIN, \STDOUT, \STDERR], $pipes);
-
-        return false === $process ? 1 : \proc_close($process);
-    }
-
-    // @codeCoverageIgnoreEnd
 
     private static function user(): string
     {

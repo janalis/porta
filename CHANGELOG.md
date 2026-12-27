@@ -5,6 +5,31 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Review:** the Review view now starts from the changes. Every changed file is
+  in one scroll beside a tree of them, side by side or in one column (`s`), with
+  the threads under their lines. Without a review it shows what you have not
+  committed, or the last commit, and a comment there starts a local review.
+  `n`/`p` step through the files, `]`/`[` through the hunks; `v` marks a file as
+  viewed until it changes again, `z` folds it.
+- **Review:** `porta review` opens the view from a shell: on this branch, on
+  another (`porta review main`), on a commit, or on a pull or merge request by
+  its number (`porta review 42`).
+
+### Changed
+
+- **Review:** `s` is now side by side, as in the git view; showing resolved
+  threads moved to `t`.
+- Porta paints faster with the tabs in a side strip.
+
+### Fixed
+
+- **Review:** the mouse wheel scrolls both panes, and the selected file is
+  shaded.
+- Ending `porta assist`, `porta ssh` or `porta ftp` from outside no longer
+  leaves the Porta it opened running.
+
 ## [0.2.5] - 2026-12-19
 
 ### Added

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Porta\Plugin\Api;
 
+use Porta\Install\PortaBinary;
+use Porta\Support\ProcessEnvironment;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -52,4 +54,31 @@ abstract class PluginCommand extends Command
     {
         return $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
     }
+
+    /**
+     * This Porta on $root, on the terminal this command runs in, until it
+     * quits: its exit code. A command takes a launcher of its own from its
+     * tests: a real IDE needs a real terminal.
+     *
+     * Where PHP can, the command BECOMES the IDE and this never returns: as a
+     * child it outlived a command that was ended, on a terminal nobody read.
+     *
+     * @param list<string>          $options     for its command line, `--plugin=…`
+     * @param array<string, string> $environment on top of this process's own
+     */
+    // @codeCoverageIgnoreStart
+    protected static function launchPorta(string $root, array $options = [], array $environment = []): int
+    {
+        $command = [...PortaBinary::command(\PHP_BINARY, PortaBinary::path()), ...$options, $root];
+        $environment = [...ProcessEnvironment::forNestedPorta(\getenv()), ...$environment];
+        if (\function_exists('pcntl_exec') && \is_executable($command[0])) {
+            \pcntl_exec($command[0], \array_slice($command, offset: 1), $environment);
+        }
+        $pipes = [];
+        $process = \proc_open($command, [\STDIN, \STDOUT, \STDERR], $pipes, env_vars: $environment);
+
+        return false === $process ? 1 : \proc_close($process);
+    }
+
+    // @codeCoverageIgnoreEnd
 }

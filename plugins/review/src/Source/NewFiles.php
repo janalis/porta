@@ -51,7 +51,7 @@ final readonly class NewFiles
                 \is_readable($absolute) && \is_file($absolute) => (string) \file_get_contents($absolute),
                 default => '',
             };
-            $files[] = new ChangedFile($path, 'A', DiffDocument::parse(self::patch($text)), \hash('xxh128', $text));
+            $files[] = new ChangedFile($path, 'A', DiffDocument::parse(self::patch($text)), \hash('sha256', $text));
         }
 
         return $files;

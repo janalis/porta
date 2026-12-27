@@ -258,7 +258,7 @@ final class ReviewViewController implements ContributedView
         $this->wantedPath = $anchor->path;
         $this->openOn(new Target());
         $this->land();
-        $this->aim(ReplyTarget::line($anchor), $this->api->trans('New comment on %path%:%line%', ['%path%' => $anchor->path, '%line%' => $anchor->line]));
+        $this->aim(ReplyTarget::line($anchor, $this->destination()), $this->api->trans('New comment on %path%:%line%', ['%path%' => $anchor->path, '%line%' => $anchor->line]));
     }
 
     /** A file of the project was written, or git moved: read the changes again when they are the working copy's. */
@@ -302,13 +302,13 @@ final class ReviewViewController implements ContributedView
     /** Read the changeset; what is shown stays until it is here. */
     private function load(): void
     {
-        $this->loader->load($this->asked, $this->review(), function (?Changeset $changeset, ?string $error): void {
+        $this->viewed->check(fn () => $this->loader->load($this->asked, $this->review(), function (?Changeset $changeset, ?string $error): void {
             $this->changeset = $changeset;
             $this->error = $error;
             $this->show();
             $this->land();
             $this->services->host->invalidate();
-        });
+        }));
     }
 
     /** Lay out what is known now: the files, the review's threads on them, and its conversation. */
@@ -408,7 +408,7 @@ final class ReviewViewController implements ContributedView
             return;
         }
         $this->aim(
-            ReplyTarget::thread($thread),
+            ReplyTarget::thread($thread, $this->destination()),
             $this->api->trans('Reply to %author% on %path%:%line%', [
                 '%author%' => $thread->first()->author,
                 '%path%' => $thread->anchor->path,
@@ -427,9 +427,9 @@ final class ReviewViewController implements ContributedView
             return;
         }
         match (true) {
-            null !== $anchor => $this->aim(ReplyTarget::line($anchor), $this->api->trans('New comment on %path%:%line%', ['%path%' => $anchor->path, '%line%' => $anchor->line])),
+            null !== $anchor => $this->aim(ReplyTarget::line($anchor, $this->destination()), $this->api->trans('New comment on %path%:%line%', ['%path%' => $anchor->path, '%line%' => $anchor->line])),
             null !== $thread => $this->replyTo($thread),
-            default => $this->aim(ReplyTarget::review(), $this->api->trans('Comment on %review%', ['%review%' => $review?->label() ?? $this->api->trans('Local changes')])),
+            default => $this->aim(ReplyTarget::review($this->destination()), $this->api->trans('Comment on %review%', ['%review%' => $review?->label() ?? $this->api->trans('Local changes')])),
         };
     }
 
@@ -465,10 +465,29 @@ final class ReviewViewController implements ContributedView
         $this->reply->target('');
     }
 
+    /** The review a comment goes to as things are, by its label; '' when it would start one. */
+    private function destination(): string
+    {
+        return $this->store->review?->label() ?? '';
+    }
+
     private function send(string $body): void
     {
         $target = $this->target;
         \assert(null !== $target, description: 'the box is there, and so submits, only while it has a target');
+        $review = $this->destination();
+        if ($review !== $target->review) {
+            // Said, and sent only when asked again: a pull request that loaded
+            // while a note to oneself was being written is no place for it.
+            $this->target = $target->of($review);
+            $this->api->notify(
+                $this->api->trans('This would go to %review% now — send it again to do that', ['%review%' => '' === $review ? $this->api->trans('a new local review') : $review]),
+                ToastSeverity::Warn,
+                seconds: 6.0,
+            );
+
+            return;
+        }
         $sent = function (?string $error) use ($body, $target): void {
             if (null !== $error) {
                 $this->api->notify($error, ToastSeverity::Error, seconds: 6.0);

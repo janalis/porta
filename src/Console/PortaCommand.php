@@ -52,7 +52,8 @@ use Symfony\Component\Process\Process;
                                    exits 1 while conflict markers remain in M)
           <info>porta --self-update</info>       update porta to the latest release — the phar itself, or
                                    through brew or composer global; a checkout is told how
-          <info>porta review …</info>            write and read local code reviews (porta review --help)
+          <info>porta review …</info>            review a branch, a commit or a pull request, and write local reviews
+                                   (porta review --help)
 
         Keys: Ctrl+T/F2 switch tree/editor · Ctrl+S save · Ctrl+Space complete ·
         F12/Ctrl+G go to definition (Alt+Left back) · Ctrl+Z/Ctrl+R undo/redo · Ctrl+Q quit.

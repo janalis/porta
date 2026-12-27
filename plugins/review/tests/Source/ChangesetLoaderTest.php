@@ -217,4 +217,14 @@ final class ChangesetLoaderTest extends TestCase
 
         $this->assertSame(['kept'], $answers);
     }
+
+    /** A number nobody answers to is not shown as something else. */
+    public function testAPullRequestThatWasNotFoundIsNotReplacedByTheLocalChanges(): void
+    {
+        $project = $this->repository();
+        $project->commitAll('first');
+        $project->write('a.php', content: "<?php\n2;\n");
+
+        $this->assertSame([null, 'Pull or merge request 42 could not be read'], $this->load($this->loader($project), new Target(TargetKind::Pull, '42')));
+    }
 }

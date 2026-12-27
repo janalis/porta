@@ -178,4 +178,92 @@ final class ReviewCommandTest extends TestCase
         $this->assertSame('Ada Lovelace', $this->reviews()->read('Ada-Lovelace')?->conversation[0]->author, 'signed as they are');
         $this->assertSame('review', LocalReviews::nameFor('…'));
     }
+
+    /** Every form names its target, and the IDE is opened on the project with it. */
+    public function testWhatIsNamedIsOpenedInTheReviewView(): void
+    {
+        $this->project = new TempProject(['a.php' => "x\n", '.gitignore' => ".porta/\n"]);
+        $this->project->initGit('main');
+        $this->project->commitAll('first');
+        $this->project->git('branch', 'topic/one');
+        $this->project->git('branch', 'list');
+        $this->project->git('tag', 'v1');
+        $head = \trim($this->project->git('rev-parse', 'HEAD'));
+
+        $forms = [
+            [[], 'auto:'],
+            [['action' => 'main'], 'branch:main'],
+            [['action' => 'v1'], 'branch:v1'],
+            [['action' => 'topic/one'], 'branch:topic/one'],
+            [['action' => \substr($head, offset: 0, length: 7)], 'commit:'.$head],
+            [['action' => 'HEAD'], 'commit:'.$head],
+            [['action' => '42'], 'pull:42'],
+            [['action' => 'pr', 'words' => ['42']], 'pull:42'],
+            [['action' => 'mr', 'words' => ['7']], 'pull:7'],
+            [['--target' => 'list'], 'branch:list'],
+            [['--target' => $head], 'commit:'.$head],
+        ];
+        foreach ($forms as [$input, $target]) {
+            $this->launched = [];
+            $tester = $this->opening($input);
+            $this->assertSame([[$this->project->dir, ['--plugin=review'], ['PORTA_REVIEW_TARGET' => $target]]], $this->launched, $target);
+            $this->assertSame(3, $tester->getStatusCode(), 'the IDE\'s own exit code');
+        }
+        $this->assertDirectoryDoesNotExist($this->project->path('.porta'), 'looking writes nothing');
+    }
+
+    public function testWhatCannotBeOpenedSaysWhyAndOpensNothing(): void
+    {
+        $this->project = new TempProject(['a.php' => "x\n"]);
+        $this->project->initGit('main');
+        $this->project->commitAll('first');
+        $this->project->git('branch', 'topic/one');
+        $actions = 'list, add, reply, resolve, reopen, comment';
+        $cases = [
+            [['action' => 'topic'], 'Unknown action "topic" — one of '.$actions],
+            [['action' => 'main', 'words' => ['more']], 'Unknown action "main" — one of '.$actions],
+            [['action' => '42', 'words' => ['42']], 'Unknown action "42" — one of '.$actions],
+            [['action' => '--output=x'], 'Unknown action "--output=x" — one of '.$actions],
+            [['action' => 'pr'], 'pr takes the number of a pull or merge request'],
+            [['action' => 'mr', 'words' => ['main']], 'mr takes the number of a pull or merge request'],
+            [['--target' => '<info>gone</info>'], 'No branch or commit "<info>gone</info>"'],
+            [['action' => 'main', '--target' => 'main'], 'Give --target or "main", not both'],
+        ];
+        foreach ($cases as [$input, $message]) {
+            $tester = $this->opening($input);
+            $this->assertSame(1, $tester->getStatusCode(), $message);
+            $this->assertSame('porta review: '.$message, \trim($tester->getErrorOutput()));
+        }
+
+        // A script has no terminal to give it, and must not be left waiting.
+        $this->assertSame(1, $this->opening([], interactive: false)->getStatusCode());
+        $this->assertStringContainsString('an interactive terminal is required', $this->opening(['action' => 'main'], interactive: false)->getErrorOutput());
+        $this->assertSame([], $this->launched);
+    }
+
+    /** @var list<array{string, list<string>, array<string, string>}> what the launcher was asked to open */
+    private array $launched = [];
+
+    /**
+     * The command on a terminal of its own, or on none.
+     *
+     * @param array<string, mixed> $input
+     */
+    private function opening(array $input, bool $interactive = true): CommandTester
+    {
+        $application = new Application();
+        $application->addCommand(new ReviewCommand(
+            $this->project->dir,
+            launch: function (string $root, array $options, array $environment): int {
+                $this->launched[] = [$root, $options, $environment];
+
+                return 3;
+            },
+            isInteractive: static fn (): bool => $interactive,
+        ));
+        $tester = new CommandTester($application->find('review'));
+        $tester->execute($input, ['capture_stderr_separately' => true]);
+
+        return $tester;
+    }
 }

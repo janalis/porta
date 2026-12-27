@@ -749,3 +749,42 @@ names from reflection; the closures were done by hand. Naming made the Behat
 both now use `tests/Support/PngFixture`. The production `@mago-expect`s for a
 literal before a variadic stay: mago still flags those, as unfulfilled-expect
 would say.
+
+## Review starts from the changes, not from the threads (2026-12-28)
+
+**The Review view is a changeset with a review laid over it.** It listed
+threads by file, so a file nobody had commented on was not there, and a branch
+without a review was an empty view. `Model/Changeset` is separate from
+`Review`, which became optional: the branch's review, else what is not
+committed, else the last commit. The model for the look and the keys is
+nkzw-tech/codiff; `o` stays "open in the editor".
+
+**Reading a changeset whole is cheap; drawing it whole is not.** 43 files
+(5,269 lines): git 22 ms, parsing 2 ms, highlighting and drawing everything
+114 ms. 1,626 files (145k lines): 140, 75 and over 700 ms. So one `git diff` for the
+range, a height per section, and rows, colours and paint only for what is on
+screen. With 1,686 files a wheel step then paints in 0.5 ms and a jump to
+another file in 1.3 ms (at most 28); laying the heights out takes 150 ms, 230 under soft
+wrap, once per load. Folding one file re-measures that file alone: 130 ms
+became 0.3.
+
+**A comment is bound to the review it was started on.** Resolved at send time,
+a note begun on local changes would have been posted to a pull request that
+finished loading while it was written. When the two differ, Porta says where it
+would go and sends it only when asked again.
+
+**Viewed marks are not believed from the repository.**
+`.porta/review-viewed.json` is the user's; a branch that commits one could show
+its own changes as read. Git is asked at each load whether it tracks the file,
+under any case, and an unanswered question counts as yes.
+
+**`porta review` hands its target over in an environment variable**, which the
+plugin reads and removes on activation, and the view opens one loop turn after
+`IdeReady`: the restored session takes the focus after that event. The launcher
+three commands needed is `PluginCommand::launchPorta()`; assist's copy had not
+been dropping the restart handoff from the environment. It becomes the IDE
+(`pcntl_exec`) rather than starting one: as a child, the IDE outlived a command
+that was ended, and ran on with nobody at its terminal.
+
+*Re-opens on:* a changeset whose heights take longer to lay out than git takes
+to diff it, measured on a real repository.

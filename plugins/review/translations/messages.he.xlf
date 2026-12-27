@@ -234,6 +234,18 @@
         <source>Test code</source>
         <target>קוד בדיקות</target>
       </trans-unit>
+      <trans-unit id="59">
+        <source>Pull or merge request %number% could not be read</source>
+        <target>לא ניתן היה לקרוא את בקשת המשיכה או המיזוג %number%</target>
+      </trans-unit>
+      <trans-unit id="60">
+        <source>This would go to %review% now — send it again to do that</source>
+        <target>זה יישלח עכשיו אל %review% — יש לשלוח שוב כדי לאשר</target>
+      </trans-unit>
+      <trans-unit id="61">
+        <source>a new local review</source>
+        <target>סקירה מקומית חדשה</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

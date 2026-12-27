@@ -40,7 +40,7 @@ final class ThreadContext
         foreach ($byPath as $path => $on) {
             $path = (string) $path;
             $patch = self::patch(self::linesOf($root, $path), $on);
-            $files[] = new ChangedFile($path, ChangedFile::UNCHANGED, DiffDocument::parse($patch), \hash('xxh128', $patch));
+            $files[] = new ChangedFile($path, ChangedFile::UNCHANGED, DiffDocument::parse($patch), \hash('sha256', $patch));
         }
 
         return $files;

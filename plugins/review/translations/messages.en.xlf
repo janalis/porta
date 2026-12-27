@@ -234,6 +234,18 @@
         <source>Test code</source>
         <target>Test code</target>
       </trans-unit>
+      <trans-unit id="59">
+        <source>Pull or merge request %number% could not be read</source>
+        <target>Pull or merge request %number% could not be read</target>
+      </trans-unit>
+      <trans-unit id="60">
+        <source>This would go to %review% now — send it again to do that</source>
+        <target>This would go to %review% now — send it again to do that</target>
+      </trans-unit>
+      <trans-unit id="61">
+        <source>a new local review</source>
+        <target>a new local review</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

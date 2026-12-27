@@ -18,7 +18,6 @@ return [
         // others through core's agent presence (Event, Workbench).
         'AssistPlugin>Config', // `porta assist` enables the plugin in the copy: the default list, and home
         'AssistPlugin>Event',
-        'AssistPlugin>Install', // `porta assist` opens this very Porta on the copy
         'AssistPlugin>Lsp', // a guest's language server: file URIs spelled as the language servers spell them
         'AssistPlugin>Onboarding', // …with the first-run card marked seen: the host set the project up
         'AssistPlugin>Overlay', // the toast severities its notices pick

@@ -16,6 +16,8 @@ use Porta\ReviewPlugin\Editor\EditorDisplay;
 use Porta\ReviewPlugin\Editor\EditorPublisher;
 use Porta\ReviewPlugin\Local\LocalReviews;
 use Porta\ReviewPlugin\Local\NewReview;
+use Porta\ReviewPlugin\Model\Target;
+use Porta\ReviewPlugin\Model\TargetKind;
 use Porta\ReviewPlugin\ReviewCommands;
 use Porta\ReviewPlugin\ReviewTools;
 use Porta\ReviewPlugin\Source\ChangesetLoader;
@@ -31,6 +33,7 @@ use Porta\Support\PathExecutables;
 use Porta\Workbench\Menu\MenuModel;
 use Porta\Workbench\Menu\MenuSurface;
 use Porta\Workbench\View\ViewServices;
+use Revolt\EventLoop;
 
 /**
  * Code review conversations: a GitHub pull request's or a GitLab merge
@@ -69,6 +72,12 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
         $api->registerSetting('hosts', label: 'Self-hosted forges', kind: 'text', default: '', hint: 'host=github or host=gitlab, comma-separated');
         $api->registerSetting('ghBinary', label: 'gh path', kind: 'text', default: '', hint: 'empty: found on PATH');
         $api->registerSetting('glabBinary', label: 'glab path', kind: 'text', default: '', hint: 'empty: found on PATH');
+
+        // What `porta review` opened this IDE on: read once, and gone before a
+        // shell or a tool started from here could pass it on.
+        $asked = Target::parse((string) getenv(Target::VARIABLE));
+        putenv(Target::VARIABLE);
+        unset($_ENV[Target::VARIABLE], $_SERVER[Target::VARIABLE]);
 
         $root = $api->projectRoot();
         $lane = new ProcessLane();
@@ -121,9 +130,20 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
             };
             $view?->settingChanged();
         });
-        $api->onReady(static function () use ($store, $refresher): void {
+        if (TargetKind::Pull === $asked?->kind) {
+            $sources->pull = (int) $asked->value;
+        }
+        $api->onReady(static function () use ($api, $store, $refresher, $asked, &$view): void {
             $refresher->start();
             $store->refresh();
+            if (null !== $asked) {
+                // Once the loop runs: the session coming back still opens its
+                // files and takes the focus after this.
+                EventLoop::defer(static function () use ($api, $asked, &$view): void {
+                    $api->openView(ReviewViewController::ID);
+                    $view?->openOn($asked);
+                });
+            }
         });
         $api->onShutdown($this->deactivate(...));
 
@@ -165,7 +185,7 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
                 $api,
                 $store,
                 new ChangesetLoader($api, $git, new GitRemote($root, lane: $lane)),
-                new ViewedFiles($root),
+                new ViewedFiles($root, $git),
                 new NewReview($local, $sources, $signature),
                 $list,
                 $reply,

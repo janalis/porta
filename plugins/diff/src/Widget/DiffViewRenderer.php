@@ -59,18 +59,8 @@ final readonly class DiffViewRenderer
     ) {}
 
     /**
-     * The fully decorated line for a body row: rendered, char-selection tinted, cursor/range shaded.
-     *
-     * @param Row $row
-     */
-    public function row(int $rowIndex, array $row, int $width): string
-    {
-        return $this->segment($rowIndex, $row, $width, segment: 0);
-    }
-
-    /**
-     * The $height screen rows of a wrapped body row ({@see DiffRowHeights}),
-     * each decorated as {@see row()} decorates the one.
+     * The $height screen rows of a body row ({@see DiffRowHeights}): one, or
+     * under soft wrap as many as its line takes.
      *
      * @param Row $row
      *
@@ -86,8 +76,13 @@ final readonly class DiffViewRenderer
         return $lines;
     }
 
-    /** @param Row $row */
-    private function segment(int $rowIndex, array $row, int $width, int $segment): string
+    /**
+     * One screen row of a body row, fully decorated: rendered, char-selection
+     * tinted, cursor/range shaded.
+     *
+     * @param Row $row
+     */
+    public function segment(int $rowIndex, array $row, int $width, int $segment): string
     {
         // GitHub's green and red bands — but a row the cursor, a range or a
         // mouse selection is on keeps that shade alone, or the band would

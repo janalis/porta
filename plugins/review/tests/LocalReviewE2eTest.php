@@ -720,4 +720,77 @@ final class LocalReviewE2eTest extends TestCase
             ],
         );
     }
+
+    /** What `porta review` hands over: the view is there once the IDE is, on that range, and nothing started from here inherits it. */
+    public function testTheIdeOpensOnWhatTheCommandNamed(): void
+    {
+        $this->skipWithoutGit();
+        \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH);
+        $project = self::project();
+        $project->write('.gitignore', content: ".porta/\n.porta.json\n");
+        $project->initGit('main');
+        $project->commitAll('first');
+        $project->git('checkout', '-q', '-b', 'topic');
+        $project->write('src/B.php', content: "<?php\n");
+        $project->commitAll('second');
+        \putenv(Target::VARIABLE.'=branch:main');
+
+        try {
+            $this->runIde(
+                $project,
+                $project->path('src/A.php'),
+                [
+                    200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                        $this->assertFalse(\getenv(Target::VARIABLE), 'read once');
+                        $this->awaitPainted($tui, $terminal, needle: 'This branch against main');
+                        $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
+                        $this->await(static fn (): bool => 'src/B.php' === $list->selectedPath(), what: 'the branch\'s file');
+                        $this->assertSame($list, $tui->getFocus());
+                        $tui->handleInput("\x1b");
+                        $this->assertFalse(Services::resolve($ide, ViewRegistry::class)->isOpen('review'), 'Esc is the IDE');
+                    },
+                ],
+            );
+        } finally {
+            \putenv(Target::VARIABLE);
+        }
+    }
+
+    /** A comment meant for a review of one's own does not go to one that turned up while it was written. */
+    public function testACommentIsNotSentToAReviewThatAppearedMeanwhile(): void
+    {
+        $this->skipWithoutGit();
+        \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH);
+        $project = new TempProject(['src/A.php' => "<?php\n\$a = 1;\n", '.porta.json' => self::CONFIG, '.gitignore' => ".porta/\n.porta.json\n"]);
+        $project->initGit();
+        $project->commitAll('first');
+        $project->write('src/A.php', content: "<?php\n\$a = 2;\n");
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
+                    Services::resolve($ide, CommandRegistry::class)->run('review:open');
+                    $this->awaitPainted($tui, $terminal, needle: 'Local changes');
+                    $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
+                    $this->await(static fn (): bool => 'src/A.php' === $list->selectedPath(), what: 'the file');
+                    $tui->handleInput('c');
+                    $tui->handleInput('Note to self');
+
+                    $project->write('.porta/reviews/agent/review.json', content: '{"title":"Theirs"}');
+                    Services::resolve($ide, CommandRegistry::class)->run('review:refresh');
+                    $this->awaitPainted($tui, $terminal, needle: 'Theirs');
+                    $sent = static fn (): array => (array) \glob($project->path('.porta/reviews/*/conversation/*.md'));
+
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'This would go to agent now — send it again to do that');
+                    $this->assertSame([], $sent(), 'nothing written');
+                    $tui->handleInput("\x1b[13;5u"); // the draft is still there, and now it is meant
+                    $this->await(static fn (): bool => [] !== $sent(), what: 'the comment');
+                    $this->assertStringContainsString('/agent/', (string) $sent()[0]);
+                },
+            ],
+        );
+    }
 }

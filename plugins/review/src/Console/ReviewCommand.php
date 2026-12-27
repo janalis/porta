@@ -10,26 +10,42 @@ use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\Comment;
 use Porta\ReviewPlugin\Model\Review;
 use Porta\ReviewPlugin\Model\Side;
+use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Model\Thread;
 use Porta\Support\Files;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Process\Process;
 
 /**
- * `porta review` — local reviews from a shell: what an agent runs to leave a
- * review for the user, and to read back what the user answered in the IDE.
+ * `porta review` — the Review view from a shell, on what its words name
+ * ({@see TargetResolver}); and local reviews from a shell: what an agent runs
+ * to leave a review for the user, and to read back what the user answered.
  *
- * The same files the Review view reads and writes ({@see LocalReviews}), so a
+ * An action's name wins over a branch called the same, which `--target` still
+ * reaches. The view opens in a Porta of its own on this terminal; without a
+ * terminal it is refused, so a script never waits for one.
+ *
+ * Reviews are the same files the Review view reads and writes ({@see LocalReviews}), so a
  * comment added here shows in an open IDE within the poll's two seconds, and a
  * reply typed there is in the next `list`.
  */
 #[AsCommand(
     name: 'review',
-    description: 'Write and read local code reviews — the ones Porta shows beside the code',
+    description: 'Review changes in Porta, or write and read local code reviews',
     help: <<<'HELP'
+        Opens the Review view on what you name — on nothing, on this branch's review, else on
+        what is not committed, else on the last commit:
+
+          <info>porta review</info>                                             this branch, whatever there is to review
+          <info>porta review main</info>                                        what this branch has over another
+          <info>porta review a1b2c3d</info>                                     one commit
+          <info>porta review 42</info>                                          a pull or merge request (also <info>pr 42</info>, <info>mr 42</info>)
+          <info>porta review --target=list</info>                               a branch named like one of the actions below
+
         Local reviews live in <info>.porta/reviews/</info>; the IDE shows them in the Review view
         and on the lines they are about.
 
@@ -43,7 +59,7 @@ use Symfony\Component\Process\Process;
         $PORTA_REVIEW_AUTHOR, else git's user.name. The review is <info>--review</info>, else the newest
         one on disk; a first one is named after its author.
         HELP,
-    usages: ['add src/Cart.php:9 "Use array_sum here." --author=claude', 'reply t20260929T101500 "Done."', 'list --json'],
+    usages: ['main', '42', 'add src/Cart.php:9 "Use array_sum here." --author=claude', 'reply t20260929T101500 "Done."', 'list --json'],
 )]
 final class ReviewCommand extends PluginCommand
 {
@@ -52,10 +68,15 @@ final class ReviewCommand extends PluginCommand
     /**
      * @param string|null               $root  the project; null finds it from the working directory
      * @param (\Closure(): string)|null $stdin what `-` reads; null reads the real stdin
+     * @param (\Closure(string, list<string>, array<string, string>): int)|null $launch opens the IDE on a directory, with these
+     *                                                                                  options and variables, and waits for it; null runs this Porta
+     * @param (\Closure(): bool)|null $isInteractive whether there is a terminal to open it on; null asks the real one
      */
     public function __construct(
         ?string $root = null,
         private readonly ?\Closure $stdin = null,
+        private readonly ?\Closure $launch = null,
+        private readonly ?\Closure $isInteractive = null,
     ) {
         parent::__construct($root);
     }
@@ -63,8 +84,8 @@ final class ReviewCommand extends PluginCommand
     /** @param list<string> $words */
     public function __invoke(
         OutputInterface $output,
-        #[Argument('list, add, reply, resolve, reopen or comment')]
-        string $action,
+        #[Argument('What to review: a branch, a commit, a pull request\'s number — or list, add, reply, resolve, reopen or comment')]
+        ?string $action = null,
         #[Argument('add: FILE:LINE and the message · reply: the thread and the message · resolve/reopen: the thread · comment: the message')]
         array $words = [],
         #[Option('The review to write to or read, by name')]
@@ -75,9 +96,26 @@ final class ReviewCommand extends PluginCommand
         ?string $title = null,
         #[Option('list: as JSON, for a program to read')]
         bool $json = false,
+        #[Option('Review this branch or commit, whatever it is called')]
+        ?string $target = null,
     ): int {
         $errors = self::errors($output);
         $root = $this->projectRoot();
+        $exit = \in_array($action, self::ACTIONS, strict: true) ? $this->act($action, $root, $words, $review, $author, $title, $json, $output) : $this->show($root, $action, $words, $target);
+        if (\is_string($exit)) {
+            $errors->writeln('porta review: '.OutputFormatter::escape($exit));
+        }
+
+        return \is_int($exit) ? $exit : self::FAILURE;
+    }
+
+    /**
+     * Read or write a local review: success, or why not.
+     *
+     * @param list<string> $words
+     */
+    private function act(string $action, string $root, array $words, ?string $review, ?string $author, ?string $title, bool $json, OutputInterface $output): int|string
+    {
         $reviews = new LocalReviews($root);
         $who = $author ?? self::defaultAuthor($root);
         $id = $review ?? $reviews->ids()[0] ?? LocalReviews::nameFor($who);
@@ -90,16 +128,36 @@ final class ReviewCommand extends PluginCommand
             'add' => $this->add($reviews, $root, $id, $who, $words, $output),
             'reply' => $this->write($reviews->append($id, $words[0] ?? '', $who, $this->message(\array_slice($words, offset: 1))), 'No thread "'.($words[0] ?? '').'" in review "'.$id.'"'),
             'resolve', 'reopen' => $this->write($reviews->resolve($id, $words[0] ?? '', 'resolve' === $action), 'No thread "'.($words[0] ?? '').'" in review "'.$id.'"'),
-            'comment' => $this->write($reviews->append($id, LocalReviews::CONVERSATION, $who, $this->message($words)), failure: 'Could not write the comment'),
-            default => 'Unknown action "'.$action.'" — one of '.\implode(', ', self::ACTIONS),
+            default => $this->write($reviews->append($id, LocalReviews::CONVERSATION, $who, $this->message($words)), failure: 'Could not write the comment'),
         };
-        if (null !== $failure) {
-            $errors->writeln('porta review: '.$failure);
 
-            return self::FAILURE;
-        }
+        return $failure ?? self::SUCCESS;
+    }
 
-        return self::SUCCESS;
+    /**
+     * Open the Review view on what $what, or $ref, names: the IDE's exit code,
+     * or why it did not open.
+     *
+     * @param list<string> $words
+     */
+    private function show(string $root, ?string $what, array $words, ?string $ref): int|string
+    {
+        $targets = new TargetResolver($root);
+        $target = match (true) {
+            null !== $ref => null === $what ? $targets->ref($ref) : null,
+            null === $what => new Target(),
+            default => $targets->words($what, $words),
+        };
+        $interactive = $this->isInteractive ?? static fn (): bool => \stream_isatty(\STDIN) && \stream_isatty(\STDOUT);
+
+        return match (true) {
+            null !== $target && $interactive() => ($this->launch ?? self::launchPorta(...))($root, ['--plugin=review'], [Target::VARIABLE => (string) $target]),
+            null !== $target => 'an interactive terminal is required to open the review — '.\implode(', ', self::ACTIONS).' work without one',
+            null !== $ref && null !== $what => 'Give --target or "'.$what.'", not both',
+            null !== $ref => 'No branch or commit "'.$ref.'"',
+            \in_array($what, TargetResolver::PULL_WORDS, strict: true) => $what.' takes the number of a pull or merge request',
+            default => 'Unknown action "'.(string) $what.'" — one of '.\implode(', ', self::ACTIONS),
+        };
     }
 
     /** @param list<string> $words */
