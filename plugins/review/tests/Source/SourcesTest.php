@@ -204,4 +204,27 @@ final class SourcesTest extends TestCase
         $this->assertStringContainsString('url = "https://gitlab.com/api/v4/projects/a%2Fb/merge_requests', $configs[3]);
         $this->assertStringContainsString('PRIVATE-TOKEN: gl-token', $configs[3]);
     }
+
+    public function testAReviewPickedByNameOrAskedForByNumberWinsOverTheProvider(): void
+    {
+        $local = ['.porta/reviews/r/t/thread.json' => '{"path":"a","line":1}', '.porta/reviews/r/t/1--a.md' => 'x'];
+        $this->settings['provider'] = 'github';
+
+        $sources = $this->sources('git@github.com:acme/app.git', $local);
+        $this->assertInstanceOf(GitHubSource::class, $this->resolve($sources));
+        $sources->picked = 'r';
+        $this->assertInstanceOf(LocalSource::class, $this->resolve($sources), 'picked by name');
+        $sources->picked = 'gone';
+        $this->assertInstanceOf(GitHubSource::class, $this->resolve($sources));
+
+        $this->settings['provider'] = 'local';
+        $sources->pull = 42;
+        $this->assertInstanceOf(GitHubSource::class, $this->resolve($sources), 'a number is the forge\'s, whatever is on disk or pinned');
+        $this->project->git('checkout', '-q', '--detach');
+        $this->assertInstanceOf(GitHubSource::class, $this->resolve($sources), 'and needs no branch');
+        $this->settings['provider'] = 'github';
+        $sources->pull = null;
+        $sources->picked = null;
+        $this->assertNull($this->resolve($sources), 'a detached HEAD has no review of its own');
+    }
 }

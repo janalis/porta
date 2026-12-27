@@ -27,6 +27,8 @@ final readonly class GitLabSource implements ReviewSource
     public function __construct(
         private RepoFacts $facts,
         private ForgeTransport $transport,
+        /** the merge request asked for by number, or null for the branch's own */
+        private ?int $number = null,
     ) {}
 
     #[\Override]
@@ -40,6 +42,11 @@ final readonly class GitLabSource implements ReviewSource
             return;
         }
         $project = 'projects/'.\rawurlencode($remote->path);
+        if (null !== $this->number) {
+            $this->read($project, $this->number, $onDone);
+
+            return;
+        }
         $this->transport->request('GET', $project.'/merge_requests?state=opened&per_page=1&source_branch='.\rawurlencode($this->facts->branch), body: null, onDone: function (
             ?Json $list,
             ?string $error,
@@ -51,18 +58,21 @@ final readonly class GitLabSource implements ReviewSource
                 return;
             }
             // The list leaves `diff_refs` out, and a new diff note has to quote them back.
-            $this->transport->request('GET', $project.'/merge_requests/'.$iid, body: null, onDone: function (?Json $mr, ?string $error) use ($project, $iid, $onDone): void {
-                if (null === $mr) {
-                    $onDone(null, $error);
+            $this->read($project, $iid, $onDone);
+        });
+    }
 
-                    return;
-                }
-                $this->transport->request('GET', $project.'/merge_requests/'.$iid.'/discussions?per_page=100', body: null, onDone: static function (?Json $discussions, ?string $error) use (
-                    $mr,
-                    $onDone,
-                ): void {
-                    $onDone(null === $discussions ? null : self::review($mr, $discussions), $error);
-                });
+    /** @param \Closure(?Review, ?string): void $onDone */
+    private function read(string $project, int $iid, \Closure $onDone): void
+    {
+        $this->transport->request('GET', $project.'/merge_requests/'.$iid, body: null, onDone: function (?Json $mr, ?string $error) use ($project, $iid, $onDone): void {
+            if (null === $mr) {
+                $onDone(null, $error);
+
+                return;
+            }
+            $this->transport->request('GET', $project.'/merge_requests/'.$iid.'/discussions?per_page=100', body: null, onDone: function (?Json $discussions, ?string $error) use ($mr, $onDone): void {
+                $onDone(null === $discussions ? null : $this->review($mr, $discussions), $error);
             });
         });
     }
@@ -117,7 +127,7 @@ final readonly class GitLabSource implements ReviewSource
         $this->transport->request($method, $path, $body, static fn (?Json $answer, ?string $error) => $onDone($error));
     }
 
-    private static function review(Json $mr, Json $discussions): Review
+    private function review(Json $mr, Json $discussions): Review
     {
         $head = $mr->at('diff_refs', 'head_sha')->string();
         $threads = [];
@@ -156,6 +166,7 @@ final readonly class GitLabSource implements ReviewSource
             headSha: $head,
             url: $mr->at('web_url')->string(),
             startSha: $mr->at('diff_refs', 'start_sha')->string(),
+            remote: $this->facts->remoteName,
         );
     }
 

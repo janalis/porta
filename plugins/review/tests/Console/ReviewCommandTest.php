@@ -168,4 +168,14 @@ final class ReviewCommandTest extends TestCase
         $this->assertSame(0, $tester->getStatusCode(), 'no project above: the working directory is the project');
         $this->assertDirectoryExists($bare->path('.porta/reviews/x/conversation'));
     }
+
+    public function testAFirstReviewIsNamedAfterAnAuthorWhoseNameHasASpace(): void
+    {
+        $tester = $this->exec(['action' => 'comment', 'words' => ['x'], '--author' => 'Ada Lovelace']);
+
+        $this->assertSame(0, $tester->getStatusCode(), $tester->getErrorOutput());
+        $this->assertSame(['Ada-Lovelace'], $this->reviews()->ids());
+        $this->assertSame('Ada Lovelace', $this->reviews()->read('Ada-Lovelace')?->conversation[0]->author, 'signed as they are');
+        $this->assertSame('review', LocalReviews::nameFor('…'));
+    }
 }

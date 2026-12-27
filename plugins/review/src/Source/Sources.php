@@ -32,6 +32,9 @@ final class Sources
      */
     public ?string $picked = null;
 
+    /** The pull or merge request asked for by its number, whatever branch this is; null for the branch's own. */
+    public ?int $pull = null;
+
     /**
      * @param \Closure(string): (bool|int|string) $setting this plugin's setting by key
      * @param \Closure(): string                   $author  who the user is, for a local reply
@@ -51,8 +54,10 @@ final class Sources
     public function resolve(\Closure $onDone): void
     {
         $provider = SourceKind::tryFrom((string) ($this->setting)('provider'));
-        $local = SourceKind::Local === $provider || (null === $provider && '' !== $this->picked && [] !== $this->local->ids());
-        if ($local) {
+        $ids = $this->local->ids();
+        // One picked by name is meant, whatever `provider` pins.
+        $local = SourceKind::Local === $provider || (null === $provider && '' !== $this->picked && [] !== $ids) || \in_array($this->picked, $ids, strict: true);
+        if ($local && null === $this->pull) {
             $onDone(new LocalSource($this->local, $this->author, fn (): ?string => $this->picked));
 
             return;
@@ -63,11 +68,16 @@ final class Sources
             // still goes only to github.com, gitlab.com or a host named in
             // `hosts` — a global pin must not follow any repository's remote.
             $forge = null === $remote ? null : $this->forgeOf($remote->host);
-            $kind = null === $forge ? null : $provider ?? $forge;
+            $pinned = SourceKind::Local === $provider ? null : $provider;
+            $kind = null === $forge ? null : $pinned ?? $forge;
             $onDone(match (true) {
-                null === $facts || null === $remote => null,
-                SourceKind::GitHub === $kind => new GitHubSource($facts, $this->github($remote)),
-                SourceKind::GitLab === $kind => new GitLabSource($facts, $this->gitlab($remote)),
+                null === $facts,
+                null === $remote,
+                '' === $facts->branch
+                    && null === $this->pull, // a detached HEAD: no branch, no review of it
+                    => null,
+                SourceKind::GitHub === $kind => new GitHubSource($facts, $this->github($remote), $this->pull),
+                SourceKind::GitLab === $kind => new GitLabSource($facts, $this->gitlab($remote), $this->pull),
                 default => null,
             });
         });

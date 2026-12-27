@@ -384,4 +384,25 @@ final class GitRemoteTest extends TestCase
             \putenv('SSH_ASKPASS');
         }
     }
+
+    public function testFetchingCommitsMovesNothingElse(): void
+    {
+        $remote = $this->remotes();
+        $this->advanceOrigin();
+        $head = \trim($this->git($this->clone1, command: 'rev-parse HEAD'));
+        $refs = $this->git($this->clone2, command: 'for-each-ref');
+        \unlink($this->clone2->path('.git/FETCH_HEAD'));
+        $done = null;
+        $remote->fetchCommits('origin', [$head], static function (Outcome $ok) use (&$done): void {
+            $done = $ok;
+        });
+        $this->await(static function () use (&$done): bool {
+            return null !== $done;
+        }, what: 'the fetch');
+
+        $this->assertSame(Outcome::Ok, $done);
+        $this->assertSame('commit', \trim($this->git($this->clone2, 'cat-file -t '.$head)), 'the commit is here');
+        $this->assertSame($refs, $this->git($this->clone2, command: 'for-each-ref'), 'and nothing points at it');
+        $this->assertFileDoesNotExist($this->clone2->path('.git/FETCH_HEAD'));
+    }
 }

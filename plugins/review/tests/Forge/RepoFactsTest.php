@@ -64,13 +64,18 @@ final class RepoFactsTest extends TestCase
 
         $this->assertSame('feature/tidy', $facts?->branch, 'the upstream\'s name, not the local one');
         $this->assertNull($facts?->remote, 'a local path is no forge');
+        $this->assertSame('fork', $facts?->remoteName);
     }
 
-    public function testADetachedHeadHasNoBranchToAskAbout(): void
+    public function testADetachedHeadHasNoBranchToAskAboutButARemoteStill(): void
     {
         $project = $this->repository();
+        $project->git('remote', 'add', 'origin', 'git@github.com:acme/app.git');
         $project->git('checkout', '-q', '--detach');
 
-        $this->assertNull($this->facts($project));
+        $facts = $this->facts($project);
+
+        $this->assertSame(['', 'acme/app', 'origin'], [$facts?->branch, $facts?->remote?->path, $facts?->remoteName]);
+        $this->assertNull($this->facts(new TempProject()), 'outside a repository there is nothing to ask');
     }
 }

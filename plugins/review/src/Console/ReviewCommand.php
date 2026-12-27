@@ -80,7 +80,7 @@ final class ReviewCommand extends PluginCommand
         $root = $this->projectRoot();
         $reviews = new LocalReviews($root);
         $who = $author ?? self::defaultAuthor($root);
-        $id = $review ?? $reviews->ids()[0] ?? LocalReviews::fileSafe($who);
+        $id = $review ?? $reviews->ids()[0] ?? LocalReviews::nameFor($who);
         if (null !== $title) {
             $reviews->describe($id, $title);
         }

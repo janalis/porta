@@ -197,4 +197,19 @@ final class GitLabSourceTest extends TestCase
         $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 2, Side::Old), body: 'Why?', onDone: $done));
         $this->assertSame(2, $this->forge->body(7)['position']['old_line'] ?? null, 'the old side is `old_line`');
     }
+
+    public function testAMergeRequestAskedForByNumberIsReadWithoutLookingItUp(): void
+    {
+        $this->forge = new FakeForge();
+        $source = new GitLabSource(new RepoFacts('', RemoteUrl::parse('git@gitlab.com:acme/app.git'), 'upstream'), $this->forge->transport('gitlab.com'), number: 7);
+        $this->forge->answerFixture('gitlab-merge-request.json')->answerFixture('gitlab-discussions.json');
+
+        [$review] = $this->load($source);
+
+        $this->assertSame(['MR !7', 'upstream'], [$review?->label(), $review?->remote]);
+        $this->assertSame(
+            ['projects/acme%2Fapp/merge_requests/7', 'projects/acme%2Fapp/merge_requests/7/discussions?per_page=100'],
+            \array_map(static fn (array $c): string => $c['argv'][3], $this->forge->calls()),
+        );
+    }
 }

@@ -326,6 +326,14 @@ final readonly class LocalReviews
         return 1 === \preg_match('/^\w[A-Za-z0-9._-]*$/', $name);
     }
 
+    /** The review a first comment by $author starts: named after them, in the characters a review's name may have. */
+    public static function nameFor(string $author): string
+    {
+        $name = \trim(\preg_replace('/[^A-Za-z0-9._-]+/', replacement: '-', subject: $author) ?? '', characters: '.-');
+
+        return '' === $name ? 'review' : $name;
+    }
+
     /** An author, or a review's name, as a file-name part: no separator, no dot-file, never empty. */
     public static function fileSafe(string $author): string
     {

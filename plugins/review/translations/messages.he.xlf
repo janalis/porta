@@ -114,6 +114,26 @@
         <source> S show-resolved </source>
         <target> S show-resolved </target>
       </trans-unit>
+      <trans-unit id="29">
+        <source>This project is not a git repository</source>
+        <target>הפרויקט הזה אינו מאגר git</target>
+      </trans-unit>
+      <trans-unit id="30">
+        <source>Local changes</source>
+        <target>שינויים מקומיים</target>
+      </trans-unit>
+      <trans-unit id="31">
+        <source>The commits under review are not here, and could not be fetched: %reason%</source>
+        <target>הקומיטים שבסקירה אינם כאן, ולא ניתן היה להביא אותם: %reason%</target>
+      </trans-unit>
+      <trans-unit id="32">
+        <source>This branch against %ref%</source>
+        <target>הענף הזה מול %ref%</target>
+      </trans-unit>
+      <trans-unit id="33">
+        <source>git could not read %range%</source>
+        <target>git לא הצליח לקרוא את %range%</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

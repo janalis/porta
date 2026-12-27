@@ -114,6 +114,26 @@
         <source> S show-resolved </source>
         <target> S show-resolved </target>
       </trans-unit>
+      <trans-unit id="29">
+        <source>This project is not a git repository</source>
+        <target>Dieses Projekt ist kein Git-Repository</target>
+      </trans-unit>
+      <trans-unit id="30">
+        <source>Local changes</source>
+        <target>Lokale Änderungen</target>
+      </trans-unit>
+      <trans-unit id="31">
+        <source>The commits under review are not here, and could not be fetched: %reason%</source>
+        <target>Die zu prüfenden Commits sind nicht hier und konnten nicht geholt werden: %reason%</target>
+      </trans-unit>
+      <trans-unit id="32">
+        <source>This branch against %ref%</source>
+        <target>Dieser Branch gegenüber %ref%</target>
+      </trans-unit>
+      <trans-unit id="33">
+        <source>git could not read %range%</source>
+        <target>git konnte %range% nicht lesen</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

@@ -101,6 +101,18 @@ final readonly class GitRemote
         $this->run(['pull', '--ff-only'], $onDone);
     }
 
+    /**
+     * Bring $commits here and nothing else: no branch, no tag and no
+     * FETCH_HEAD moves — for reading a pull request nobody checked out.
+     *
+     * @param list<string>                    $commits full hashes
+     * @param callable(Outcome, string): void $onDone
+     */
+    public function fetchCommits(string $remote, array $commits, callable $onDone): void
+    {
+        $this->run(['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', $remote, ...$commits], $onDone);
+    }
+
     /** Integrate the diverged remote branch by rebasing local commits on top. @param callable(Outcome, string): void $onDone */
     public function pullRebase(callable $onDone): void
     {

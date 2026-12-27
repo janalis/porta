@@ -29,6 +29,8 @@ final readonly class GitHubSource implements ReviewSource
     public function __construct(
         private RepoFacts $facts,
         private ForgeTransport $transport,
+        /** the pull request asked for by number, or null for the branch's own */
+        private ?int $number = null,
     ) {}
 
     #[\Override]
@@ -41,9 +43,14 @@ final readonly class GitHubSource implements ReviewSource
 
             return;
         }
+        [$declared, $open, $close] = null === $this->number
+            ? ['$branch: String!', 'pullRequests(headRefName: $branch, states: [OPEN], first: 1, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes {', '} }']
+            : ['$number: Int!', 'pullRequest(number: $number) {', '}'];
         $query =
-            'query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) {'
-            .' pullRequests(headRefName: $branch, states: [OPEN], first: 1, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes {'
+            'query($owner: String!, $name: String!, '
+            .$declared
+            .') { repository(owner: $owner, name: $name) { '
+            .$open
             .' id number title url baseRefOid headRefOid '
             .self::AUTHOR
             .' comments(first: 100) { nodes { '
@@ -51,12 +58,20 @@ final readonly class GitHubSource implements ReviewSource
             .' } }'
             .' reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine diffSide comments(first: 100) { nodes { '
             .self::COMMENT
-            .' } } } }'
-            .' } } } }';
-        $this->graphql($query, ['owner' => $remote->owner(), 'name' => $remote->name(), 'branch' => $this->facts->branch], static function (?Json $data, ?string $error) use ($onDone): void {
-            $pr = $data?->at('repository', 'pullRequests', 'nodes', 0);
-            $onDone(null !== $pr && $pr->isArray() ? self::review($pr) : null, $error);
-        });
+            .' } } } } '
+            .$close
+            .' } }';
+        $this->graphql(
+            $query,
+            ['owner' => $remote->owner(), 'name' => $remote->name(), ...(null === $this->number ? ['branch' => $this->facts->branch] : ['number' => $this->number])],
+            function (
+                ?Json $data,
+                ?string $error,
+            ) use ($onDone): void {
+                $pr = null === $this->number ? $data?->at('repository', 'pullRequests', 'nodes', 0) : $data?->at('repository', 'pullRequest');
+                $onDone(null !== $pr && $pr->isArray() ? $this->review($pr) : null, $error);
+            },
+        );
     }
 
     #[\Override]
@@ -112,7 +127,7 @@ final readonly class GitHubSource implements ReviewSource
     }
 
     /**
-     * @param array<string, string>          $variables
+     * @param array<string, int|string>      $variables
      * @param \Closure(?Json, ?string): void $onDone the `data` object
      */
     private function graphql(string $query, array $variables, \Closure $onDone): void
@@ -122,7 +137,7 @@ final readonly class GitHubSource implements ReviewSource
         });
     }
 
-    private static function review(Json $pr): Review
+    private function review(Json $pr): Review
     {
         $threads = [];
         foreach ($pr->at('reviewThreads', 'nodes')->list() as $node) {
@@ -153,6 +168,7 @@ final readonly class GitHubSource implements ReviewSource
             headSha: $pr->at('headRefOid')->string(),
             url: $pr->at('url')->string(),
             handle: (string) $pr->at('id')->string(),
+            remote: $this->facts->remoteName,
         );
     }
 

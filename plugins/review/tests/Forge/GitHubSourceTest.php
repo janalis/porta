@@ -188,4 +188,21 @@ final class GitHubSourceTest extends TestCase
         $this->assertSame('RIGHT', $this->forge->body(1)['side']);
         $this->assertSame('Unprocessable', $error, 'a refused write says why');
     }
+
+    public function testAPullRequestAskedForByNumberIsReadWhateverTheBranch(): void
+    {
+        $this->forge = new FakeForge();
+        $source = new GitHubSource(new RepoFacts('', RemoteUrl::parse('git@github.com:acme/app.git'), 'upstream'), $this->forge->transport(), number: 42);
+        $this->forge->answerJson(['data' => ['repository' => ['pullRequest' => ['number' => 42, 'title' => 'Theirs']]]]);
+
+        $review = $this->load($source);
+
+        $this->assertSame(['PR #42', 'Theirs', 'upstream'], [$review?->label(), $review?->title, $review?->remote]);
+        $body = $this->forge->body(0);
+        $this->assertSame(['owner' => 'acme', 'name' => 'app', 'number' => 42], $body['variables']);
+        $this->assertIsString($body['query']);
+        $this->assertStringContainsString('query($owner: String!, $name: String!, $number: Int!)', $body['query']);
+        $this->assertStringContainsString('pullRequest(number: $number)', $body['query']);
+        $this->assertSame(\substr_count($body['query'], needle: '{'), \substr_count($body['query'], needle: '}'), 'every brace closed');
+    }
 }

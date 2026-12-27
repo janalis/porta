@@ -32,6 +32,8 @@ final readonly class Review
         public ?string $startSha = null,
         /** the source's own handle for the review — GitHub's node id; '' when the id is enough */
         public string $handle = '',
+        /** the git remote its commits are fetched from when they are not here; '' for a local review */
+        public string $remote = '',
     ) {}
 
     public function label(): string
