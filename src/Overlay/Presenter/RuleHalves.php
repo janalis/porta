@@ -289,23 +289,27 @@ final readonly class RuleHalves
         /** @var array<string, array{row: int, col: int, above?: string, below?: string, bar?: string}> $beside the cells over and under an opened one, the tab cells whose halves they take, and the bar's colour where it holds a bar's half */
         $beside = [];
         for ($row = $strip->row; $row < ($strip->row + $strip->rows) && \array_key_exists($row, $lines); ++$row) {
-            $drawn = \array_filter(
-                \range(start: 0, end: AnsiUtils::visibleWidth($lines[$row]) - 1),
-                static fn (int $col): bool => $logical($row, $col) >= $strip->col && $logical($row, $col) < ($strip->col + $strip->columns),
-            );
-            if ([] === $drawn) {
+            $inStrip = static function (int $col) use ($logical, $row, $strip): bool {
+                $laid = $logical($row, $col);
+
+                return $laid >= $strip->col && $laid < ($strip->col + $strip->columns);
+            };
+            $columns = \range(start: 0, end: AnsiUtils::visibleWidth($lines[$row]) - 1);
+            $first = \array_find($columns, $inStrip);
+            if (null === $first) {
                 continue;
             }
-            foreach ([[\min($drawn) - 1, \min($drawn)], [\max($drawn) + 1, \max($drawn)]] as [$side, $end]) {
+            $last = \array_find(\array_reverse($columns), $inStrip) ?? $first;
+            foreach ([[$first - 1, $first], [$last + 1, $last]] as [$side, $end]) {
+                // Asked first, and alone: a slice walks the row from its start,
+                // and a side strip asks this of every row on every frame.
+                if (Glyphs::PANE_DIVIDER !== $glyph($row, $side)) {
+                    continue;
+                }
                 // A tab's own row: a gap between two shaded tabs is shaded too, but is no tab.
                 $cell = AnsiText::columnsFrom($lines[$row], $end, length: 1);
                 $state = self::state(self::lead($cell));
-                if (
-                    Glyphs::PANE_DIVIDER !== $glyph($row, $side)
-                    || \in_array($glyph($row, $end), $halves, strict: true)
-                    || (null === $state['bg'] && !$state['reverse'])
-                    || [] !== self::surfaces($floating, $row, $side)
-                ) {
+                if (\in_array(AnsiUtils::stripAnsiCodes($cell), $halves, strict: true) || (null === $state['bg'] && !$state['reverse']) || [] !== self::surfaces($floating, $row, $side)) {
                     continue;
                 }
                 $spans[] = ['row' => $row, 'col' => $side, 'width' => 1, 'segment' => self::lead($cell)." \x1b[0m"];
