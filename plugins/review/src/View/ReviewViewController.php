@@ -13,6 +13,7 @@ use Porta\ReviewPlugin\Model\Changeset;
 use Porta\ReviewPlugin\Model\Review;
 use Porta\ReviewPlugin\Model\Side;
 use Porta\ReviewPlugin\Model\Target;
+use Porta\ReviewPlugin\Model\TargetKind;
 use Porta\ReviewPlugin\Model\Thread;
 use Porta\ReviewPlugin\Source\ChangesetLoader;
 use Porta\ReviewPlugin\Source\ReviewSource;
@@ -113,7 +114,7 @@ final class ReviewViewController implements ContributedView
             ->bind('resolve', fn (string $path, ?Anchor $anchor, ?Thread $thread) => $this->toggleResolved($thread))
             ->bind('comment', $this->comment(...))
             ->bind('open', fn (string $path, ?Anchor $anchor, ?Thread $thread) => $this->openInEditor($path, $anchor ?? $thread?->anchor))
-            ->bind('refresh', fn () => $this->store->refresh())
+            ->bind('refresh', $this->reload(...))
             ->onToggle('toggle_resolved', fn () => $this->flip('showResolved'))
             ->onToggle('toggle_split', fn () => $this->flip('diffSplit'))
             ->onSection(static function (string $path) use ($list): void {
@@ -232,6 +233,19 @@ final class ReviewViewController implements ContributedView
         }
         if ($changed) {
             $this->show();
+            // A review still being looked for is what the files are read for: its answer reads them.
+            if ($target->isRange() || !$this->store->loading) {
+                $this->load();
+            }
+        }
+    }
+
+    /** The user asks for all of it again: the review, and the changes it does not read by itself. */
+    public function reload(): void
+    {
+        $this->loader->retry();
+        $this->store->refresh();
+        if ($this->open && $this->asked->isRange()) {
             $this->load();
         }
     }
@@ -264,7 +278,11 @@ final class ReviewViewController implements ContributedView
     /** A file of the project was written, or git moved: read the changes again when they are the working copy's. */
     public function workingTreeChanged(): void
     {
-        if ($this->open && !$this->store->loading && !$this->asked->isRange() && (null === $this->store->review || true === $this->changeset?->live)) {
+        $moves = match (true) {
+            $this->asked->isRange() => TargetKind::Branch === $this->asked->kind, // a commit stays what it is
+            default => !$this->store->loading && (null === $this->store->review || true === $this->changeset?->live),
+        };
+        if ($this->open && $moves) {
             $this->load();
         }
     }
@@ -285,9 +303,12 @@ final class ReviewViewController implements ContributedView
 
     private function storeChanged(): void
     {
-        // A reply to a thread the reload took away has nowhere to go any more.
+        // A reply to a thread the reload took away has nowhere to go any more —
+        // unless the reload failed, or the reply is being typed: the keys would
+        // land on the files mid-word. Sending it then says what is wrong.
         $thread = $this->target?->thread;
-        if (null !== $thread && !$this->store->loading && null === $this->store->review?->thread($thread->id)) {
+        $settled = !$this->store->loading && null === $this->store->error;
+        if (null !== $thread && $settled && '' === \trim($this->reply->text()) && null === $this->store->review?->thread($thread->id)) {
             $this->dropTarget();
         }
         if (!$this->open) {
@@ -320,11 +341,13 @@ final class ReviewViewController implements ContributedView
             $review->threads ?? [],
             fn (Thread $thread): bool => $showResolved || !$thread->resolved || $thread->id === $this->unhidden,
         ));
+        $threads = true === $this->changeset?->live ? ThreadContext::whereTheyAre($this->api->projectRoot(), $threads) : $threads;
         $changeset = $this->changeset?->with(ThreadContext::files($this->api->projectRoot(), $this->changeset, $threads));
+        $byFile = $changeset?->byFile($threads) ?? [];
         $viewed = null === $changeset ? [] : $this->viewed->of($changeset);
         $sections = null === $review || null === $changeset ? [] : [new ReviewSection(null, conversation: $review->conversation)];
         foreach ($changeset->files ?? [] as $file) {
-            $on = \array_values(\array_filter($threads, static fn (Thread $thread): bool => $file->path === $thread->anchor->path));
+            $on = $byFile[$file->path] ?? [];
             \usort($on, static fn (Thread $a, Thread $b): int => $a->anchor->line <=> $b->anchor->line);
             $sections[] = new ReviewSection($file, $on, viewed: \in_array($file->path, $viewed, strict: true));
         }
@@ -471,21 +494,30 @@ final class ReviewViewController implements ContributedView
         return $this->store->review?->label() ?? '';
     }
 
+    /** Whether what is written cannot go where it was meant to, as things are; said, and the box keeps it. */
+    private function heldBack(ReplyTarget $target): bool
+    {
+        $review = $this->destination();
+        // The review could not be read just now: what is written waits for it.
+        $why = '' === $review && '' !== $target->review ? $this->store->error : null;
+        if (null === $why && $review !== $target->review) {
+            // Said, and sent only when asked again: a pull request that loaded
+            // while a note to oneself was being written is no place for it.
+            $this->target = $target->of($review);
+            $why = $this->api->trans('This would go to %review% now — send it again to do that', ['%review%' => '' === $review ? $this->api->trans('a new local review') : $review]);
+        }
+        if (null !== $why) {
+            $this->api->notify($why, $this->target === $target ? ToastSeverity::Error : ToastSeverity::Warn, seconds: 6.0);
+        }
+
+        return null !== $why;
+    }
+
     private function send(string $body): void
     {
         $target = $this->target;
         \assert(null !== $target, description: 'the box is there, and so submits, only while it has a target');
-        $review = $this->destination();
-        if ($review !== $target->review) {
-            // Said, and sent only when asked again: a pull request that loaded
-            // while a note to oneself was being written is no place for it.
-            $this->target = $target->of($review);
-            $this->api->notify(
-                $this->api->trans('This would go to %review% now — send it again to do that', ['%review%' => '' === $review ? $this->api->trans('a new local review') : $review]),
-                ToastSeverity::Warn,
-                seconds: 6.0,
-            );
-
+        if ($this->heldBack($target)) {
             return;
         }
         $sent = function (?string $error) use ($body, $target): void {
@@ -505,6 +537,7 @@ final class ReviewViewController implements ContributedView
             $error = $this->newReview->start($target->anchor, $body);
             $sent($error);
             if (null === $error) {
+                $this->follow();
                 $this->store->refresh();
             }
 
@@ -540,8 +573,16 @@ final class ReviewViewController implements ContributedView
         if ('' === $path) {
             return;
         }
+        $file = \rtrim($this->api->projectRoot(), characters: '/').'/'.$path;
+        if (!\is_file($file)) {
+            $this->api->notify($this->api->trans('This file is not in the project'), ToastSeverity::Warn);
+
+            return;
+        }
         $this->close();
-        $this->api->openFile(\rtrim($this->api->projectRoot(), characters: '/').'/'.$path);
-        $this->api->jumpTo(null === $anchor || Side::Old === $anchor->side ? 0 : \max(0, $anchor->line - 1));
+        $this->api->openFile($file);
+        if (Side::New === $anchor?->side) {
+            $this->api->jumpTo(\max(0, $anchor->line - 1));
+        }
     }
 }

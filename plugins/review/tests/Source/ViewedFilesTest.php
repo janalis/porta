@@ -116,4 +116,18 @@ final class ViewedFilesTest extends TestCase
             $this->assertTrue($this->viewed($project)->mark($changeset, $file, viewed: true), 'the user\'s own again');
         }
     }
+
+    /** Tracked under another name and reached through a link, the marks are the repository's all the same. */
+    public function testMarksBehindACommittedLinkAreNotBelieved(): void
+    {
+        $file = self::file('a', fingerprint: '1');
+        $project = $this->repository(['kept/review-viewed.json' => '{"local": {"a": "1"}}']);
+        \symlink('kept', $project->path('.porta'));
+        $project->commitAll('marked');
+
+        $viewed = $this->viewed($project);
+
+        $this->assertSame([], $viewed->of(new Changeset('local', 'x', [$file])));
+        $this->assertFalse($viewed->mark(new Changeset('local', 'x', [$file]), $file, viewed: true));
+    }
 }

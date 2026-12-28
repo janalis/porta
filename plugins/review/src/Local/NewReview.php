@@ -29,6 +29,7 @@ final readonly class NewReview
         $written = null === $anchor ? $this->reviews->append($id, LocalReviews::CONVERSATION, $author, $body) : null !== $this->reviews->open($id, $anchor, $author, $body);
         if ($written) {
             $this->sources->picked = $id;
+            $this->sources->pull = null;
         }
 
         return $written ? null : 'Could not write the comment';

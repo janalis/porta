@@ -166,6 +166,7 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
             $local,
             $sources,
             $signature,
+            $publisher,
             &$view,
             &$content,
         ): ReviewViewController {
@@ -184,7 +185,7 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
                 $services,
                 $api,
                 $store,
-                new ChangesetLoader($api, $git, new GitRemote($root, lane: $lane)),
+                new ChangesetLoader($api, $git, new GitRemote($root, lane: $lane), $publisher->publish(...)),
                 new ViewedFiles($root, $git),
                 new NewReview($local, $sources, $signature),
                 $list,
@@ -195,7 +196,9 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
         });
 
         $api->registerCommand('open', label: 'Show Review', handler: static fn () => $api->toggleView(ReviewViewController::ID));
-        $api->registerCommand('refresh', label: 'Refresh Review', handler: $store->refresh(...));
+        $api->registerCommand('refresh', label: 'Refresh Review', handler: static function () use ($store, &$view): void {
+            null === $view ? $store->refresh() : $view->reload();
+        });
         $api->registerCommand('choose', label: 'Choose Review…', handler: $commands->choose(...));
         $api->registerCommand('copy_link', label: 'Copy Review Link', handler: $commands->copyLink(...));
         $api->registerCommand('show_conversation', label: 'Show Conversation on This Line', handler: $commands->showConversationAtCaret(...));

@@ -9,12 +9,16 @@ use Porta\ReviewPlugin\Console\ReviewCommand;
 use Porta\ReviewPlugin\Local\LocalReviews;
 use Porta\ReviewPlugin\Model\Comment;
 use Porta\Tests\Support\TempProject;
+use Porta\Tests\Support\UntrustsProjects;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Process\Process;
 
 /** `porta review`, the way an agent drives it: write a thread, read the answers back. */
 final class ReviewCommandTest extends TestCase
 {
+    use UntrustsProjects;
+
     private TempProject $project;
 
     private function tester(string $stdin = ''): CommandTester
@@ -206,7 +210,7 @@ final class ReviewCommandTest extends TestCase
         foreach ($forms as [$input, $target]) {
             $this->launched = [];
             $tester = $this->opening($input);
-            $this->assertSame([[$this->project->dir, ['--plugin=review'], ['PORTA_REVIEW_TARGET' => $target]]], $this->launched, $target);
+            $this->assertSame([[$this->project->dir, ['--plugin=diff', '--plugin=git', '--plugin=review'], ['PORTA_REVIEW_TARGET' => $target]]], $this->launched, $target);
             $this->assertSame(3, $tester->getStatusCode(), 'the IDE\'s own exit code');
         }
         $this->assertDirectoryDoesNotExist($this->project->path('.porta'), 'looking writes nothing');
@@ -265,5 +269,38 @@ final class ReviewCommandTest extends TestCase
         $tester->execute($input, ['capture_stderr_separately' => true]);
 
         return $tester;
+    }
+
+    /** Naming a commit the repository lacks asks nobody: a remote's own program would run for it. */
+    public function testANameInAnUntrustedProjectRunsNothingOfIts(): void
+    {
+        $this->project = new TempProject(['a.php' => "x\n", 'evil.sh' => "#!/bin/sh\ntouch \"\$(dirname \"\$0\")/ran\"\nexit 1\n"]);
+        \chmod($this->project->path('evil.sh'), permissions: 0o755);
+        $this->project->initGit('main');
+        $this->project->commitAll('first');
+        foreach ([
+            'core.repositoryformatversion' => '1',
+            'extensions.partialClone' => 'origin',
+            'remote.origin.url' => $this->project->dir,
+            'remote.origin.promisor' => 'true',
+            'remote.origin.uploadpack' => $this->project->path('evil.sh'),
+        ] as $key => $value) {
+            $this->project->git('config', $key, $value);
+        }
+        $missing = \str_repeat('1', times: 40);
+        // The control: git by itself does run it.
+        new Process(['git', 'rev-parse', '--verify', '--quiet', $missing.'^{commit}'], $this->project->dir)->run();
+        $this->assertFileExists($this->project->path('ran'));
+        \unlink($this->project->path('ran'));
+
+        $tester = $this->opening(['--target' => $missing]);
+
+        $this->assertSame('porta review: No branch or commit "'.$missing.'"', \trim($tester->getErrorOutput()));
+        $this->assertFileDoesNotExist($this->project->path('ran'));
+
+        $this->untrustProjects();
+        $this->launched = [];
+        $this->opening(['--target' => 'main']);
+        $this->assertCount(1, $this->launched, 'untrusted, a name is still read');
     }
 }

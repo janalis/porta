@@ -11,6 +11,7 @@ use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\ChangedFile;
 use Porta\ReviewPlugin\Model\Changeset;
 use Porta\ReviewPlugin\Model\Comment;
+use Porta\ReviewPlugin\Model\Side;
 use Porta\ReviewPlugin\Model\Thread;
 use Porta\ReviewPlugin\Source\ThreadContext;
 use Porta\Tests\Support\TempProject;
@@ -52,5 +53,21 @@ final class ThreadContextTest extends TestCase
         $this->assertSame([ChangedFile::UNCHANGED, 0, 0], [$files[0]->status, $files[0]->added, $files[0]->deleted]);
         $this->assertCount(5, $changeset->with($files)->files);
         $this->assertSame($changeset, $changeset->with([]));
+    }
+
+    public function testAThreadStandsOnTheLineItsTextIsOnInTheWholeFile(): void
+    {
+        $lines = \array_map(static fn (int $n): string => 0 === ($n % 10) ? '}' : 'line '.$n, \range(start: 1, end: 60));
+        $project = new TempProject(['a.php' => \implode("\n", $lines)."\n"]);
+        $at = static fn (Thread $thread): int => ThreadContext::whereTheyAre($project->dir, [$thread])[0]->anchor->line;
+
+        $this->assertSame(41, $at(self::thread('a.php', line: 39, text: '  line 41')), 'moved');
+        $this->assertSame(50, $at(self::thread('a.php', line: 50, text: '}')), 'one of many, and where it was');
+        $this->assertSame(7, $at(self::thread('a.php', line: 7, text: 'gone')), 'its text is gone');
+        $this->assertSame(7, $at(self::thread('a.php', line: 7)), 'no text to go by');
+        $old = new Thread('o', new Anchor('a.php', 39, Side::Old, 'line 41'), [new Comment('a', 'b')], resolved: true, outdated: true);
+        $this->assertSame($old, ThreadContext::whereTheyAre($project->dir, [$old])[0], 'the old side is not in the working copy');
+        $moved = ThreadContext::whereTheyAre($project->dir, [new Thread('n', new Anchor('a.php', 39, lineText: 'line 41'), [new Comment('a', 'b')], resolved: true, outdated: true)])[0];
+        $this->assertEquals(new Thread('n', new Anchor('a.php', 41, lineText: 'line 41'), [new Comment('a', 'b')], resolved: true, outdated: true), $moved, 'the same thread otherwise');
     }
 }

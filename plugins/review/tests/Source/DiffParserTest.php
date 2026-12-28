@@ -98,4 +98,31 @@ final class DiffParserTest extends TestCase
         $this->assertCount(1, $file->diff->hunks);
         $this->assertCount(1, $file->diff->hunks[0]->lines, 'no blank line stands for the empty half');
     }
+
+    /** A record git wrote no patch for — a textconv that hides the change — does not take the next file's. */
+    public function testAFileWithNoPatchLeavesTheNextOneItsOwn(): void
+    {
+        $record = static fn (string $path): string => ":100644 100644 abc def M\0".$path."\0";
+        $patch = static fn (string $path): string => 'diff --git a/'.$path.' b/'.$path."\nindex abc..def 100644\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-x\n+".$path."\n";
+
+        $files = self::byPath($record('a b/f').$record('t.dat').$record('z')."\0".$patch('a b/f').$patch('z'));
+
+        $this->assertSame([], $files['t.dat']->diff->hunks);
+        $this->assertSame(['a b/f', 'z'], [$files['a b/f']->diff->hunks[0]->lines[1]->text, $files['z']->diff->hunks[0]->lines[1]->text]);
+        $this->assertContains('--no-textconv', DiffParser::OPTIONS);
+    }
+
+    /** git quotes a name it finds unusual, on either side; the patch is still that file's. */
+    public function testAQuotedNameKeepsItsPatch(): void
+    {
+        $raw =
+            ":100644 100644 abc def M\0\"q\0:100644 100644 abc def R090\0plain\0\"new\0:100644 100644 abc def R090\0\"old\0named\0\0"
+            ."diff --git \"a/\\\"q\" \"b/\\\"q\"\n@@ -1 +1 @@\n-x\n+one\n"
+            ."diff --git a/plain \"b/\\\"new\"\n@@ -1 +1 @@\n-x\n+two\n"
+            ."diff --git \"a/\\\"old\" b/named\n@@ -1 +1 @@\n-x\n+three\n";
+
+        $files = self::byPath($raw);
+
+        $this->assertSame(['three', 'one', 'two'], [$files['named']->diff->hunks[0]->lines[1]->text, $files['"q']->diff->hunks[0]->lines[1]->text, $files['"new']->diff->hunks[0]->lines[1]->text]);
+    }
 }

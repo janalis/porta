@@ -7,6 +7,7 @@ namespace Porta\ReviewPlugin\Source;
 use Porta\GitPlugin\Process\GitProcessRunner;
 use Porta\ReviewPlugin\Model\ChangedFile;
 use Porta\ReviewPlugin\Model\Changeset;
+use Porta\Support\Files;
 use Porta\Support\JsonFile;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -46,7 +47,8 @@ final class ViewedFiles
     public function check(\Closure $then): void
     {
         $this->git->runStatus(['--no-literal-pathspecs', '--icase-pathspecs', 'ls-files', '--', self::FILE], function (int $code, string $tracked) use ($then): void {
-            $this->ours = 0 === $code && '' === $tracked;
+            // Behind a link git answers for the link, not for what it leads to.
+            $this->ours = 0 === $code && '' === $tracked && !Files::throughLink($this->root, $this->path());
             $then();
         });
     }

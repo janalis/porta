@@ -7,11 +7,15 @@ namespace Porta\ReviewPlugin\Tests\Model;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\DiffPlugin\DiffDocument;
+use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\ChangedFile;
 use Porta\ReviewPlugin\Model\Changeset;
+use Porta\ReviewPlugin\Model\Comment;
 use Porta\ReviewPlugin\Model\FileGroup;
+use Porta\ReviewPlugin\Model\Side;
 use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Model\TargetKind;
+use Porta\ReviewPlugin\Model\Thread;
 
 final class ChangesetTest extends TestCase
 {
@@ -59,5 +63,26 @@ final class ChangesetTest extends TestCase
             $this->assertNull(Target::parse($text), $text);
         }
         $this->assertSame([false, true, true, false], \array_map(static fn (TargetKind $kind): bool => new Target($kind, '1')->isRange(), TargetKind::cases()));
+    }
+
+    /** GitLab names a removed line of a renamed file by the name the file had. */
+    public function testAThreadOnARenamedFilesOldSideIsThatFiles(): void
+    {
+        $empty = DiffDocument::parse('');
+        $changeset = new Changeset('k', 't', [new ChangedFile('new.php', 'R', $empty, oldPath: 'old.php'), new ChangedFile('9', 'M', $empty)]);
+        $thread = static fn (string $id, string $path, Side $side): Thread => new Thread($id, new Anchor($path, 1, $side), [new Comment('a', 'b')]);
+
+        $by = $changeset->byFile([
+            $thread('was', path: 'old.php', side: Side::Old),
+            $thread('is', path: 'new.php', side: Side::New),
+            $thread('other', path: 'old.php', side: Side::New),
+            $thread('nine', path: '9', side: Side::New),
+        ]);
+
+        $this->assertSame(
+            ['new.php' => ['was', 'is'], 9 => ['nine']],
+            \array_map(static fn (array $on): array => \array_map(static fn (Thread $t): string => $t->id, $on), $by),
+            'a new line of old.php is another file\'s',
+        );
     }
 }

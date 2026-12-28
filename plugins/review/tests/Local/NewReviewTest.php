@@ -22,7 +22,10 @@ final class NewReviewTest extends TestCase
         $sources = new Sources($project->dir, new GitProcessRunner($project->dir), new ProcessLane(), $reviews, static fn (): string => '', static fn (): string => '', static fn (): ?string => null);
         $new = new NewReview($reviews, $sources, static fn (): string => 'Ada Lovelace');
 
+        $sources->pull = 42; // one that could not be read
+
         $this->assertNull($new->start(new Anchor('a.php', 3, lineText: 'x'), body: 'Why?'));
+        $this->assertNull($sources->pull, 'or the new review would not be the one shown');
         $this->assertNull($new->start(null, body: 'Overall fine.'));
 
         $this->assertSame('Ada-Lovelace', $sources->picked);

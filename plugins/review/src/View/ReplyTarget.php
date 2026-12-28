@@ -39,8 +39,9 @@ final readonly class ReplyTarget
         return new self(null, null, $review);
     }
 
+    /** The same words for another review: onto the line, for the thread is not one of its own. */
     public function of(string $review): self
     {
-        return new self($this->thread, $this->anchor, $review);
+        return new self(null, $this->anchor ?? $this->thread?->anchor, $review);
     }
 }

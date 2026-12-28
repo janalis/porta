@@ -22,6 +22,11 @@ final readonly class Thread
         public bool $outdated = false,
     ) {}
 
+    public function at(Anchor $anchor): self
+    {
+        return new self($this->id, $anchor, $this->comments, $this->resolved, $this->outdated);
+    }
+
     public function first(): Comment
     {
         return $this->comments[0];

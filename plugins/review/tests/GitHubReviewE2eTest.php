@@ -10,8 +10,10 @@ use Porta\Editor\BufferService;
 use Porta\Editor\OpenFocus;
 use Porta\Ide;
 use Porta\ReviewPlugin\Model\Target;
+use Porta\ReviewPlugin\Model\TargetKind;
 use Porta\ReviewPlugin\Tests\Support\FakeForge;
 use Porta\ReviewPlugin\Tests\Support\UsesFakeForge;
+use Porta\ReviewPlugin\View\ReviewViewController;
 use Porta\ReviewPlugin\Widget\ChangesetWidget;
 use Porta\ReviewPlugin\Widget\ReplyBoxWidget;
 use Porta\Tests\Support\ClearsPortaLsp;
@@ -413,5 +415,107 @@ final class GitHubReviewE2eTest extends TestCase
         } finally {
             \putenv(Target::VARIABLE);
         }
+    }
+
+    /** A read that fails while a reply is typed takes neither the words nor the keys; sent once it is back, it is still that reply. */
+    public function testAReplyOutlivesAFailedRefresh(): void
+    {
+        $project = $this->project();
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    Services::resolve($ide, CommandRegistry::class)->run('review:open');
+                    $this->awaitPainted($tui, $terminal, needle: 'Why bee?');
+                    $tui->handleInput("\x1b[B"); // the file
+                    $tui->handleInput('r');
+                    $this->awaitPainted($tui, $terminal, needle: 'Reply to bob on src/A.php:3');
+
+                    $reply = Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class);
+                    $this->forge->route('query(', ['errors' => [['message' => 'The network is down']]]);
+                    Services::resolve($ide, CommandRegistry::class)->run('review:refresh');
+                    $this->awaitReloaded($ide);
+                    $this->assertSame($reply, $tui->getFocus(), 'nothing typed yet, and the box is still there to type in');
+                    $tui->handleInput('Half');
+                    Services::resolve($ide, CommandRegistry::class)->run('review:refresh');
+                    $this->awaitReloaded($ide);
+                    $tui->handleInput(' done');
+                    $this->assertSame('Half done', $reply->text());
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'The network is down');
+                    $this->assertSame([], $this->writes());
+
+                    // Nor does the thread being gone take the words, while there are any.
+                    $this->forge->route('query(', $this->pullRequest([]));
+                    Services::resolve($ide, CommandRegistry::class)->run('review:refresh');
+                    $this->awaitReloaded($ide);
+                    $this->assertSame([$reply, 'Half done'], [$tui->getFocus(), $reply->text()]);
+
+                    $this->forge->route('query(', $this->pullRequest([['PRRT_1', 3, false, [['bob', 'Why bee?']]]]));
+                    Services::resolve($ide, CommandRegistry::class)->run('review:refresh');
+                    $this->awaitReloaded($ide);
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->await(fn (): bool => [] !== $this->writes(), what: 'the reply');
+                    $this->assertSame(['addPullRequestReviewThreadReply'], $this->writes());
+                },
+            ],
+        );
+    }
+
+    /** Asked for in an open view, a pull request still being read is not said to be missing. */
+    public function testAPullRequestBeingReadIsNotAnError(): void
+    {
+        $project = $this->project();
+        $this->forge->route('query(', ['errors' => [['message' => 'The network is down']]]);
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    Services::resolve($ide, CommandRegistry::class)->run('review:open');
+                    $this->awaitPainted($tui, $terminal, needle: 'Local changes');
+                    $this->awaitReloaded($ide);
+                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
+                    $this->assertInstanceOf(ReviewViewController::class, $view);
+                    $store = Probe::get($view, property: 'store');
+                    $said = [];
+
+                    Services::resolve($ide, CommandRegistry::class)->run('review:refresh');
+                    $view->openOn(new Target(TargetKind::Pull, '12'));
+                    $this->await(static function () use ($view, $store, &$said): bool {
+                        if ($store->loading) {
+                            $said[] = Probe::get($view, property: 'error');
+                        }
+
+                        return !$store->loading;
+                    }, what: 'the forge');
+                    $this->assertSame([null], \array_values(\array_unique($said)));
+                    $this->awaitPainted($tui, $terminal, needle: 'Pull or merge request 12 could not be read');
+                },
+            ],
+        );
+    }
+
+    /** Where the lines of a commit that is not here went is not known: no mark rather than one on a wrong line. */
+    public function testAHeadThatIsNotHereMarksNothing(): void
+    {
+        $project = $this->project();
+        $this->head = \str_repeat('1', times: 40);
+        $this->forge->route('query(', $this->pullRequest([['PRRT_1', 3, false, [['bob', 'Why bee?']]]]));
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    $this->awaitPainted($tui, $terminal, needle: '✎ PR #12 · 1');
+                    $this->awaitReloaded($ide);
+                    $this->assertSame([], Widgets::editor($tui)->decorations->commentMarks);
+                },
+            ],
+        );
     }
 }

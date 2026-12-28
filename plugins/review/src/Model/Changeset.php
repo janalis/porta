@@ -37,6 +37,32 @@ final readonly class Changeset
         return \array_find($this->files, static fn (ChangedFile $file): bool => $path === $file->path);
     }
 
+    /** The file $anchor is on: a forge names a line of the old side by the name the file had there. */
+    public function fileOf(Anchor $anchor): ?ChangedFile
+    {
+        return $this->file($anchor->path) ?? (Side::Old === $anchor->side ? \array_find($this->files, static fn (ChangedFile $file): bool => $anchor->path === $file->oldPath) : null);
+    }
+
+    /**
+     * $threads by the path of the file each is shown in; one on no file here is left out.
+     *
+     * @param list<Thread> $threads
+     *
+     * @return array<array-key, non-empty-list<Thread>> a path spelled like a number is an int as a key
+     */
+    public function byFile(array $threads): array
+    {
+        $byFile = [];
+        foreach ($threads as $thread) {
+            $file = $this->fileOf($thread->anchor);
+            if (null !== $file) {
+                $byFile[$file->path][] = $thread;
+            }
+        }
+
+        return $byFile;
+    }
+
     /**
      * The same changeset with $files beside its own.
      *

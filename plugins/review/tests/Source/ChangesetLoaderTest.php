@@ -17,6 +17,7 @@ use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Model\TargetKind;
 use Porta\ReviewPlugin\Source\ChangesetLoader;
 use Porta\Tests\Support\GitBinary;
+use Porta\Tests\Support\Probe;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\TempProject;
 use Porta\Tests\Support\TestPluginRuntime;
@@ -32,6 +33,9 @@ final class ChangesetLoaderTest extends TestCase
 
     private TempProject $project;
 
+    /** How often commits arrived. */
+    private int $arrived = 0;
+
     private function loader(TempProject $project): ChangesetLoader
     {
         $settings = new PluginSettings($project->dir, []);
@@ -39,7 +43,9 @@ final class ChangesetLoaderTest extends TestCase
         $manager->wireRuntime(TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget()));
         $api = $manager->api('review', rootDir: $project->dir, settings: $settings);
 
-        return new ChangesetLoader($api, new GitProcessRunner($project->dir), new GitRemote($project->dir));
+        return new ChangesetLoader($api, new GitProcessRunner($project->dir), new GitRemote($project->dir), function (): void {
+            ++$this->arrived;
+        });
     }
 
     private function repository(): TempProject
@@ -175,6 +181,8 @@ final class ChangesetLoaderTest extends TestCase
         $head = \trim($origin->git('rev-parse', 'HEAD'));
         $review = static fn (string $remote): Review => new Review(SourceKind::GitHub, '42', 'Theirs', baseSha: $base, headSha: $head, remote: $remote);
         $before = $clone->git('for-each-ref');
+        $second = new TempProject();
+        $second->git('clone', '-q', $origin->dir, '.');
 
         [$none, $why] = $this->load($this->loader($clone), review: $review(''));
         $this->assertSame(['PR #42 · Theirs', [], 'git could not read '.$base.'...'.$head], [$none?->title, $none?->files, $why], 'no remote to ask; its conversations can still be shown');
@@ -184,14 +192,22 @@ final class ChangesetLoaderTest extends TestCase
         $this->assertStringStartsWith('The commits under review are not here, and could not be fetched: ', (string) $why);
         $this->assertStringContainsString('nowhere', (string) $why);
         [, $why] = $this->load($loader, review: $review('origin'));
-        $this->assertSame('git could not read '.$base.'...'.$head, $why, 'asked once');
+        $this->assertStringContainsString('nowhere', (string) $why, 'not asked again by itself, and still saying why');
+        $this->assertSame(0, $this->arrived);
+        $loader->retry();
+        $this->assertNull($this->load($loader, review: $review('origin'))[1], 'asked again when the user does');
+        $this->assertSame(1, $this->arrived);
 
-        [$changeset, $why] = $this->load($this->loader($clone), review: $review('origin'));
+        [$changeset, $why] = $this->load($this->loader($second), review: $review('origin'));
         $this->assertNull($why);
         $this->assertSame(['A b.php'], self::files($changeset));
         $this->assertSame(['PR #42 · Theirs', 'review:PR #42', false], [$changeset?->title, $changeset?->key, $changeset?->live]);
         $this->assertSame($before, $clone->git('for-each-ref'), 'no branch, tag or remote branch moved');
         $this->assertFileDoesNotExist($clone->path('.git/FETCH_HEAD'));
+
+        // Commits the remote has not got either: said, and not fetched for ever.
+        $gone = new Review(SourceKind::GitHub, '43', 'Gone', baseSha: $base, headSha: \str_repeat('1', times: 40), remote: 'origin');
+        $this->assertStringStartsWith('The commits under review are not here', (string) $this->load($this->loader($second), review: $gone)[1]);
     }
 
     public function testAnOvertakenAnswerIsDropped(): void
@@ -226,5 +242,70 @@ final class ChangesetLoaderTest extends TestCase
         $project->write('a.php', content: "<?php\n2;\n");
 
         $this->assertSame([null, 'Pull or merge request 42 could not be read'], $this->load($this->loader($project), new Target(TargetKind::Pull, '42')));
+    }
+
+    /** Commits that came and still make no range — two histories with nothing in common — are not fetched at every refresh. */
+    public function testCommitsThatShareNoHistoryAreFetchedOnce(): void
+    {
+        $origin = $this->repository();
+        $origin->commitAll('base');
+        $base = \trim($origin->git('rev-parse', 'HEAD'));
+        $clone = new TempProject();
+        $clone->git('clone', '-q', $origin->dir, '.');
+        $origin->git('checkout', '-q', '--orphan', 'other');
+        $origin->commitAll('unrelated');
+        $head = \trim($origin->git('rev-parse', 'HEAD'));
+        $review = new Review(SourceKind::GitHub, '42', 'Theirs', baseSha: $base, headSha: $head, remote: 'origin');
+        $loader = $this->loader($clone);
+
+        foreach (['asked', 'and not again'] as $time) {
+            $this->assertSame('git could not read '.$base.'...'.$head, $this->load($loader, review: $review)[1], $time);
+            $this->assertSame(1, $this->arrived, $time);
+        }
+    }
+
+    /** A refresh while the commits are on their way waits for them, and does not call them missing. */
+    public function testARefreshDuringTheFetchWaitsForIt(): void
+    {
+        $origin = $this->repository();
+        $origin->commitAll('base');
+        $base = \trim($origin->git('rev-parse', 'HEAD'));
+        $clone = new TempProject();
+        $clone->git('clone', '-q', $origin->dir, '.');
+        $origin->write('b.php', content: "<?php\n");
+        $origin->commitAll('head');
+        $review = new Review(SourceKind::GitHub, '42', 'Theirs', baseSha: $base, headSha: \trim($origin->git('rev-parse', 'HEAD')), remote: 'origin');
+        // The fetch stands still until it is let go.
+        $gate = new TempProject([
+            'upload-pack' => "#!/bin/sh\ntouch \"\$(dirname \"\$0\")/asked-\$\$\"\nwhile [ ! -e \"\$(dirname \"\$0\")/go\" ]; do sleep 0.05; done\nexec git-upload-pack \"\$@\"\n",
+        ]);
+        \chmod($gate->path('upload-pack'), permissions: 0o755);
+        $clone->git('config', 'remote.origin.uploadpack', $gate->path('upload-pack'));
+        $loader = $this->loader($clone);
+        $asked = static fn (): int => \count((array) \glob($gate->path('asked-*')));
+
+        $first = [];
+        $loader->load(new Target(), $review, static function (?Changeset $changeset) use (&$first): void {
+            $first[] = $changeset;
+        });
+        $this->await(static fn (): bool => 1 === $asked(), what: 'the fetch to start');
+        $second = [];
+        $loader->load(new Target(), $review, static function (?Changeset $changeset, ?string $error) use (&$second): void {
+            $second[] = [self::files($changeset), $error];
+        });
+        $this->await(static function () use ($loader): bool {
+            $fetching = Probe::get($loader, property: 'fetching');
+
+            return 2 === \count((array) \array_first(\is_array($fetching) ? $fetching : []));
+        }, what: 'the second to wait with the first');
+        $this->assertSame([], $second, 'nothing said yet');
+        \touch($gate->path('go'));
+        $this->await(static function () use (&$second): bool {
+            return [] !== $second;
+        }, what: 'the files');
+
+        $this->assertSame([[['A b.php'], null]], $second);
+        $this->assertSame([], $first, 'overtaken');
+        $this->assertSame([1, 1], [$asked(), $this->arrived], 'one fetch for both');
     }
 }

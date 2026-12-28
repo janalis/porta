@@ -6,8 +6,10 @@ namespace Porta\ReviewPlugin\Source;
 
 use Porta\DiffPlugin\DiffDocument;
 use Porta\ReviewPlugin\Editor\LineTranslator;
+use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\ChangedFile;
 use Porta\ReviewPlugin\Model\Changeset;
+use Porta\ReviewPlugin\Model\Side;
 use Porta\ReviewPlugin\Model\Thread;
 use Porta\Support\Files;
 
@@ -31,7 +33,7 @@ final class ThreadContext
         /** @var array<array-key, non-empty-list<Thread>> $byPath a path spelled like a number is an int as a key */
         $byPath = [];
         foreach ($threads as $thread) {
-            if (null !== $changeset->file($thread->anchor->path)) {
+            if (null !== $changeset->fileOf($thread->anchor)) {
                 continue;
             }
             $byPath[$thread->anchor->path][] = $thread;
@@ -44,6 +46,31 @@ final class ThreadContext
         }
 
         return $files;
+    }
+
+    /**
+     * $threads with each anchor on the line its text is on now, in the working
+     * copy: from the whole file, since the few lines a diff shows would offer
+     * another `}` for the one that is meant. One whose text is gone keeps its line.
+     *
+     * @param list<Thread> $threads
+     *
+     * @return list<Thread>
+     */
+    public static function whereTheyAre(string $root, array $threads): array
+    {
+        $lines = [];
+
+        return \array_map(static function (Thread $thread) use ($root, &$lines): Thread {
+            $anchor = $thread->anchor;
+            if (null === $anchor->lineText || Side::Old === $anchor->side) {
+                return $thread;
+            }
+            $lines[$anchor->path] ??= self::linesOf($root, $anchor->path);
+            $line = LineTranslator::byText($lines[$anchor->path], $anchor->line, $anchor->lineText) ?? $anchor->line;
+
+            return $thread->at(new Anchor($anchor->path, $line, $anchor->side, $anchor->lineText));
+        }, $threads);
     }
 
     /** @return list<string> */

@@ -190,6 +190,7 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
         if (null !== $this->review) {
             $rows[] = ['path' => self::CONVERSATION, 'file' => null, 'text' => $this->translator->trans('Conversation (%count%)', ['%count%' => \count($this->review->conversation)])];
         }
+        $threads = $this->changeset?->byFile($this->review->threads ?? []) ?? [];
         $folder = '';
         foreach ($this->changeset->files ?? [] as $file) {
             if ($folder !== $file->folder()) {
@@ -198,7 +199,7 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
             }
             $rows[] = ['path' => $file->path, 'file' => $file, 'text' => ''];
             $open = 0;
-            foreach ($this->review?->threadsOn($file->path) ?? [] as $thread) {
+            foreach ($threads[$file->path] ?? [] as $thread) {
                 $open += $thread->resolved ? 0 : 1;
             }
             if ($open > 0) {

@@ -63,6 +63,9 @@ use Symfony\Component\Process\Process;
 )]
 final class ReviewCommand extends PluginCommand
 {
+    /** The view, and what it does not run without: a config may have left them out. */
+    private const array PLUGINS = ['--plugin=diff', '--plugin=git', '--plugin=review'];
+
     private const array ACTIONS = ['list', 'add', 'reply', 'resolve', 'reopen', 'comment'];
 
     /**
@@ -151,7 +154,7 @@ final class ReviewCommand extends PluginCommand
         $interactive = $this->isInteractive ?? static fn (): bool => \stream_isatty(\STDIN) && \stream_isatty(\STDOUT);
 
         return match (true) {
-            null !== $target && $interactive() => ($this->launch ?? self::launchPorta(...))($root, ['--plugin=review'], [Target::VARIABLE => (string) $target]),
+            null !== $target && $interactive() => ($this->launch ?? self::launchPorta(...))($root, self::PLUGINS, [Target::VARIABLE => (string) $target]),
             null !== $target => 'an interactive terminal is required to open the review — '.\implode(', ', self::ACTIONS).' work without one',
             null !== $ref && null !== $what => 'Give --target or "'.$what.'", not both',
             null !== $ref => 'No branch or commit "'.$ref.'"',

@@ -305,6 +305,7 @@ return [
         // is the second cross-plugin edge, declared by `requires: ["git"]`: it
         // borrows the git plugin's process runner and diff model, never its
         // live objects. The rest is a plugin reaching for core's toolkits.
+        'ReviewPlugin>Config', // `porta review <name>` runs git in a project nobody may have trusted yet
         'ReviewPlugin>DiffPlugin', // its diffs; the manifest declares `requires: ["diff", "git"]`
         'ReviewPlugin>GitPlugin',
         'ReviewPlugin>Input', // the view's pointer hit-tests its panes, as git's does

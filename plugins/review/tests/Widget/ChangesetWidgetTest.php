@@ -189,6 +189,7 @@ final class ChangesetWidgetTest extends TestCase
             self::thread('edited', 'a.php', 3, text: 'was something else'),
             self::thread('outdated', 'a.php', 1, outdated: true),
             self::thread('far', 'a.php', 400),
+            self::thread('brace', 'a.php', 401, text: '$b;'),
         ])], message: '', showResolved: false);
 
         $screen = $this->screen($widget, rows: 60);
@@ -199,6 +200,7 @@ final class ChangesetWidgetTest extends TestCase
         $this->assertSame('   3    3 │ $b;', $under('edited'), 'its text is gone: its number still says where');
         $this->assertGreaterThan(\array_search('       23 │+$d = 4;', $screen, strict: true), \array_search('    ✎ L1  outdated', $screen, strict: true));
         $this->assertGreaterThan(\array_search('       23 │+$d = 4;', $screen, strict: true), \array_search('    ✎ L400', $screen, strict: true));
+        $this->assertGreaterThan(\array_search('    ✎ L400', $screen, strict: true), \array_search('    ✎ L401', $screen, strict: true), 'another line with the same text is another line');
     }
 
     public function testAFileWithNoLinesSaysWhy(): void

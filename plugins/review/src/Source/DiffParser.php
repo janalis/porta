@@ -6,6 +6,7 @@ namespace Porta\ReviewPlugin\Source;
 
 use Porta\DiffPlugin\DiffDocument;
 use Porta\ReviewPlugin\Model\ChangedFile;
+use Porta\Support\Text;
 
 /**
  * Splits one `git diff --raw -z --patch` into its files.
@@ -14,7 +15,8 @@ use Porta\ReviewPlugin\Model\ChangedFile;
  * path with a space, an accent or a ` b/` in it needs no guessing — and the
  * patches follow in the same order, one per record: two for a file that turned
  * into another type (its deletion, then its creation), none for an unmerged
- * entry. A patch's own `diff --git a/x b/x` line is only where it starts.
+ * entry. A patch whose own `diff --git a/x b/x` line names another file is
+ * that file's: the record before it had none.
  */
 final class DiffParser
 {
@@ -22,7 +24,7 @@ final class DiffParser
      * What every read asks git for, whatever the user's config says of
      * colours, renames, submodules or prefixes.
      */
-    public const array OPTIONS = ['--no-color', '--no-ext-diff', '--raw', '-z', '--patch', '-M', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/'];
+    public const array OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--raw', '-z', '--patch', '-M', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/'];
 
     private const string PATCH = 'diff --git ';
 
@@ -43,7 +45,7 @@ final class DiffParser
             $count = match ($status) {
                 'T' => 2,
                 'U' => 0,
-                default => 1,
+                default => self::isOf($sections[$at] ?? '', $path, $oldPath ?? $path) ? 1 : 0,
             };
             $patch = '';
             foreach (\array_slice($sections, $at, $count) as $section) {
@@ -54,6 +56,12 @@ final class DiffParser
         }
 
         return $files;
+    }
+
+    /** Whether a patch, less its `diff --git `, is of this file; one git quotes the name of is taken at its place. */
+    private static function isOf(string $section, string $path, string $oldPath): bool
+    {
+        return \str_starts_with($section, '"') || \str_contains(Text::firstLine($section), ' "b/') || \str_starts_with($section, 'a/'.$oldPath.' b/'.$path."\n");
     }
 
     /**

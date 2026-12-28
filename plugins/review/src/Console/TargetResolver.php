@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Porta\ReviewPlugin\Console;
 
+use Porta\Config\WorkspaceTrust;
+use Porta\GitPlugin\Process\UntrustedConfig;
 use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Model\TargetKind;
 use Symfony\Component\Process\Process;
@@ -54,7 +56,10 @@ final readonly class TargetResolver
 
     private function git(string ...$arguments): string
     {
-        $git = new Process(['git', ...$arguments], $this->root);
+        // The project may be one nobody has said to trust: its config runs
+        // nothing, and a name it does not have is not asked of its remote.
+        $overrides = WorkspaceTrust::fromEnvironment()->isTrusted($this->root) ? [] : UntrustedConfig::read('git', $this->root)->arguments;
+        $git = new Process(['git', ...$overrides, ...$arguments], $this->root, ['GIT_NO_LAZY_FETCH' => '1']);
         $git->run();
 
         return $git->isSuccessful() ? \trim($git->getOutput()) : '';

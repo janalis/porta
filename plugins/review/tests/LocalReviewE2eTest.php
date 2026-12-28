@@ -793,4 +793,52 @@ final class LocalReviewE2eTest extends TestCase
             ],
         );
     }
+
+    /** F5 reads a branch again after a commit; a deleted file has nothing to open; a file opened by itself keeps its caret. */
+    public function testABranchIsReadAgainAndOpeningAFileLeavesTheOthersAlone(): void
+    {
+        $this->skipWithoutGit();
+        \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH);
+        $project = new TempProject(['src/A.php' => "<?php\n\n\n\$a = 1;\n", 'src/Old.php' => "<?php\n", '.porta.json' => self::CONFIG, '.gitignore' => ".porta/\n.porta.json\n"]);
+        $project->initGit('main');
+        $project->commitAll('first');
+        $project->git('checkout', '-q', '-b', 'topic');
+        \unlink($project->path('src/Old.php'));
+        $project->write('src/A.php', content: "<?php\n\n\n\$a = 2;\n");
+        $project->commitAll('second');
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
+                    Widgets::editor($tui)->jumpTo(2, utf16Col: 0);
+                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
+                    $this->assertInstanceOf(ReviewViewController::class, $view);
+                    $view->openOn(new Target(TargetKind::Branch, 'main'));
+                    $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
+                    $content = Widgets::byId($tui, id: 'review-diff', class: ChangesetWidget::class);
+                    $this->await(static fn (): bool => $content->showSection('src/Old.php'), what: 'the files');
+                    $tui->handleInput('o');
+                    $this->awaitToast($ide, message: 'This file is not in the project');
+                    $this->assertTrue($view->isOpen());
+
+                    $project->write('src/New.php', content: "<?php\n");
+                    $project->commitAll('third');
+                    $tui->handleInput('R');
+                    $this->await(static fn (): bool => $list->selectPath('src/New.php'), what: 'the new commit\'s file');
+
+                    $project->write('src/Newer.php', content: "<?php\n");
+                    $project->commitAll('fourth');
+                    $view->workingTreeChanged();
+                    $this->await(static fn (): bool => $list->selectPath('src/Newer.php'), what: 'and by itself, when git moves');
+
+                    $content->showSection('src/A.php');
+                    $tui->handleInput('o');
+                    $this->await(static fn (): bool => !$view->isOpen(), what: 'the view to close');
+                    $this->assertSame(2, Widgets::editor($tui)->getDocument()->cursorLine, 'where it was');
+                },
+            ],
+        );
+    }
 }

@@ -115,7 +115,7 @@ final readonly class SectionLayout
     /**
      * Each thread under the line it names, as `side:number`; the ones whose
      * line the diff does not show apart. A thread that kept its line's text
-     * follows it to where that text is now.
+     * follows it to the nearest line here with that text, when its own has another.
      *
      * @param list<Thread> $threads
      *
@@ -157,14 +157,13 @@ final readonly class SectionLayout
     /** @param array<int, string> $texts the side's lines, trimmed, by number */
     private static function lineOf(array $texts, int $line, ?string $text): ?int
     {
-        $there = \array_key_exists($line, $texts) ? $line : null;
-        if (null === $text || \trim($text) === ($texts[$line] ?? null)) {
-            return $there;
+        if (!\array_key_exists($line, $texts) || null === $text || \trim($text) === $texts[$line]) {
+            return \array_key_exists($line, $texts) ? $line : null;
         }
         $same = \array_keys($texts, \trim($text), strict: true);
         \usort($same, static fn (int $a, int $b): int => \abs($a - $line) <=> \abs($b - $line));
 
-        return $same[0] ?? $there;
+        return $same[0] ?? $line;
     }
 
     /** @return list<string> the sides and numbers $line is shown as */

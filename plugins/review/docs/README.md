@@ -74,12 +74,13 @@ opens it on something else.
   Its legend says where the words will go before you type them. `Ctrl+Enter`
   sends. If another review has loaded since — a pull request where there was
   none — Porta says where the comment would go now, and sends it only when you
-  ask again.
+  ask again. If the review could not be read just now, what you wrote stays in
+  the box until it can.
 
 **Viewed.** `v` marks a file as read: it folds away and the next unread one
 comes up. The mark is kept in `.porta/review-viewed.json`, with the diff as it
 was, so a file that changes again is unread again. Porta ignores that file if
-the repository tracks it, or a branch could show its own changes as read.
+the repository tracks it, or `.porta/` is a link, or a branch could show its own changes as read.
 
 **Commenting without a review.** `c` on local changes starts a
 [local review](#local-reviews-the-format-an-agent-writes) under your name. A

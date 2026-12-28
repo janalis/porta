@@ -28,14 +28,25 @@ final class ChangesetLoader
 {
     private int $generation = 0;
 
-    /** @var array<string, true> the reviewed commits already asked of the remote: once each, or a refusal would be asked for at every refresh */
-    private array $fetched = [];
+    /** @var array<string, list<\Closure(?string): void>> by reviewed commit being fetched: who waits for it, told why it did not come */
+    private array $fetching = [];
+
+    /** @var array<string, string> by reviewed commit that could not be had: why. Not asked for again at every refresh, only at {@see retry()} */
+    private array $refused = [];
 
     public function __construct(
         private readonly PluginApi $api,
         private readonly GitProcessRunner $git,
         private readonly GitRemote $remote,
+        /** @var \Closure(): void told when commits have arrived, which others may have looked for in vain */
+        private readonly \Closure $onFetched,
     ) {}
+
+    /** The user asks again: what the remote refused before is worth another try. */
+    public function retry(): void
+    {
+        $this->refused = [];
+    }
 
     /** Whatever is being read is no longer wanted. */
     public function forget(): void
@@ -97,19 +108,55 @@ final class ChangesetLoader
 
             return;
         }
-        $this->range((string) $review->baseSha.'...'.$review->headSha, $key, $title, function (?Changeset $changeset, ?string $error) use ($review, $key, $title, $settle): void {
-            $head = $review->headSha;
-            if (null !== $changeset || '' === $review->remote || \array_key_exists($head, $this->fetched)) {
-                $settle($changeset, $error);
+        $head = $review->headSha;
+        $range = (string) $review->baseSha.'...'.$head;
+        $this->range($range, $key, $title, function (?Changeset $changeset, ?string $error) use ($review, $head, $range, $key, $title, $settle): void {
+            if (null !== $changeset || '' === $review->remote || \array_key_exists($head, $this->refused)) {
+                $settle($changeset, null === $changeset ? $this->refused[$head] ?? $error : null);
 
                 return;
             }
-            $this->fetched[$head] = true;
-            $this->remote->fetchCommits($review->remote, [(string) $review->baseSha, $head], function (Outcome $ok, string $said) use ($review, $key, $title, $settle): void {
-                Outcome::Ok === $ok
-                    ? $this->range((string) $review->baseSha.'...'.$review->headSha, $key, $title, $settle)
-                    : $settle(null, $this->api->trans('The commits under review are not here, and could not be fetched: %reason%', ['%reason%' => $said]));
+            $this->fetch($review, $head, function (?string $why) use ($head, $range, $key, $title, $settle): void {
+                if (null !== $why) {
+                    $settle(null, $why);
+
+                    return;
+                }
+                $this->range($range, $key, $title, function (?Changeset $changeset, ?string $error) use ($head, $settle): void {
+                    if (null !== $error) {
+                        $this->refused[$head] = $error;
+                    }
+                    $settle($changeset, $error);
+                });
             });
+        });
+    }
+
+    /**
+     * Bring the reviewed commits here, once however many ask while it runs: a
+     * refresh during the fetch waits for it too, and is not an error.
+     *
+     * @param \Closure(?string): void $then told why they did not come, or null
+     */
+    private function fetch(Review $review, string $head, \Closure $then): void
+    {
+        $this->fetching[$head][] = $then;
+        if (\count($this->fetching[$head]) > 1) {
+            return;
+        }
+        $this->remote->fetchCommits($review->remote, [(string) $review->baseSha, $head], function (Outcome $ok, string $said) use ($head): void {
+            $why = Outcome::Ok === $ok ? null : $this->api->trans('The commits under review are not here, and could not be fetched: %reason%', ['%reason%' => $said]);
+            $waiting = $this->fetching[$head] ?? [];
+            unset($this->fetching[$head]);
+            if (null !== $why) {
+                $this->refused[$head] = $why;
+            }
+            if (Outcome::Ok === $ok) {
+                ($this->onFetched)();
+            }
+            foreach ($waiting as $told) {
+                $told($why);
+            }
         });
     }
 
