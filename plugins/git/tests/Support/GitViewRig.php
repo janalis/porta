@@ -8,6 +8,7 @@ use Porta\Config\LayoutStore;
 use Porta\DiffPlugin\Event\DiffContextCycleRequested;
 use Porta\DiffPlugin\Event\DiffCopyRequested;
 use Porta\DiffPlugin\Event\DiffLayoutToggled;
+use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\DiffPlugin\Event\DiffStagingRequested;
 use Porta\DiffPlugin\Event\DiffWhitespaceToggleRequested;
 use Porta\DiffPlugin\Widget\DiffViewWidget;
@@ -145,6 +146,9 @@ trait GitViewRig
     private ContainerWidget $main;
     private StatusBarWidget $statusBar;
     private int $committed = 0;
+
+    /** @var list<array{string, ?int}> the files opened in the editor, each with its line */
+    private array $opened = [];
     private CodeEditorWidget $editor;
     private LayoutController $layoutController;
     private EventDispatcher $dispatcher;
@@ -288,6 +292,9 @@ trait GitViewRig
             $dispatcher,
             GitDoubles::diffPrefs($this->diffPrefs),
             $copy,
+            function (string $file, ?int $line): void {
+                $this->opened[] = [$file, $line];
+            },
             // Wired, because porta.php wires it: with the nullable dependency
             // left null the remote listener is a no-op, and a test of it can
             // only assert that nothing threw.
@@ -314,6 +321,7 @@ trait GitViewRig
         $dispatcher->addListener(GitHistoryEndReached::class, $controller->onHistoryEndReached(...));
         $dispatcher->addListener(DiffStagingRequested::class, $controller->onDiffLinesStaged(...));
         $dispatcher->addListener(DiffContextCycleRequested::class, $controller->onDiffContextCycled(...));
+        $dispatcher->addListener(DiffOpenRequested::class, $controller->onFileOpenRequested(...));
         $dispatcher->addListener(DiffLayoutToggled::class, $controller->onDiffLayoutToggled(...));
         $dispatcher->addListener(DiffWhitespaceToggleRequested::class, $controller->onDiffWhitespaceToggled(...));
         $dispatcher->addListener(DiffCopyRequested::class, $controller->onDiffTextCopied(...));

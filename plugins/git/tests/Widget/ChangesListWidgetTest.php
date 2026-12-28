@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\GitPlugin\Tests\Widget;
 
 use PHPUnit\Framework\TestCase;
+use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\GitPlugin\ChangeEntry;
 use Porta\GitPlugin\Command\GitRemoteOperation;
 use Porta\GitPlugin\Event\GitRemoteRequested;
@@ -281,6 +282,15 @@ final class ChangesListWidgetTest extends TestCase
 
         $widget->showHistory();
         $this->assertSame(1, $history, 'the File History item dispatches the mode request');
+
+        $opened = [];
+        $events->addListener(DiffOpenRequested::class, static function (DiffOpenRequested $event) use (&$opened): void {
+            $opened[] = $event->path;
+        });
+        $widget->openSelected();
+        $this->assertSame(['src/b.php'], $opened, 'the Open File item is the `o` key');
+        new ChangesListWidget(new Translator('en'), events: $events)->openSelected();
+        $this->assertCount(1, $opened, 'with nothing selected there is nothing to open');
 
         $widget->armDiscardSelected();
         $this->assertStringContainsString('Discard changes to', $this->plain($widget->render(new RenderContext(60, 8))), 'the Discard… item arms the two-press confirmation');

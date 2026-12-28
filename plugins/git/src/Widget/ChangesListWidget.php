@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\GitPlugin\Widget;
 
+use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\GitPlugin\ChangeEntry;
 use Porta\GitPlugin\Event\GitChangeDiscardRequested;
 use Porta\GitPlugin\Event\GitChangeSelected;
@@ -177,6 +178,7 @@ final class ChangesListWidget extends AbstractWidget implements FocusableInterfa
             ListNavigation::handleKey($data, $kb, $this->list, \count($this->entries), page: $this->lastPage) => $this->selectionMoved(),
             $kb->matches($data, action: 'toggle_stage') => $this->requestStageToggle(),
             $kb->matches($data, action: 'stage_all') => $this->stageAll(),
+            $kb->matches($data, action: 'open') => $this->openSelected(),
             $kb->matches($data, action: 'show_history') => $this->showHistory(),
             $kb->matches($data, action: 'discard') => $this->armDiscardSelected(),
             default => null,
@@ -232,6 +234,15 @@ final class ChangesListWidget extends AbstractWidget implements FocusableInterfa
     }
 
     /** Context-menu trigger: switch to the History tab (same path as the `2` key). */
+    /** Open the selected file in the editor. */
+    public function openSelected(): void
+    {
+        $entry = $this->selectedEntry();
+        if (null !== $entry) {
+            $this->events?->dispatch(new DiffOpenRequested($entry->path));
+        }
+    }
+
     public function showHistory(): void
     {
         $this->events?->dispatch(new GitViewModeRequested(GitViewMode::History));
@@ -514,6 +525,7 @@ final class ChangesListWidget extends AbstractWidget implements FocusableInterfa
             'toggle_stage' => [Key::SPACE],
             'stage_all' => ['a'],
             'discard' => ['d', Key::DELETE],
+            'open' => ['o', Key::ENTER],
             'show_history' => ['2'],
             'fetch' => ['f'],
             'pull' => ['p'],

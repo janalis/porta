@@ -78,6 +78,8 @@ In the diff pane:
 | --- | --- |
 | `↑` / `↓`, `PgUp` / `PgDn` | Move the cursor row |
 | `←` / `→` | Scroll sideways |
+| `]` / `[`, `Shift+J` / `Shift+K` | Next / previous hunk |
+| `o` / `Enter` | Open the file at the cursor's line, in the Git view |
 | `v` | Start a line range |
 | `Space` | Act on the hunk or the range — stage it, in the Git view |
 | `c` | Cycle the context around each hunk; not in a read-only diff |

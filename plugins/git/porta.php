@@ -542,6 +542,12 @@ return new class('git') extends AbstractPlugin implements DisposablePlugin {
             $events,
             new DiffPrefs($api->setting(...), $api->changeSetting(...)),
             $api->copyToClipboard(...),
+            static function (string $file, ?int $line) use ($api): void {
+                $api->openFile($file);
+                if (null !== $line) {
+                    $api->jumpTo($line - 1);
+                }
+            },
             $remote,
             gitSettings: $settings,
             repository: $repository,

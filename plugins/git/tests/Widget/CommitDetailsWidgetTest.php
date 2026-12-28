@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\GitPlugin\Tests\Widget;
 
 use PHPUnit\Framework\TestCase;
+use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\GitPlugin\Command\GitRemoteOperation;
 use Porta\GitPlugin\Event\GitCommitHashCopyRequested;
 use Porta\GitPlugin\Event\GitRemoteRequested;
@@ -180,8 +181,12 @@ final class CommitDetailsWidgetTest extends TestCase
         });
 
         $widget->handleInput('y');
+        $bus->addListener(DiffOpenRequested::class, static function () use (&$copied): void {
+            ++$copied;
+        });
+        $widget->handleInput('o');
 
-        $this->assertSame(0, $copied);
+        $this->assertSame(0, $copied, 'nor to open');
     }
 
     public function testHoverTintsAFileRowOnly(): void
@@ -264,5 +269,18 @@ final class CommitDetailsWidgetTest extends TestCase
 
         $this->assertStringNotContainsString("\x1b]52", $row);
         $this->assertSame(40, AnsiUtils::visibleWidth($row));
+    }
+
+    public function testOAsksForTheSelectedFile(): void
+    {
+        $opened = [];
+        $widget = $this->widget();
+        $this->bus->addListener(DiffOpenRequested::class, static function (DiffOpenRequested $event) use (&$opened): void {
+            $opened[] = [$event->path, $event->line];
+        });
+        $widget->handleInput("\x1b[B");
+        $widget->handleInput('o');
+
+        $this->assertSame([['tasks/todo.md', null]], $opened);
     }
 }

@@ -7,6 +7,7 @@ namespace Porta\DiffPlugin\Tests\Widget;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\DiffPlugin\DiffDocument;
+use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\DiffPlugin\Event\DiffSettingsRequested;
 use Porta\DiffPlugin\Tests\Support\DiffWidgetEvents;
 use Porta\DiffPlugin\Widget\DiffViewWidget;
@@ -1069,5 +1070,88 @@ final class DiffViewWidgetTest extends TestCase
 
         $this->assertTrue(\mb_check_encoding($row, encoding: 'UTF-8'), 'no character cut in two');
         $this->assertStringContainsString(Styles::dark()->of(Role::Dim)->apply('a b/'), $row, 'the folder, cleaned, dim');
+    }
+
+    /** @return \ArrayObject<int, array{string, ?int}> what `o` and Enter asked to open, as it comes */
+    private static function opened(EventDispatcher $events): \ArrayObject
+    {
+        $opened = new \ArrayObject();
+        $events->addListener(DiffOpenRequested::class, static function (DiffOpenRequested $event) use ($opened): void {
+            $opened[] = [$event->path, $event->line];
+        });
+
+        return $opened;
+    }
+
+    public function testOOpensTheFileAtTheLineUnderTheCursor(): void
+    {
+        $events = new EventDispatcher();
+        $opened = self::opened($events);
+        $widget = $this->widget($events);
+        $this->plainLines($widget);
+
+        // The header, the kept line, the deleted one, the two added, then the second hunk's.
+        foreach (\range(start: 0, end: 7) as $row) {
+            $widget->handleInput(0 === ($row % 2) ? 'o' : "\r");
+            $widget->handleInput("\x1b[B");
+        }
+        $lines = \array_map(static fn (array $o): ?int => $o[1], $opened->getArrayCopy());
+        $this->assertSame([4, 3, 4, 4, 5, 11, 11, 11], $lines, 'a header is its first change; a deleted line the one after it');
+        $this->assertSame('src/demo.php', $opened[0][0]);
+
+        $opened->exchangeArray([]);
+        $widget->useSplitView();
+        $widget->handleInput('o');
+        $this->assertSame([['src/demo.php', 11]], $opened->getArrayCopy());
+
+        $widget->setDocument(DiffDocument::parse("@@ -7,3 +7,2 @@\n a\n b\n-last"), path: 'tail.php');
+        $widget->handleInput('o');
+        $this->assertSame(['tail.php', 8], $opened[1], 'the last line gone: the one before it');
+        $opened->exchangeArray([['src/demo.php', 11]]);
+
+        $widget->setDocument(DiffDocument::parse("@@ -1,1 +0,0 @@\n-only"), path: 'empty.php');
+        $widget->handleInput('o');
+        $this->assertSame(['empty.php', 1], $opened[1], 'an emptied file has no line; its first will do');
+        $widget->setDocument(null, path: 'c.png');
+        $widget->handleInput('o');
+        $this->assertSame(['c.png', null], $opened[2], 'no diff, but a file');
+        $widget->setDocument(null, path: null);
+        $widget->handleInput('o');
+        $this->assertCount(3, $opened);
+    }
+
+    public function testTheHunkKeysLandOnTheHeaders(): void
+    {
+        $hunks = '';
+        for ($i = 0; $i < 4; ++$i) {
+            $at = 1 + ($i * 20);
+            $hunks .= "@@ -{$at},3 +{$at},3 @@ part {$i}\n a\n-b\n+c\n d\n";
+        }
+        $selected = null;
+        $events = new EventDispatcher();
+        DiffWidgetEvents::wire($events, onStageSelection: static function (array $selection) use (&$selected): void {
+            $selected = $selection;
+        });
+        $widget = $this->widget($events);
+        $widget->setDocument(DiffDocument::parse($hunks), path: 'a.txt');
+        $on = static function (string $key) use ($widget, &$selected): int|string|null {
+            $selected = [];
+            $widget->handleInput($key);
+            $widget->handleInput(' ');
+
+            return \array_key_first($selected);
+        };
+        $this->plainLines($widget, rows: 7);
+
+        $this->assertSame([1, 2], [$on(']'), $on('J')]);
+        $this->assertCount(4, $selected[2] ?? [], 'the whole hunk: the cursor is on its header');
+        $this->assertStringContainsString('part 2', $this->plainLines($widget, rows: 7)[1] ?? '', 'one off the screen comes to the top');
+        $this->assertSame([3, 3], [$on(']'), $on(']')], 'the last is the end of it');
+        $widget->handleInput("\x1b[B");
+        $this->assertSame([3, 2, 1, 0, 0], [$on('['), $on('K'), $on('['), $on('['), $on('[')]);
+        $this->assertStringContainsString('part 0', $this->plainLines($widget, rows: 7)[1] ?? '');
+
+        $widget->handleInput(']');
+        $this->assertStringContainsString('part 0', $this->plainLines($widget, rows: 7)[1] ?? '', 'one in sight moves nothing but the cursor');
     }
 }

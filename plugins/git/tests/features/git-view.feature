@@ -52,6 +52,44 @@ Feature: The Git view
     Then I should not see "Current repository"
     And the element "#editor" should be focused
 
+  Scenario: The next hunk, and its line in the editor
+    Given a file "a.php" containing:
+      """
+      <?php
+      echo 'one';
+      // 3
+      // 4
+      // 5
+      // 6
+      // 7
+      // 8
+      // 9
+      echo 'ten';
+      """
+    And git "commit -qam ten" was run
+    And a file "a.php" containing:
+      """
+      <?php
+      echo 'two';
+      // 3
+      // 4
+      // 5
+      // 6
+      // 7
+      // 8
+      // 9
+      echo 'eleven';
+      """
+    And I start the app in a 120x45 terminal with the arguments "a.php"
+    When I use the action "ide_git"
+    And I should see "+echo 'eleven';"
+    And I press "Tab"
+    And I press "]"
+    And I press "]"
+    And I press "o"
+    Then I should not see "Current repository"
+    And the caret should be on line 10
+
   Scenario: Space stages the file, and Ctrl+Enter commits it with the summary typed
     Given a file "a.php" containing:
       """

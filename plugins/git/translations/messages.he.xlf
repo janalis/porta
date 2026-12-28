@@ -914,6 +914,10 @@
         <source>Binary files differ</source>
         <target>הקבצים הבינאריים שונים</target>
       </trans-unit>
+      <trans-unit id="244">
+        <source>Open File</source>
+        <target>פתיחת הקובץ</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

@@ -914,6 +914,10 @@
         <source>Binary files differ</source>
         <target>Binärdateien unterscheiden sich</target>
       </trans-unit>
+      <trans-unit id="244">
+        <source>Open File</source>
+        <target>Datei öffnen</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

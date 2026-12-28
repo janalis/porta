@@ -18,6 +18,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   its number (`porta review 42`).
 - **Review:** `Shift+N`/`Shift+P` go from conversation to conversation, and
   **Choose Review…** offers your local changes beside the branch's review.
+- **Git:** in the diff, `]`/`[` step through the hunks and `o` opens the file in
+  the editor at that line; `o` opens it from the lists too.
 
 ### Changed
 

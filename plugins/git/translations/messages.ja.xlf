@@ -914,6 +914,10 @@
         <source>Binary files differ</source>
         <target>バイナリファイルが異なります</target>
       </trans-unit>
+      <trans-unit id="244">
+        <source>Open File</source>
+        <target>ファイルを開く</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

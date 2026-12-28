@@ -7,6 +7,7 @@ namespace Porta\GitPlugin\Tests;
 use PHPUnit\Framework\TestCase;
 use Porta\Config\CommandRegistry;
 use Porta\DiffPlugin\Widget\DiffViewWidget;
+use Porta\Editor\BufferManager;
 use Porta\GitPlugin\Widget\ChangesListWidget;
 use Porta\GitPlugin\Widget\CommitBoxWidget;
 use Porta\GitPlugin\Widget\GitTabsWidget;
@@ -1050,6 +1051,41 @@ final class GitFlowsE2eTest extends TestCase
                     $screenText = AnsiUtils::stripAnsiCodes($terminal->getOutput());
                     $this->assertStringContainsString('init', $screenText);
                     $this->assertStringNotContainsString(' other ', $screenText, "the commit that didn't touch the file is hidden");
+                },
+            ],
+        );
+    }
+
+    /** `o` in the diff leaves the view for the editor, on the line the cursor was on; in the list, for the file alone. */
+    public function testOGoesFromTheDiffToThatLineInTheEditor(): void
+    {
+        $this->skipWithoutGit();
+        \putenv('PATH='.\dirname((string) $this->whichGit()));
+        $project = new TempProject(['a.txt' => "a\n", 'f.txt' => "alpha\nbeta\ngamma\n", '.porta.json' => '{"enabledPlugins":["diff","git"]}']);
+        $project->initGit();
+        $project->commitAll('first');
+        $project->write('f.txt', content: "alpha\nbeta\nDELTA\n");
+
+        $this->runIde(
+            $project,
+            $project->path('a.txt'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
+                    $editor = Widgets::editor($tui);
+                    Services::resolve($ide, CommandRegistry::class)->run('ide_git');
+                    $this->awaitPainted($tui, $terminal, needle: '+DELTA');
+                    $tui->setFocus($tui->getById('git-diff'));
+                    $tui->handleInput('o');
+                    $this->await(static fn (): bool => $editor === $tui->getFocus(), what: 'the editor');
+                    $this->assertSame([\realpath($project->path('f.txt')), 2], [Services::resolve($ide, BufferManager::class)->active()?->path, $editor->getDocument()->cursorLine]);
+
+                    $editor->jumpTo(1, utf16Col: 0);
+                    Services::resolve($ide, CommandRegistry::class)->run('ide_git');
+                    $this->await(static fn (): bool => 'git-changes' === $tui->getFocus()?->getId(), what: 'the view again');
+                    $this->awaitGit($ide);
+                    $tui->handleInput('o');
+                    $this->await(static fn (): bool => $editor === $tui->getFocus(), what: 'the editor');
+                    $this->assertSame(1, $editor->getDocument()->cursorLine, 'the caret stays where it was');
                 },
             ],
         );

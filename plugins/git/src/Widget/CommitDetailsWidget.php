@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\GitPlugin\Widget;
 
+use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\GitPlugin\Event\GitCommitFileSelected;
 use Porta\GitPlugin\Event\GitCommitHashCopyRequested;
 use Porta\GitPlugin\Event\GitViewModeRequested;
@@ -174,6 +175,7 @@ final class CommitDetailsWidget extends AbstractWidget implements FocusableInter
             $kb->matches($data, action: 'show_changes') => $this->events?->dispatch(new GitViewModeRequested(GitViewMode::Changes)),
             $kb->matches($data, action: 'switch_list') => $this->fire($this->onBack),
             $kb->matches($data, action: 'copy_hash') => $this->copyHash(),
+            $kb->matches($data, action: 'open') => $this->openSelected(),
             ListNavigation::handleKey($data, $kb, $this->fileList, \count($this->files), page: $this->fileRowCount()) => $this->fireSelectFile(),
             default => null,
         };
@@ -217,6 +219,14 @@ final class CommitDetailsWidget extends AbstractWidget implements FocusableInter
         $index = $this->fileList->scroll() + $relRow - $this->headerRows;
 
         return $relRow >= $this->headerRows && \array_key_exists($index, $this->files) ? $index : null;
+    }
+
+    private function openSelected(): void
+    {
+        $file = $this->selectedFile();
+        if (null !== $file) {
+            $this->events?->dispatch(new DiffOpenRequested($file['path']));
+        }
     }
 
     private function copyHash(): void
@@ -307,6 +317,7 @@ final class CommitDetailsWidget extends AbstractWidget implements FocusableInter
             'page_down' => [Key::PAGE_DOWN],
             'switch_list' => [Key::ENTER],
             'copy_hash' => ['y'],
+            'open' => ['o'],
             'show_changes' => ['1'],
             'fetch' => ['f'],
             'pull' => ['p'],

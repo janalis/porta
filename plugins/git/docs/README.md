@@ -89,8 +89,9 @@ for them all: `[✓]` every change staged, `[ ]` none,
 | `Space` | Stage / unstage the selected file |
 | `a` (or click the header's box) | Stage every change — or, when all are staged, unstage them all |
 | `d` / `Delete` | Discard the file's changes (inline confirm) |
+| `o` / `Enter` | Open the file in the editor |
 | Click the checkbox | Toggle staging with the mouse |
-| Right-click a row (or `Ctrl+F10`) | Stage/Unstage · Discard… · File History menu |
+| Right-click a row (or `Ctrl+F10`) | Stage/Unstage · Discard… · Open File · File History menu |
 
 ### Diff pane
 
@@ -102,6 +103,8 @@ a hunk's header shows more of the file around it.
 
 | Key | Action |
 | --- | --- |
+| `]` / `[`, `Shift+J` / `Shift+K` | Next / previous hunk; `Space` there stages it whole |
+| `o` / `Enter` | Open the file in the editor, at the cursor's line |
 | `v`, then `Space` | Select a line range, then stage just those lines |
 | `Space` | Stage the hunk/selection |
 | `c` (or click ⇕) | Cycle diff context (git default → ±10 lines → whole file); not in a read-only diff, as History's is |
@@ -334,6 +337,8 @@ The view window `Ctrl+Alt+D` opens; `Tab` cycles panes and `Esc` closes.
 | `1` / `2` | Changes tab / History tab, from a list pane |
 | `Space` | Stage or unstage — the selected file in Changes, the hunk or selection in the diff |
 | `d` / `Delete` | Discard the selected file's changes (inline confirm) |
+| `]` / `[`, `Shift+J` / `Shift+K` | Next / previous hunk in the diff |
+| `o` / `Enter` | Open the file in the editor, at the diff cursor's line (a commit's diff opens the file alone); in History's file list `o` alone |
 | `v` | Start a line range in the diff, then `Space` stages just those lines |
 | `c` | Cycle diff context (git default → ±10 lines → whole file), in Changes |
 | `s` | Toggle unified / side-by-side (persisted) |

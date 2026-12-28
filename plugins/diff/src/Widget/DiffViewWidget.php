@@ -6,10 +6,12 @@ namespace Porta\DiffPlugin\Widget;
 
 use Porta\DiffPlugin\DiffDocument;
 use Porta\DiffPlugin\DiffHighlights;
+use Porta\DiffPlugin\DiffLine;
 use Porta\DiffPlugin\DiffRowKind;
 use Porta\DiffPlugin\Event\DiffContextCycleRequested;
 use Porta\DiffPlugin\Event\DiffCopyRequested;
 use Porta\DiffPlugin\Event\DiffLayoutToggled;
+use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\DiffPlugin\Event\DiffSettingsRequested;
 use Porta\DiffPlugin\Event\DiffStagingRequested;
 use Porta\DiffPlugin\Event\DiffWhitespaceToggleRequested;
@@ -359,6 +361,9 @@ final class DiffViewWidget extends AbstractWidget implements FocusableInterface,
             $kb->matches($data, action: 'cursor_down') => $this->moveCursor(1),
             $kb->matches($data, action: 'page_up') => $this->moveCursor(-$this->page()),
             $kb->matches($data, action: 'page_down') => $this->moveCursor($this->page()),
+            $kb->matches($data, action: 'next_hunk') => $this->moveToHunk(1),
+            $kb->matches($data, action: 'previous_hunk') => $this->moveToHunk(-1),
+            $kb->matches($data, action: 'open') => $this->fireOpen(),
             $kb->matches($data, action: 'range_anchor') => $this->toggleRangeAnchor(),
             $kb->matches($data, action: 'copy') => $this->fireCopy(),
             $kb->matches($data, action: 'stage_selection') => $this->fireStageSelection(),
@@ -507,6 +512,56 @@ final class DiffViewWidget extends AbstractWidget implements FocusableInterface,
         }
         $this->cursor = IntMath::clamp($this->cursor + $delta, lo: 0, hi: \count($this->rows) - 1);
         $this->revealCursor();
+    }
+
+    /**
+     * Onto the header of the hunk after the cursor (or before, with $step -1),
+     * where `Space` means all of it; one off the screen comes to its top.
+     */
+    private function moveToHunk(int $step): void
+    {
+        $headers = \array_keys(\array_filter($this->rows, static fn (array $row): bool => DiffRowKind::Hunk === $row['kind']));
+        $next = $step > 0
+            ? \array_find($headers, fn (int $row): bool => $row > $this->cursor)
+            : \array_find(\array_reverse($headers), fn (int $row): bool => $row < $this->cursor);
+        if (null === $next) {
+            return;
+        }
+        $this->cursor = $next;
+        $shown = $this->scroll;
+        $this->revealCursor();
+        if ($shown !== $this->scroll) {
+            $this->scroll = $next;
+            $this->scrollSegment = 0;
+        }
+    }
+
+    /**
+     * `o`: the file, at the cursor's line as it is now. A line that is gone
+     * stands for the one after it — before, at the end — a hunk's header for its first change.
+     */
+    private function fireOpen(): void
+    {
+        if (null !== $this->path) {
+            $this->events?->dispatch(new DiffOpenRequested($this->path, $this->lineUnderCursor()));
+        }
+    }
+
+    private function lineUnderCursor(): ?int
+    {
+        $row = $this->rows[$this->cursor] ?? null;
+        $hunk = null === $row ? null : $this->document?->hunks[$row['hunk']] ?? null;
+        if (null === $row || null === $hunk) {
+            return null;
+        }
+        // -1 is no line: a header's, or the empty side's of a pair.
+        $on = \array_find([$row['line'] ?? -1, $row['right'] ?? -1, $row['left'] ?? -1], static fn (int $line): bool => $line >= 0);
+        $at = $on ?? \array_find_key($hunk->lines, static fn (DiffLine $line): bool => ' ' !== $line->origin);
+        $lines = [...\array_slice($hunk->lines, (int) $at), ...\array_reverse(\array_slice($hunk->lines, offset: 0, length: (int) $at))];
+        $kept = \array_find($lines, static fn (DiffLine $line): bool => null !== $line->newNo);
+
+        // An emptied file's hunk starts at no line at all.
+        return \max(1, $kept->newNo ?? $hunk->newStart);
     }
 
     /** Keep the cursor inside the visible window, below the header — after it moves, and after the rows change height under it. */
@@ -864,6 +919,9 @@ final class DiffViewWidget extends AbstractWidget implements FocusableInterface,
             'cursor_down' => [Key::DOWN],
             'page_up' => [Key::PAGE_UP],
             'page_down' => [Key::PAGE_DOWN],
+            'next_hunk' => [']', 'shift+j'],
+            'previous_hunk' => ['[', 'shift+k'],
+            'open' => ['o', Key::ENTER],
             'range_anchor' => ['v'],
             'stage_selection' => [Key::SPACE],
             'copy' => ['ctrl+c'],

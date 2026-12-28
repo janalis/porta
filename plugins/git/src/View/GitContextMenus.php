@@ -172,6 +172,7 @@ final readonly class GitContextMenus implements ViewMenuSource
         return [
             new MenuItem($this->translator->trans($stageLabel), '', fn () => $this->changes->toggleStageSelected()),
             new MenuItem($this->translator->trans('Discard…'), '', fn () => $this->changes->armDiscardSelected()),
+            new MenuItem($this->translator->trans('Open File'), 'O', fn () => $this->changes->openSelected()),
             new MenuItem($this->translator->trans('File History'), '', fn () => $this->changes->showHistory()),
         ];
     }

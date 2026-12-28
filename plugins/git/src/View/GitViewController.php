@@ -8,6 +8,7 @@ use Porta\DiffPlugin\DiffDocument;
 use Porta\DiffPlugin\Event\DiffContextCycleRequested;
 use Porta\DiffPlugin\Event\DiffCopyRequested;
 use Porta\DiffPlugin\Event\DiffLayoutToggled;
+use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\DiffPlugin\Event\DiffSettingsRequested;
 use Porta\DiffPlugin\Event\DiffStagingRequested;
 use Porta\DiffPlugin\Event\DiffWhitespaceToggleRequested;
@@ -185,6 +186,8 @@ final class GitViewController implements ContributedView
         private readonly DiffPrefs $prefs,
         /** @var \Closure(string): void copies to the system clipboard */
         private readonly \Closure $copy,
+        /** @var \Closure(string, ?int): void opens a file in the editor, at a 1-based line when given one */
+        private readonly \Closure $openFile,
         private readonly ?GitRemoteCommands $remoteCommands = null,
         private readonly int $historyPageSize = 200,
         private readonly ?GitSettings $gitSettings = null,
@@ -961,6 +964,26 @@ final class GitViewController implements ContributedView
     public function onDiffLinesStaged(DiffStagingRequested $event): void
     {
         $this->stageSelection($event->selection);
+    }
+
+    /**
+     * The file a pane is on, in the editor — the working copy's, whichever
+     * commit or side the diff shows; at the line only from the working tree's
+     * own diff, a commit's lines being numbered as they were. A comparison's files are git's own copies.
+     */
+    public function onFileOpenRequested(DiffOpenRequested $event): void
+    {
+        if ($this->comparing()) {
+            return;
+        }
+        $file = $this->paths->absolute($event->path);
+        if (!\is_file($file)) {
+            $this->notifier->flash($this->translator->trans('This file is not in the project'));
+
+            return;
+        }
+        $this->close();
+        ($this->openFile)($file, GitViewMode::History === $this->mode ? null : $event->line);
     }
 
     public function onDiffContextCycled(DiffContextCycleRequested $event): void

@@ -7,6 +7,7 @@ namespace Porta\GitPlugin\View;
 use Porta\DiffPlugin\Event\DiffContextCycleRequested;
 use Porta\DiffPlugin\Event\DiffCopyRequested;
 use Porta\DiffPlugin\Event\DiffLayoutToggled;
+use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\DiffPlugin\Event\DiffSettingsRequested;
 use Porta\DiffPlugin\Event\DiffStagingRequested;
 use Porta\DiffPlugin\Event\DiffWhitespaceToggleRequested;
@@ -62,6 +63,7 @@ final class GitWiring
         DiffContextCycleRequested::class => 'onDiffContextCycled',
         DiffCopyRequested::class => 'onDiffTextCopied',
         DiffLayoutToggled::class => 'onDiffLayoutToggled',
+        DiffOpenRequested::class => 'onFileOpenRequested',
         DiffSettingsRequested::class => 'onDiffSettingsRequested',
         DiffStagingRequested::class => 'onDiffLinesStaged',
         DiffWhitespaceToggleRequested::class => 'onDiffWhitespaceToggled',

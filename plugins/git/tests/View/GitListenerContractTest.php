@@ -62,7 +62,7 @@ final class GitListenerContractTest extends TestCase
         }
     }
 
-    public function testTheSetIsTwentyFourReactionsAcrossTwoClasses(): void
+    public function testTheSetIsTwentyFiveReactionsAcrossTwoClasses(): void
     {
         // A count as well as a map: it is the number to check the registration
         // against at a glance, and it makes "one of these was dropped" a
@@ -75,11 +75,12 @@ final class GitListenerContractTest extends TestCase
         // with the toolbar, whose menu cells ask the controller and which
         // follows the working tree moving under the open view, the commit
         // header's copy button, and the diff's settings gear; twenty-four with
-        // core's soft wrap, which the diff pane follows.
+        // core's soft wrap, which the diff pane follows; twenty-five with the
+        // panes' `o`, which leaves for the editor.
         $total = \count(GitWiring::VIEW) + \count(GitWiring::VIEW_CORE) + \count(GitWiring::REFRESHER);
 
-        $this->assertSame(24, $total);
-        $this->assertCount(18, GitWiring::VIEW, 'the widget → controller set, on this plugin’s own dispatcher');
+        $this->assertSame(25, $total);
+        $this->assertCount(19, GitWiring::VIEW, 'the widget → controller set, on this plugin’s own dispatcher');
     }
 
     public function testOnlyPluginObservableEventsTravelThroughTheCoreBus(): void
@@ -108,7 +109,7 @@ final class GitListenerContractTest extends TestCase
         foreach ([\dirname(__DIR__, levels: 2).'/src/Event', \dirname(__DIR__, levels: 3).'/diff/src/Event'] as $folder) {
             $found = [...$found, ...((array) \glob($folder.'/*Requested.php'))];
         }
-        $this->assertCount(13, $found, 'eight of git\'s, five of the diff pane\'s');
+        $this->assertCount(14, $found, 'eight of git\'s, six of the diff pane\'s');
         foreach ($found as $file) {
             $class = (\str_contains($file, '/diff/') ? 'Porta\\DiffPlugin\\Event\\' : 'Porta\\GitPlugin\\Event\\').\basename($file, suffix: '.php');
             $this->assertArrayHasKey($class, GitWiring::VIEW, $class.': a command names one thing to do, and nothing does it');
