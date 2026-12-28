@@ -66,6 +66,7 @@ final class ChangesetLoader
         match (true) {
             TargetKind::Commit === $target->kind => $this->commit($target->value, $settle),
             TargetKind::Branch === $target->kind => $this->branch($target->value, $settle),
+            TargetKind::Local === $target->kind => $this->uncommitted($settle),
             null !== $review => $this->review($review, $settle),
             // Asked for by number and not found: anything else in its place would be read as it.
             TargetKind::Pull === $target->kind => $this->absent($target->value, $settle),
@@ -74,14 +75,17 @@ final class ChangesetLoader
     }
 
     /** @param \Closure(?Changeset, ?string): void $settle */
+    private function uncommitted(\Closure $settle): void
+    {
+        $this->git->isAvailable()
+            ? $this->workingCopy('HEAD', key: 'local', title: $this->api->trans('Local changes'), settle: $settle)
+            : $settle(null, $this->api->trans('This project is not a git repository'));
+    }
+
+    /** @param \Closure(?Changeset, ?string): void $settle */
     private function local(\Closure $settle): void
     {
-        if (!$this->git->isAvailable()) {
-            $settle(null, $this->api->trans('This project is not a git repository'));
-
-            return;
-        }
-        $this->workingCopy('HEAD', key: 'local', title: $this->api->trans('Local changes'), settle: function (?Changeset $changeset, ?string $error) use ($settle): void {
+        $this->uncommitted(function (?Changeset $changeset, ?string $error) use ($settle): void {
             if (null === $changeset || [] !== $changeset->files) {
                 $settle($changeset, $error);
 

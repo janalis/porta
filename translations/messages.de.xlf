@@ -4102,6 +4102,10 @@
         <source>No file is open</source>
         <target>Keine Datei ist geöffnet</target>
       </trans-unit>
+      <trans-unit id="1366">
+        <source>This file is not in the project</source>
+        <target>Diese Datei ist nicht im Projekt</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

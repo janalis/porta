@@ -92,3 +92,58 @@ Feature: The changes under review
     When I press "s"
     Then I should see "[S split]"
     And the "review" plugin setting "diffSplit" should be "true"
+
+  Scenario: On a narrow terminal the pane with the keys has the room
+    Given a file "src/Cart.php" containing:
+      """
+      <?php
+      $total = 1;
+      """
+    When I start the app in a 80x24 terminal with the arguments "src/Cart.php"
+    And I use the action "review:open"
+    Then I should see "No review for this branch"
+    When I press "Tab"
+    Then I should see "‹ Files"
+    And I should not see "No review for this branch"
+    When I press "Tab"
+    Then I should see "No review for this branch"
+
+  Scenario: From one conversation to the next
+    Given a file ".porta/reviews/agent/t1/thread.json" containing:
+      """
+      {"path": "src/Cart.php", "line": 2}
+      """
+    And a file ".porta/reviews/agent/t1/1--bot.md" containing "First?"
+    And a file ".porta/reviews/agent/t2/thread.json" containing:
+      """
+      {"path": "tests/CartTest.php", "line": 2}
+      """
+    And a file ".porta/reviews/agent/t2/1--bot.md" containing "Second?"
+    When I start the app in a 140x40 terminal with the arguments "src/Cart.php"
+    And I use the action "review:open"
+    Then I should see "Second?"
+    When I press "Shift+N"
+    And I press "Shift+N"
+    And I press "Tab"
+    And I press "r"
+    Then I should see "Reply to bot on tests/CartTest.php"
+
+  Scenario: The local changes, though there is a review
+    Given a file ".porta/reviews/agent/t1/thread.json" containing:
+      """
+      {"path": "src/Cart.php", "line": 2}
+      """
+    And a file ".porta/reviews/agent/t1/1--bot.md" containing "First?"
+    And a file "tests/CartTest.php" containing:
+      """
+      <?php
+      $expected = 1;
+      """
+    When I start the app in a 140x40 terminal with the arguments "src/Cart.php"
+    And I use the action "review:choose"
+    And I should see "Show which review?"
+    And I type "Local changes"
+    And I press "Enter"
+    Then I should see "0/1 viewed"
+    And I should see "+$expected = 1;"
+    And I should not see "First?"

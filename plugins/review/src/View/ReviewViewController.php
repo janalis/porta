@@ -52,6 +52,9 @@ final class ReviewViewController implements ContributedView
 {
     public const string ID = 'review';
 
+    /** The columns the files and a diff worth reading take side by side; in less, the pane with the keys has the room. */
+    private const int ROOM_FOR_BOTH = 90;
+
     private bool $open = false;
 
     /** What it was opened on; the automatic one follows the branch's review. */
@@ -98,6 +101,7 @@ final class ReviewViewController implements ContributedView
         $services->region->content()->add($content);
         // The diff's title row sits flush under the window's title bar, as git's does.
         $services->region->flushContentTop();
+        $services->region->foldSidebarBelow(self::ROOM_FOR_BOTH);
 
         $list
             ->onSelect(static function (string $path) use ($content): void {
@@ -115,6 +119,7 @@ final class ReviewViewController implements ContributedView
             ->bind('comment', $this->comment(...))
             ->bind('open', fn (string $path, ?Anchor $anchor, ?Thread $thread) => $this->openInEditor($path, $anchor ?? $thread?->anchor))
             ->bind('refresh', $this->reload(...))
+            ->onFiles($services->region->sidebarFolded(...), static fn () => $services->host->focus($list))
             ->onToggle('toggle_resolved', fn () => $this->flip('showResolved'))
             ->onToggle('toggle_split', fn () => $this->flip('diffSplit'))
             ->onSection(static function (string $path) use ($list): void {
@@ -270,7 +275,8 @@ final class ReviewViewController implements ContributedView
     public function commentAt(Anchor $anchor): void
     {
         $this->wantedPath = $anchor->path;
-        $this->openOn(new Target());
+        // The local changes, chosen, are what the line is in.
+        $this->openOn(TargetKind::Local === $this->asked->kind ? $this->asked : new Target());
         $this->land();
         $this->aim(ReplyTarget::line($anchor, $this->destination()), $this->api->trans('New comment on %path%:%line%', ['%path%' => $anchor->path, '%line%' => $anchor->line]));
     }
@@ -279,7 +285,7 @@ final class ReviewViewController implements ContributedView
     public function workingTreeChanged(): void
     {
         $moves = match (true) {
-            $this->asked->isRange() => TargetKind::Branch === $this->asked->kind, // a commit stays what it is
+            $this->asked->isRange() => TargetKind::Commit !== $this->asked->kind, // a commit stays what it is
             default => !$this->store->loading && (null === $this->store->review || true === $this->changeset?->live),
         };
         if ($this->open && $moves) {
@@ -488,10 +494,16 @@ final class ReviewViewController implements ContributedView
         $this->reply->target('');
     }
 
-    /** The review a comment goes to as things are, by its label; '' when it would start one. */
+    /** The review a comment goes to as things are; null when it would start one, as it does beside local changes asked for by name. */
+    public function addressed(): ?Review
+    {
+        return TargetKind::Local === $this->asked->kind ? null : $this->store->review;
+    }
+
+    /** That review's label; '' for one still to start. */
     private function destination(): string
     {
-        return $this->store->review?->label() ?? '';
+        return $this->addressed()?->label() ?? '';
     }
 
     /** Whether what is written cannot go where it was meant to, as things are; said, and the box keeps it. */
@@ -533,7 +545,7 @@ final class ReviewViewController implements ContributedView
             }
             $this->api->notify($this->api->trans('Sent'), ToastSeverity::Success);
         };
-        if (null === $this->store->review) {
+        if (null === $this->addressed()) {
             $error = $this->newReview->start($target->anchor, $body);
             $sent($error);
             if (null === $error) {

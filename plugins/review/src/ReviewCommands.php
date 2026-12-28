@@ -11,6 +11,8 @@ use Porta\ReviewPlugin\Local\LocalReviews;
 use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\ProjectPath;
 use Porta\ReviewPlugin\Model\Side;
+use Porta\ReviewPlugin\Model\Target;
+use Porta\ReviewPlugin\Model\TargetKind;
 use Porta\ReviewPlugin\Source\ReviewStore;
 use Porta\ReviewPlugin\Source\Sources;
 use Porta\ReviewPlugin\View\ReviewViewController;
@@ -23,6 +25,9 @@ use Porta\Ui\Glyphs;
  */
 final readonly class ReviewCommands
 {
+    /** The chooser's entry for what is not committed. */
+    private const string LOCAL_CHANGES = '/';
+
     /** @param \Closure(): ?ReviewViewController $view the view once core has built it */
     public function __construct(
         private PluginApi $api,
@@ -58,18 +63,31 @@ final readonly class ReviewCommands
             return;
         }
         $lines = \explode("\n", (string) $this->api->documentText());
-        $anchor = new Anchor($relative, $caret['line'] + 1, Side::New, $lines[$caret['line']] ?? null);
-        ($this->view)()?->commentAt($anchor);
+        $text = $lines[$caret['line']] ?? null;
+        $this->publisher->reviewedLine(($this->view)()?->addressed(), $relative, $caret['line'] + 1, function (?int $line, string $why) use ($relative, $text): void {
+            null === $line
+                ? $this->api->notify($why, ToastSeverity::Warn, seconds: 6.0)
+                : ($this->view)()?->commentAt(new Anchor($relative, $line, Side::New, $text));
+        });
     }
 
-    /** Pick which review to show: a local one by name, or the branch's pull or merge request. */
+    /** Pick what to show: the branch's pull or merge request, what is not committed, or a local review by name. */
     public function choose(): void
     {
-        $items = ['' => $this->api->trans('The branch\'s pull or merge request')];
+        $items = [
+            '' => $this->api->trans('The branch\'s pull or merge request'),
+            // No review is called this: a name is one directory.
+            self::LOCAL_CHANGES => $this->api->trans('Local changes'),
+        ];
         foreach ($this->local->ids() as $id) {
             $items[$id] = $this->api->trans('Local review: %id%', ['%id%' => $id]);
         }
         $this->api->pick($this->api->trans('Show which review?'), $items, function (string $picked): void {
+            if (self::LOCAL_CHANGES === $picked) {
+                ($this->view)()?->openOn(new Target(TargetKind::Local));
+
+                return;
+            }
             $this->sources->picked = $picked;
             $this->sources->pull = null;
             ($this->view)()?->follow();

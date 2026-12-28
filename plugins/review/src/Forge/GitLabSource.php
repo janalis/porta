@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Porta\ReviewPlugin\Forge;
 
+use Porta\DiffPlugin\DiffDocument;
+use Porta\DiffPlugin\DiffHunk;
+use Porta\DiffPlugin\DiffLine;
 use Porta\ReviewPlugin\Json;
 use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\Comment;
@@ -24,6 +27,9 @@ use Porta\ReviewPlugin\Source\ReviewSource;
  */
 final readonly class GitLabSource implements ReviewSource
 {
+    /** The most GitLab answers in one page. */
+    private const int DIFFS_PER_PAGE = 100;
+
     public function __construct(
         private RepoFacts $facts,
         private ForgeTransport $transport,
@@ -92,16 +98,76 @@ final readonly class GitLabSource implements ReviewSource
     #[\Override]
     public function comment(Review $review, Anchor $anchor, string $body, \Closure $onDone): void
     {
-        $position = [
-            'position_type' => 'text',
-            'base_sha' => (string) $review->baseSha,
-            'start_sha' => (string) $review->startSha,
-            'head_sha' => (string) $review->headSha,
-            'old_path' => $anchor->path,
-            'new_path' => $anchor->path,
-            Side::Old === $anchor->side ? 'old_line' : 'new_line' => $anchor->line,
-        ];
-        $this->send('POST', $this->mr($review).'/discussions', ['body' => $body, 'position' => $position], $onDone);
+        $this->diffOf($review, $anchor, function (?Json $file) use ($review, $anchor, $body, $onDone): void {
+            $position = [
+                'position_type' => 'text',
+                'base_sha' => (string) $review->baseSha,
+                'start_sha' => (string) $review->startSha,
+                'head_sha' => (string) $review->headSha,
+                'old_path' => $file?->at('old_path')->string() ?? $anchor->path,
+                'new_path' => $file?->at('new_path')->string() ?? $anchor->path,
+                ...self::lines($anchor, $file),
+            ];
+            $this->send('POST', $this->mr($review).'/discussions', ['body' => $body, 'position' => $position], $onDone);
+        });
+    }
+
+    /**
+     * What the merge request says of the file $anchor is on: both its names
+     * and its diff, which a new note has to quote. Null when it is not among
+     * the changed ones, or GitLab would not say — before 15.7 it has no such
+     * list. Whether the note will do without is then GitLab's to say.
+     *
+     * @param \Closure(?Json): void $onDone
+     */
+    private function diffOf(Review $review, Anchor $anchor, \Closure $onDone, int $page = 1): void
+    {
+        $this->transport->request('GET', $this->mr($review).'/diffs?per_page='.self::DIFFS_PER_PAGE.'&page='.$page, body: null, onDone: function (?Json $answer) use (
+            $review,
+            $anchor,
+            $onDone,
+            $page,
+        ): void {
+            $files = $answer?->list() ?? [];
+            $found = \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('new_path')->string());
+            if (Side::Old === $anchor->side) {
+                // Which may be named by the name the file had there.
+                $found ??= \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('old_path')->string());
+            }
+            if (null !== $found || \count($files) < self::DIFFS_PER_PAGE) {
+                $onDone($found);
+
+                return;
+            }
+            $this->diffOf($review, $anchor, $onDone, $page + 1);
+        });
+    }
+
+    /**
+     * The numbers GitLab wants of a line: a removed one's in the old file, an
+     * added one's in the new, and of a line nobody touched both.
+     *
+     * @return array<string, int>
+     */
+    private static function lines(Anchor $anchor, ?Json $file): array
+    {
+        if (Side::Old === $anchor->side) {
+            return ['old_line' => $anchor->line];
+        }
+        $diff = DiffDocument::parse((string) $file?->at('diff')->string());
+        // Renamed and nothing else: no diff either, and every line where it was.
+        $moved = $file?->at('old_path')->string() !== $file?->at('new_path')->string() && !$file?->at('too_large')->isTrue() && !$file?->at('collapsed')->isTrue();
+        $lines = \array_merge(...\array_map(static fn (DiffHunk $hunk): array => $hunk->lines, $diff->hunks));
+        $here = \array_find($lines, static fn (DiffLine $line): bool => $anchor->line === $line->newNo);
+        $above = \array_filter($diff->hunks, static fn (DiffHunk $hunk): bool => $hunk->newStart < $anchor->line);
+        $old = match (true) {
+            null !== $here => $here->oldNo,
+            // GitLab left the diff out — the file is too large: nothing is known.
+            $diff->isEmpty() && !$moved => null,
+            default => $anchor->line + \array_sum(\array_map(static fn (DiffHunk $hunk): int => $hunk->oldCount - $hunk->newCount, $above)),
+        };
+
+        return [...(null === $old ? [] : ['old_line' => $old]), 'new_line' => $anchor->line];
     }
 
     #[\Override]

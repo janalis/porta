@@ -16,6 +16,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **Review:** `porta review` opens the view from a shell: on this branch, on
   another (`porta review main`), on a commit, or on a pull or merge request by
   its number (`porta review 42`).
+- **Review:** `Shift+N`/`Shift+P` go from conversation to conversation, and
+  **Choose Review…** offers your local changes beside the branch's review.
 
 ### Changed
 
@@ -27,6 +29,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - **Review:** the mouse wheel scrolls both panes, and the selected file is
   shaded.
+- **Review:** on a narrow terminal the diffs take the whole window while the
+  keys are in them, instead of the half the list left.
+- **Review:** a comment on a GitLab merge request reaches a line nobody changed,
+  and a removed line of a renamed file.
+- **Review:** **Comment on This Line** on a pull request with edits of yours not
+  committed goes to the line you mean, not the one with its number.
 - Ending `porta assist`, `porta ssh` or `porta ftp` from outside no longer
   leaves the Porta it opened running.
 

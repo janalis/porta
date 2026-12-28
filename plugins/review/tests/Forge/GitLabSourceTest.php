@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\ReviewPlugin\Tests\Forge;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\ReviewPlugin\Forge\GitLabSource;
 use Porta\ReviewPlugin\Forge\RemoteUrl;
@@ -171,7 +172,7 @@ final class GitLabSourceTest extends TestCase
         $source = $this->source();
         $review = $this->loaded($source);
         $thread = $review->threads[1];
-        foreach (\range(start: 1, end: 5) as $ignored) {
+        foreach (\range(start: 1, end: 3) as $ignored) {
             $this->forge->answerJson([]);
         }
         $mr = 'projects/acme%2Ftools%2Fapp/merge_requests/7';
@@ -186,16 +187,89 @@ final class GitLabSourceTest extends TestCase
 
         $this->write(static fn (\Closure $done) => $source->converse($review, body: 'Ready?', onDone: $done));
         $this->assertSame(['POST', $mr.'/notes'], \array_slice($this->forge->calls()[5]['argv'], offset: 2, length: 2));
+    }
 
-        $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 9), body: 'Why?', onDone: $done));
-        $this->assertSame(['POST', $mr.'/discussions'], \array_slice($this->forge->calls()[6]['argv'], offset: 2, length: 2));
-        $position = $this->forge->body(6)['position'] ?? null;
-        $this->assertIsArray($position);
-        $this->assertSame(['text', 'src/A.php', 'src/A.php', 9], [$position['position_type'], $position['old_path'], $position['new_path'], $position['new_line']]);
-        $this->assertSame([$review->baseSha, $review->startSha, $review->headSha], [$position['base_sha'], $position['start_sha'], $position['head_sha']]);
+    private const array FILES = [
+        ['old_path' => 'src/B.php', 'new_path' => 'src/B.php', 'diff' => "@@ -1 +1 @@\n-x\n+y\n"],
+        [
+            'old_path' => 'src/Was.php',
+            'new_path' => 'src/A.php',
+            'diff' => "@@ -4,3 +4,4 @@ class A\n a\n-b\n+c\n+d\n e\n@@ -20,3 +21,2 @@\n f\n-g\n h\n",
+        ],
+        ['old_path' => 'src/Old.php', 'new_path' => 'src/Moved.php', 'diff' => '', 'renamed_file' => true],
+        ['old_path' => 'src/Old2.php', 'new_path' => 'src/Collapsed.php', 'diff' => '', 'collapsed' => true],
+        ['old_path' => 'src/Old3.php', 'new_path' => 'src/Huge.php', 'diff' => '', 'too_large' => true],
+        ['old_path' => 'src/Large.php', 'new_path' => 'src/Large.php', 'diff' => '', 'too_large' => true],
+    ];
 
-        $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 2, Side::Old), body: 'Why?', onDone: $done));
-        $this->assertSame(2, $this->forge->body(7)['position']['old_line'] ?? null, 'the old side is `old_line`');
+    /** @return iterable<string, array{Anchor, array{string, string}, array<string, int>}> */
+    public static function linesOfAMergeRequest(): iterable
+    {
+        $names = ['src/Was.php', 'src/A.php'];
+        yield 'an added line has a number in the new file alone' => [new Anchor('src/A.php', 6), $names, ['new_line' => 6]];
+        yield 'a removed one in the old alone, under the new name' => [new Anchor('src/A.php', 5, Side::Old), $names, ['old_line' => 5]];
+        yield 'and under the one it had' => [new Anchor('src/Was.php', 5, Side::Old), $names, ['old_line' => 5]];
+        yield 'an untouched one has both' => [new Anchor('src/A.php', 7), $names, ['old_line' => 6, 'new_line' => 7]];
+        yield 'above every hunk they are the same' => [new Anchor('src/A.php', 2), $names, ['old_line' => 2, 'new_line' => 2]];
+        yield 'between two, moved by the first' => [new Anchor('src/A.php', 12), $names, ['old_line' => 11, 'new_line' => 12]];
+        yield 'below them all, by all of them' => [new Anchor('src/A.php', 30), $names, ['old_line' => 30, 'new_line' => 30]];
+        yield 'of a file too large nothing more is known' => [new Anchor('src/Large.php', 9), ['src/Large.php', 'src/Large.php'], ['new_line' => 9]];
+        yield 'nor of one renamed as well' => [new Anchor('src/Huge.php', 9), ['src/Old3.php', 'src/Huge.php'], ['new_line' => 9]];
+        yield 'or left out until asked for' => [new Anchor('src/Collapsed.php', 9), ['src/Old2.php', 'src/Collapsed.php'], ['new_line' => 9]];
+        yield 'one only renamed has every line where it was' => [new Anchor('src/Moved.php', 9), ['src/Old.php', 'src/Moved.php'], ['old_line' => 9, 'new_line' => 9]];
+        yield 'nor of one that did not change' => [new Anchor('src/Was.php', 9), ['src/Was.php', 'src/Was.php'], ['new_line' => 9]];
+    }
+
+    /**
+     * @param array{string, string} $names
+     * @param array<string, int>    $lines
+     */
+    #[DataProvider('linesOfAMergeRequest')]
+    public function testACommentQuotesBothNamesOfTheFileAndTheNumbersOfItsLine(Anchor $anchor, array $names, array $lines): void
+    {
+        $source = $this->source();
+        $review = $this->loaded($source);
+        $this->forge->answerJson(self::FILES)->answerJson([]);
+
+        $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, $anchor, body: 'Why?', onDone: $done)));
+
+        $mr = 'projects/acme%2Ftools%2Fapp/merge_requests/7';
+        $this->assertSame($mr.'/diffs?per_page=100&page=1', $this->forge->calls()[3]['argv'][3]);
+        $this->assertSame(['POST', $mr.'/discussions'], \array_slice($this->forge->calls()[4]['argv'], offset: 2, length: 2));
+        $this->assertSame(
+            [
+                'body' => 'Why?',
+                'position' => [
+                    'position_type' => 'text',
+                    'base_sha' => $review->baseSha,
+                    'start_sha' => $review->startSha,
+                    'head_sha' => $review->headSha,
+                    'old_path' => $names[0],
+                    'new_path' => $names[1],
+                    ...$lines,
+                ],
+            ],
+            $this->forge->body(4),
+        );
+    }
+
+    public function testTheFileIsLookedForOnEveryPageAndAServerWithoutTheListIsStillSentTheComment(): void
+    {
+        $page = \array_map(static fn (int $n): array => ['old_path' => 'f'.$n, 'new_path' => 'f'.$n, 'diff' => ''], \range(start: 1, end: 100));
+        $source = $this->source();
+        $review = $this->loaded($source);
+        $this->forge->answerJson($page)->answerJson(self::FILES)->answerJson([]);
+        $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 6), body: 'Why?', onDone: $done));
+        $this->assertStringEndsWith('page=2', $this->forge->calls()[4]['argv'][3]);
+        $this->assertSame('src/Was.php', $this->forge->body(5)['position']['old_path'] ?? null);
+
+        $source = $this->source();
+        $review = $this->loaded($source);
+        $this->forge->answer('{"error":"404 Not Found"}', code: 1)->answerJson([]);
+        $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 6), body: 'Why?', onDone: $done)));
+        $position = $this->forge->body(4)['position'] ?? [];
+        \assert(\is_array($position), description: 'a comment on a line has one');
+        $this->assertSame(['old_path' => 'src/A.php', 'new_path' => 'src/A.php', 'new_line' => 6], \array_slice($position, offset: 4));
     }
 
     public function testAMergeRequestAskedForByNumberIsReadWithoutLookingItUp(): void

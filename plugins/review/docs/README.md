@@ -32,8 +32,10 @@ Porta never guesses one from its name:
 source instead of choosing — the forge, not the host: a token still goes only
 to one of those.
 
-**Review → Choose Review…** switches between the local reviews on disk and the
-branch's pull or merge request.
+**Review → Choose Review…** switches between the branch's pull or merge
+request, the local reviews on disk, and your **local changes** — which are
+otherwise shown only while the branch has no review. A comment on them starts a
+local review of their own.
 
 ### Signing in
 
@@ -63,6 +65,9 @@ opens it on something else.
   them, the **Conversation** (review-level comments); below, the totals, on a
   terminal tall enough. The column is resizable: drag the separator. Its width
   is kept per project, like the git view's.
+  In a window too narrow for both (a terminal under about 120 columns) the
+  files give their room to the diffs while the keys are there; `Tab`, or a
+  click on **‹ Files**, brings them back.
 - **Right — their diffs**, all in one scroll, in the same order, drawn as the
   git view draws one: syntax colours, green and red bands, the changed words a
   shade stronger. Each thread is written under the line it is about. A thread
@@ -100,6 +105,7 @@ in. `Tab` cycles the panes.
 | --- | --- |
 | `n` / `p` | Next / previous file |
 | `]` / `[`, `Shift+J` / `Shift+K` | Next / previous hunk |
+| `Shift+N` / `Shift+P` | Next / previous conversation, opening the file it is in |
 | `v` | Mark the file as viewed, or not; marking moves to the next unread one |
 | `z` | Fold or unfold the file |
 | `c` | Start a thread on the caret's line. In the list, or on a file's header, comment on the review itself |
@@ -154,7 +160,10 @@ How much it shows is the `editorDisplay` setting:
 
 The editor's right-click menu adds **Show Conversation on This Line**, which
 opens the view on that thread. It also adds **Comment on This Line**, which
-opens the view with the reply box aimed at the caret's line.
+opens the view with the reply box aimed at the caret's line. A pull or merge
+request takes comments on the lines of the commit under review, so the line is
+translated to that commit: one you have changed since is refused, and a file
+with unsaved edits asks to be saved first.
 
 The status bar shows the review and how many threads are open: `✎ PR #12 · 3`.
 

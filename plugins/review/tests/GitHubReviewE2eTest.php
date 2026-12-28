@@ -516,6 +516,61 @@ final class GitHubReviewE2eTest extends TestCase
                     $this->awaitReloaded($ide);
                     $this->assertSame([], Widgets::editor($tui)->decorations->commentMarks);
                     $this->assertFileDoesNotExist($project->path('pwned'));
+
+                    Services::resolve($ide, CommandRegistry::class)->run('review:comment_line');
+                    $this->awaitToast($ide, message: 'The commits of PR #12 are not here yet: open the review first');
+                },
+            ],
+        );
+    }
+
+    /** The forge numbers the lines of the commit under review, the editor those of the file on disk. */
+    public function testACommentFromTheEditorNamesTheReviewedCommitsLine(): void
+    {
+        $project = $this->project();
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
+                    $this->await(static fn (): bool => [] !== Widgets::editor($tui)->decorations->commentMarks, what: 'the review loaded');
+                    Widgets::editor($tui)->jumpTo(1, utf16Col: 0); // the line only the working copy has
+                    Services::resolve($ide, CommandRegistry::class)->run('review:comment_line');
+                    $this->awaitToast($ide, message: 'You have changed this line since PR #12, which has no line to comment on');
+                    $this->assertFalse(Services::resolve($ide, ViewRegistry::class)->find('review')?->isOpen());
+
+                    // Typed and not saved: git would answer for the file on disk.
+                    Widgets::editor($tui)->jumpTo(4, utf16Col: 0);
+                    $tui->handleInput('x');
+                    Services::resolve($ide, CommandRegistry::class)->run('review:comment_line');
+                    $this->awaitToast($ide, message: 'Save the file first: its lines are matched to those of PR #12');
+                    $tui->handleInput("\x7f");
+
+                    Services::resolve($ide, CommandRegistry::class)->run('review:comment_line');
+                    $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:4');
+                    $tui->handleInput('Three?');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'Sent');
+                    $sent = \array_find($this->forge->calls(), static fn (array $call): bool => \str_contains($call['stdin'], 'Three?'));
+                    $this->assertStringContainsString('"line":4', $sent['stdin'] ?? '', 'line 5 on disk');
+
+                    // The local changes chosen, the line only they have is one to comment on, there.
+                    Services::resolve($ide, CommandRegistry::class)->run('review:choose');
+                    $this->awaitPainted($tui, $terminal, needle: 'Show which review?');
+                    $tui->handleInput("\x1b[B");
+                    $tui->handleInput("\r");
+                    $this->awaitPainted($tui, $terminal, needle: '+// added');
+                    Widgets::editor($tui)->jumpTo(1, utf16Col: 0);
+                    Services::resolve($ide, CommandRegistry::class)->run('review:comment_line');
+                    $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:2');
+                    $tui->handleInput('Mine');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->await(
+                        static fn (): bool => [] !== (array) \glob($project->path('.porta/reviews/*/conversation/*.md')) || [] !== (array) \glob($project->path('.porta/reviews/*/*/*.md')),
+                        what: 'a local review',
+                    );
+                    $this->assertNull(\array_find($this->forge->calls(), static fn (array $call): bool => \str_contains($call['stdin'], 'Mine')), 'not the pull request');
                 },
             ],
         );

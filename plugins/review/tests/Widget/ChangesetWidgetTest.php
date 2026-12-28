@@ -20,6 +20,7 @@ use Porta\Tests\Support\Probe;
 use Porta\Tests\Support\RendersWidget;
 use Porta\Ui\Role;
 use Porta\Ui\Theme\Styles;
+use Symfony\Component\Tui\Ansi\AnsiUtils;
 use Symfony\Component\Tui\Render\RenderContext;
 
 /** Every changed file in one scroll: what each row is, and what each key and click does on it. */
@@ -633,5 +634,73 @@ final class ChangesetWidgetTest extends TestCase
         $this->assertSame(11, $at, 'the last row of the files is one');
         $widget->handleClick(13, 20);
         $this->assertSame($at, $caret());
+    }
+
+    /** From one conversation to the next, over the files between, a folded one opened for it. */
+    public function testShiftNAndShiftPGoFromConversationToConversation(): void
+    {
+        $widget = $this->widget();
+        $widget->handleInput('N');
+        $this->assertSame([], $this->moved, 'nothing loaded, nowhere to go');
+        $gone = self::thread('gone', 'src/b.php', 9, Side::Old);
+        $widget->show(
+            'x',
+            [...self::sections(), new ReviewSection(self::file('src/d.php', ['@@ -0,0 +1 @@', '+one'], status: 'A'), [self::thread('last', 'src/d.php', 1), $gone], collapsed: false)],
+            message: '',
+            showResolved: true,
+        );
+        $this->screen($widget);
+        $widget->showSection('src/d.php');
+        $widget->handleInput('z');
+        $widget->showSection(''); // the conversation of the review: none of these
+        $at = function (string $key) use ($widget): string {
+            $widget->handleInput($key);
+            $this->acted = [];
+            $widget->handleInput('r');
+
+            return (string) \strrchr($this->acted[0] ?? '', needle: ' ');
+        };
+
+        $this->moved = [];
+        $this->assertSame([' done', ' t1', ' last', ' gone', ' gone'], [$at('N'), $at('N'), $at('N'), $at('N'), $at('N')], 'the last one is the end of it');
+        $this->assertSame(['src/a.php', 'src/d.php'], $this->moved, 'and the list is told');
+        $this->assertStringContainsString('✎ L9', $this->caretRow($widget), 'on its first row');
+        $widget->handleInput(self::DOWN);
+        $this->assertSame([' last', ' t1', ' done', ' done'], [$at('P'), $at('P'), $at('P'), $at('P')], 'from anywhere in one, to the one before');
+
+        $widget->showSection('src/d.php');
+        $widget->handleInput('z');
+        $this->assertSame([' last', ' t1'], [$at('N'), $at('P')], 'a folded file\'s are after its header');
+        $widget->showSection('src/a.php');
+        $widget->handleInput('z');
+        $widget->showSection('src/d.php');
+        $this->assertSame(' t1', $at('P'), 'backwards, the last in a folded one');
+    }
+
+    /** A narrow window has room for one pane: this one then says where the files went. */
+    public function testWithTheFilesFoldedAwayTheTitleRowLeadsBackToThem(): void
+    {
+        $folded = false;
+        $widget = $this->widget()->onFiles(static function () use (&$folded): bool {
+            return $folded;
+        }, function (): void {
+            $this->acted[] = 'files';
+        });
+        $widget->show('PR #12', self::sections(), message: '', showResolved: false);
+        $this->assertStringStartsWith(' PR #12 ', $this->screen($widget)[0]);
+        $widget->handleClick(0, 2);
+        $this->assertSame([], $this->acted);
+
+        $folded = true;
+        $title = $this->screen($widget)[0];
+        $this->assertStringContainsString('‹ Files', $title);
+        $this->assertStringContainsString('PR #12', $title);
+        $this->assertSame(80, AnsiUtils::visibleWidth($widget->render(new RenderContext(80, 40))[0]));
+        $resting = $widget->render(new RenderContext(80, 40))[0];
+        $this->assertTrue($widget->hoverHeader(0, 2));
+        $this->assertNotSame($resting, $widget->render(new RenderContext(80, 40))[0], 'it lights up');
+        $this->assertSame('Back to the files (Tab)', $widget->tooltipAt(0, 2)?->text);
+        $widget->handleClick(0, 2);
+        $this->assertSame(['files'], $this->acted);
     }
 }

@@ -39,6 +39,11 @@ final class ViewRegion
 
     private bool $flushTop = false;
 
+    /** The inner width under which the sidebar gives way to the content; 0 for never. */
+    private int $foldBelow = 0;
+
+    private bool $folded = false;
+
     /** @var array<string, PaneSplit> the splits minted in this region, by key */
     private array $splits = [];
 
@@ -130,6 +135,55 @@ final class ViewRegion
     public function contentFlushTop(): bool
     {
         return $this->flushTop || [] !== $this->header->all();
+    }
+
+    /**
+     * In a window under $columns wide inside, the sidebar and its separator
+     * step aside while the keys are in the content, and come back with the
+     * keys: two columns of 30 show neither pane. Hidden, not detached, so
+     * whatever the view focuses there is still in the tree.
+     *
+     * Region-level for the reason {@see flushContentTop()} is: the window's
+     * width is core's to know, before the frame that is drawn at it.
+     */
+    public function foldSidebarBelow(int $columns): void
+    {
+        $this->foldBelow = $columns;
+    }
+
+    public function sidebarFolded(): bool
+    {
+        return $this->folded;
+    }
+
+    /**
+     * Before each frame: fold or unfold the sidebar for a window $innerWidth
+     * wide inside, $focus having the keys. While neither pane has them — a
+     * popup over the view does — it stays as it is.
+     */
+    public function fitSidebar(int $innerWidth, ?AbstractWidget $focus): void
+    {
+        $folded = match (true) {
+            $innerWidth >= $this->foldBelow, self::holds($this->sidebar, $focus) => false,
+            self::holds($this->content, $focus) => true,
+            default => $this->folded,
+        };
+        if ($folded === $this->folded) {
+            return;
+        }
+        $this->folded = $folded;
+        foreach ([$this->sidebar, $this->separator] as $side) {
+            $side->setStyle(($side->getStyle() ?? new Style())->withHidden($folded));
+        }
+    }
+
+    private static function holds(ContainerWidget $pane, ?AbstractWidget $widget): bool
+    {
+        while (null !== $widget && $pane !== $widget) {
+            $widget = $widget->getParent();
+        }
+
+        return null !== $widget;
     }
 
     /**

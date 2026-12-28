@@ -138,10 +138,6 @@
         <source>Binary file</source>
         <target>Archivo binario</target>
       </trans-unit>
-      <trans-unit id="35">
-        <source>This file is not in the project</source>
-        <target>Este archivo no está en el proyecto</target>
-      </trans-unit>
       <trans-unit id="36">
         <source>Moved, not edited</source>
         <target>Movido, sin editar</target>
@@ -245,6 +241,22 @@
       <trans-unit id="61">
         <source>a new local review</source>
         <target>una nueva revisión local</target>
+      </trans-unit>
+      <trans-unit id="63">
+        <source>Back to the files (Tab)</source>
+        <target>Volver a los archivos (Tab)</target>
+      </trans-unit>
+      <trans-unit id="64">
+        <source>The commits of %review% are not here yet: open the review first</source>
+        <target>Los commits de %review% aún no están aquí: abra primero la revisión</target>
+      </trans-unit>
+      <trans-unit id="65">
+        <source>You have changed this line since %review%, which has no line to comment on</source>
+        <target>Ha cambiado esta línea desde %review%, que no tiene línea que comentar</target>
+      </trans-unit>
+      <trans-unit id="66">
+        <source>Save the file first: its lines are matched to those of %review%</source>
+        <target>Guarde primero el archivo: sus líneas se emparejan con las de %review%</target>
       </trans-unit>
     </body>
   </file>

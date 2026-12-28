@@ -42,6 +42,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Tui\Ansi\AnsiUtils;
 use Symfony\Component\Tui\Render\RenderContext;
 use Symfony\Component\Tui\Render\Renderer;
+use Symfony\Component\Tui\Render\WidgetRect;
 use Symfony\Component\Tui\Terminal\VirtualTerminal;
 use Symfony\Component\Tui\Tui;
 
@@ -299,6 +300,7 @@ final class LocalReviewE2eTest extends TestCase
                     $this->await(static fn (): bool => [3 => 'claude: Use array_sum here.'] === $marks(), what: 'the newest review');
                     Services::resolve($ide, CommandRegistry::class)->run('review:choose');
                     $this->awaitPainted($tui, $terminal, needle: 'Local review: other');
+                    $tui->handleInput("\x1b[B");
                     $tui->handleInput("\x1b[B");
                     $tui->handleInput("\x1b[B");
                     $tui->handleInput("\r");
@@ -839,6 +841,86 @@ final class LocalReviewE2eTest extends TestCase
                     $this->assertSame(2, Widgets::editor($tui)->getDocument()->cursorLine, 'where it was');
                 },
             ],
+        );
+    }
+
+    /** The local changes, chosen though a review is there: a comment on them starts one of its own. */
+    public function testTheLocalChangesAreChosenBesideAReview(): void
+    {
+        $this->skipWithoutGit();
+        \putenv('PATH='.\PORTA_TEST_PRISTINE_PATH);
+        $project = self::project();
+        $project->write('.gitignore', content: ".porta/\n.porta.json\n");
+        $project->initGit();
+        $project->git('config', 'user.name', 'Ada');
+        $project->commitAll('first');
+        $project->write('src/B.php', content: "<?php\n");
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
+                    $this->await(static fn (): bool => [] !== Widgets::editor($tui)->decorations->commentMarks, what: 'the review loaded');
+                    Services::resolve($ide, CommandRegistry::class)->run('review:choose');
+                    $this->awaitPainted($tui, $terminal, needle: 'Local review: agent');
+                    $tui->handleInput("\x1b[B");
+                    $tui->handleInput("\r");
+                    $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
+                    $this->await(static fn (): bool => 'src/B.php' === $list->selectedPath(), what: 'the file not committed');
+                    $this->assertFalse($list->selectPath(ReviewListWidget::CONVERSATION), 'none of the review\'s conversation');
+
+                    // Still what is shown when the working copy moves, and read again.
+                    $project->write('src/C.php', content: "<?php\n");
+                    Services::resolve($ide, EventDispatcherInterface::class)->dispatch(new WorkingTreeChanged());
+                    $this->await(static fn (): bool => $list->selectPath('src/C.php'), what: 'the new file');
+
+                    $tui->handleInput('c');
+                    $this->awaitPainted($tui, $terminal, needle: 'Comment on Local changes');
+                    $tui->handleInput('Both new');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->await(static fn (): bool => [] !== (array) \glob($project->path('.porta/reviews/Ada/conversation/*.md')), what: 'a review of its own');
+                    $this->assertSame([], (array) \glob($project->path('.porta/reviews/agent/conversation/*.md')), 'and not a word in the agent\'s');
+                },
+            ],
+        );
+    }
+
+    /** At 80 columns there is room for one pane: the one with the keys has it. */
+    public function testOnANarrowTerminalTheFilesGiveWayToTheDiff(): void
+    {
+        \putenv('PATH=/nonexistent');
+        $project = self::project();
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    Services::resolve($ide, CommandRegistry::class)->run('review:open');
+                    $list = Widgets::byId($tui, id: 'review-files', class: ReviewListWidget::class);
+                    $content = Widgets::byId($tui, id: 'review-diff', class: ChangesetWidget::class);
+                    $this->awaitPainted($tui, $terminal, needle: 'Tidy the loop');
+                    $renderer = Services::resolve($ide, Renderer::class);
+                    $columns = static fn (): ?int => $renderer->getWidgetRect($content)?->columns;
+                    $beside = $columns();
+                    $this->assertInstanceOf(WidgetRect::class, $renderer->getWidgetRect($list));
+
+                    $tui->handleInput("\t");
+                    $this->awaitPainted($tui, $terminal, needle: '‹ Files');
+                    $this->assertSame($content, $tui->getFocus());
+                    $this->assertNull($renderer->getWidgetRect($list), 'not there to be clicked either');
+                    $inner = $columns();
+                    $this->assertSame($beside + $list->width() + 1, $inner, 'the files\' columns and the line between are the diff\'s');
+
+                    // The pointer's way back, where the title row says so.
+                    $rect = $renderer->getWidgetRect($content);
+                    \assert(null !== $rect, description: 'drawn');
+                    $tui->handleInput(\sprintf("\x1b[<0;%d;%dM", $rect->col + 3, $rect->row + 1));
+                    $this->await(static fn (): bool => $list === $tui->getFocus() && $columns() === $beside, what: 'both panes again');
+                },
+            ],
+            columns: 80,
         );
     }
 }

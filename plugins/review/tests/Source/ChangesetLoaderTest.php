@@ -308,4 +308,21 @@ final class ChangesetLoaderTest extends TestCase
         $this->assertSame([], $first, 'overtaken');
         $this->assertSame([1, 1], [$asked(), $this->arrived], 'one fetch for both');
     }
+
+    /** Asked for by name they are what is shown, whatever review there is — and on a clean tree nothing is. */
+    public function testTheLocalChangesAskedForAreNeverSomethingElse(): void
+    {
+        $project = $this->repository();
+        $project->commitAll('first');
+        $loader = $this->loader($project);
+        $target = new Target(TargetKind::Local);
+        $this->assertTrue($target->isRange());
+
+        [$clean, $error] = $this->load($loader, $target);
+        $this->assertSame([[], true, null], [$clean?->files, $clean?->live, $error]);
+
+        $project->write('a.php', content: "<?php\n2;\n");
+        [$local] = $this->load($loader, $target, new Review(SourceKind::GitHub, '12', 'Tidy', baseSha: 'a', headSha: 'b'));
+        $this->assertSame([['M a.php'], 'local'], [self::files($local), $local?->key]);
+    }
 }

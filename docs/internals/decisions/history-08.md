@@ -786,5 +786,18 @@ been dropping the restart handoff from the environment. It becomes the IDE
 (`pcntl_exec`) rather than starting one: as a child, the IDE outlived a command
 that was ended, and ran on with nobody at its terminal.
 
+**On a narrow terminal the diffs take the window, rather than the list a
+smaller share.** At 80 columns the window is 60 wide inside: the list's 40 left
+the diff 19, and no split of 60 shows a line of code beside a file name. So the
+pane with the keys has the room, under 90 columns inside. Hidden, not detached
+as a narrow `PaneSplit`'s side is: what the view focuses there has to still be
+in the tree.
+
+**A GitLab position is asked for, not computed from what is on screen.** A note
+on a line nobody changed must quote its number in both files, and any note both
+names of a renamed one. The view knows them; the editor's command and an
+agent's `review_comment` do not, so `GitLabSource` reads the merge request's own
+diffs before it writes: one more request per new thread.
+
 *Re-opens on:* a changeset whose heights take longer to lay out than git takes
 to diff it, measured on a real repository.

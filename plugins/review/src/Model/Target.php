@@ -40,9 +40,9 @@ final readonly class Target implements \Stringable
         return $this->kind->value.':'.$this->value;
     }
 
-    /** A commit or a branch comparison: a diff between two commits, which no conversation is attached to. */
+    /** One set of changes asked for whatever review the branch has: a commit, a branch comparison, the local changes. */
     public function isRange(): bool
     {
-        return TargetKind::Commit === $this->kind || TargetKind::Branch === $this->kind;
+        return \in_array($this->kind, [TargetKind::Commit, TargetKind::Branch, TargetKind::Local], strict: true);
     }
 }

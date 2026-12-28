@@ -56,13 +56,19 @@ final class ChangesetTest extends TestCase
 
     public function testATargetSurvivesTheTripThroughTheEnvironmentAndNothingElseDoes(): void
     {
-        foreach ([new Target(), new Target(TargetKind::Branch, 'feature/a:b'), new Target(TargetKind::Commit, 'abc'), new Target(TargetKind::Pull, '42')] as $target) {
+        foreach ([
+            new Target(),
+            new Target(TargetKind::Branch, 'feature/a:b'),
+            new Target(TargetKind::Commit, 'abc'),
+            new Target(TargetKind::Pull, '42'),
+            new Target(TargetKind::Local, 'x'),
+        ] as $target) {
             $this->assertEquals($target, Target::parse((string) $target));
         }
         foreach (['', 'nope:x', 'branch:', 'branch:--output=x', 'pull:x', 'pull:'] as $text) {
             $this->assertNull(Target::parse($text), $text);
         }
-        $this->assertSame([false, true, true, false], \array_map(static fn (TargetKind $kind): bool => new Target($kind, '1')->isRange(), TargetKind::cases()));
+        $this->assertSame([false, true, true, true, false], \array_map(static fn (TargetKind $kind): bool => new Target($kind, '1')->isRange(), TargetKind::cases()));
     }
 
     /** GitLab names a removed line of a renamed file by the name the file had. */

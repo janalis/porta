@@ -16,6 +16,8 @@ use Symfony\Component\Tui\Style\StyleSheet;
 use Symfony\Component\Tui\Terminal\VirtualTerminal;
 use Symfony\Component\Tui\Tui;
 use Symfony\Component\Tui\Widget\AbstractWidget;
+use Symfony\Component\Tui\Widget\ContainerWidget;
+use Symfony\Component\Tui\Widget\TextWidget;
 
 /**
  * The runtime replacement for six compiled `porta.widget.*` slot services.
@@ -185,5 +187,40 @@ final class ViewRegionsTest extends TestCase
         $this->assertSame([$region->separator(), $split->separator], $region->separators());
         $tui->remove($split->area);
         $this->assertSame([$region->separator()], $region->separators());
+    }
+
+    /** Under the width it asked for, the sidebar is there only while the keys are not in the content. */
+    public function testANarrowWindowFoldsTheSidebarWhileTheContentHasTheKeys(): void
+    {
+        $region = $this->regions()->mint('git');
+        $list = new TextWidget('files');
+        $deep = new TextWidget('diff');
+        $region->sidebar()->add($list);
+        $region->flushContentTop();
+        $padding = $region->sidebar()->getStyle()?->getPadding();
+        $region->content()->add(new ContainerWidget()->add($deep));
+        $hidden = static fn (): array => \array_map(static fn (AbstractWidget $side): bool => true === $side->getStyle()?->getHidden(), $region->panes());
+
+        $region->fitSidebar(20, $deep);
+        $this->assertSame([false, false, false], $hidden(), 'only a region that asked for it');
+
+        $region->foldSidebarBelow(90);
+        $region->fitSidebar(90, $deep);
+        $this->assertFalse($region->sidebarFolded(), 'wide enough');
+        $region->fitSidebar(89, $deep);
+        $this->assertTrue($region->sidebarFolded());
+        $this->assertSame([true, true, false], $hidden(), 'the line between goes with it');
+        $this->assertEquals($padding, $region->sidebar()->getStyle()?->getPadding(), 'what else its style says is kept');
+
+        $region->fitSidebar(89, new TextWidget('a popup'));
+        $this->assertTrue($region->sidebarFolded(), 'the keys elsewhere for a moment: as it was');
+        $region->fitSidebar(89, $list);
+        $this->assertSame([false, false, false], $hidden());
+        $region->fitSidebar(89, focus: null);
+        $this->assertFalse($region->sidebarFolded());
+
+        $region->fitSidebar(89, $deep);
+        $region->fitSidebar(90, focus: null);
+        $this->assertFalse($region->sidebarFolded(), 'a wider window has room for both again');
     }
 }

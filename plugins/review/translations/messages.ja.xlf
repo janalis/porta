@@ -138,10 +138,6 @@
         <source>Binary file</source>
         <target>バイナリファイル</target>
       </trans-unit>
-      <trans-unit id="35">
-        <source>This file is not in the project</source>
-        <target>このファイルはプロジェクトにありません</target>
-      </trans-unit>
       <trans-unit id="36">
         <source>Moved, not edited</source>
         <target>移動のみ、編集なし</target>
@@ -245,6 +241,22 @@
       <trans-unit id="61">
         <source>a new local review</source>
         <target>新しいローカルレビュー</target>
+      </trans-unit>
+      <trans-unit id="63">
+        <source>Back to the files (Tab)</source>
+        <target>ファイル一覧に戻る (Tab)</target>
+      </trans-unit>
+      <trans-unit id="64">
+        <source>The commits of %review% are not here yet: open the review first</source>
+        <target>%review% のコミットがまだありません。先にレビューを開いてください</target>
+      </trans-unit>
+      <trans-unit id="65">
+        <source>You have changed this line since %review%, which has no line to comment on</source>
+        <target>この行は %review% 以降に変更されており、コメントできる行がありません</target>
+      </trans-unit>
+      <trans-unit id="66">
+        <source>Save the file first: its lines are matched to those of %review%</source>
+        <target>先にファイルを保存してください。行は %review% の行と照合されます</target>
       </trans-unit>
     </body>
   </file>

@@ -138,10 +138,6 @@
         <source>Binary file</source>
         <target>קובץ בינארי</target>
       </trans-unit>
-      <trans-unit id="35">
-        <source>This file is not in the project</source>
-        <target>הקובץ הזה אינו בפרויקט</target>
-      </trans-unit>
       <trans-unit id="36">
         <source>Moved, not edited</source>
         <target>הועבר, לא נערך</target>
@@ -245,6 +241,22 @@
       <trans-unit id="61">
         <source>a new local review</source>
         <target>סקירה מקומית חדשה</target>
+      </trans-unit>
+      <trans-unit id="63">
+        <source>Back to the files (Tab)</source>
+        <target>חזרה לקבצים (Tab)</target>
+      </trans-unit>
+      <trans-unit id="64">
+        <source>The commits of %review% are not here yet: open the review first</source>
+        <target>הקומיטים של %review% עדיין לא כאן: יש לפתוח קודם את הסקירה</target>
+      </trans-unit>
+      <trans-unit id="65">
+        <source>You have changed this line since %review%, which has no line to comment on</source>
+        <target>שיניתם את השורה הזו מאז %review%, ואין בה שורה להגיב עליה</target>
+      </trans-unit>
+      <trans-unit id="66">
+        <source>Save the file first: its lines are matched to those of %review%</source>
+        <target>שמרו קודם את הקובץ: השורות שלו מותאמות לאלה של %review%</target>
       </trans-unit>
     </body>
   </file>

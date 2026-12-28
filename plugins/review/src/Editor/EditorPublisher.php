@@ -31,6 +31,9 @@ use Porta\Ui\Glyphs;
  */
 final class EditorPublisher
 {
+    /** git's options for a diff read as a map of lines, up to the commit it starts from. */
+    private const array ONLY_CHANGES = ['--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--end-of-options'];
+
     /** The file the last publish decorated, to clear when the next one starts. */
     private ?string $decorated = null;
 
@@ -76,7 +79,7 @@ final class EditorPublisher
 
             return;
         }
-        $this->git->runStatus(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--end-of-options', (string) $review->headSha, '--', $path], function (
+        $this->git->runStatus(['diff', ...self::ONLY_CHANGES, (string) $review->headSha, '--', $path], function (
             int $code,
             string $diff,
         ) use ($generation, $path, $threads): void {
@@ -98,6 +101,39 @@ final class EditorPublisher
                 }
             }
             $this->paint($path, $placed);
+        });
+    }
+
+    /**
+     * Which line of the commit $review is of line $line (1-based) of $relative is, the
+     * file as it is on disk: a forge takes a comment on the commit's lines, and
+     * yours may have moved since. A local review is of the file itself.
+     *
+     * @param \Closure(?int, string): void $then the line, or null and why there is none
+     */
+    public function reviewedLine(?Review $review, string $relative, int $line, \Closure $then): void
+    {
+        if (null === $review || SourceKind::Local === $review->kind) {
+            $here = '';
+            $then($line, $here);
+
+            return;
+        }
+        // git reads the file on disk, where the caret's line may be another.
+        $open = $this->api->activeFile();
+        if (\array_any($this->api->openBuffers()->files(), static fn (array $file): bool => $file['dirty'] && $open === $file['path'])) {
+            $then(null, $this->api->trans('Save the file first: its lines are matched to those of %review%', ['%review%' => $review->label()]));
+
+            return;
+        }
+        // Reversed, the diff leads from the file to the commit.
+        $this->git->runStatus(['diff', '-R', ...self::ONLY_CHANGES, (string) $review->headSha, '--', './'.$relative], function (int $code, string $diff) use ($line, $review, $then): void {
+            $there = 0 === $code ? LineTranslator::throughDiff(DiffDocument::parse($diff), $line) : null;
+            $then($there, match (true) {
+                0 !== $code => $this->api->trans('The commits of %review% are not here yet: open the review first', ['%review%' => $review->label()]),
+                null === $there => $this->api->trans('You have changed this line since %review%, which has no line to comment on', ['%review%' => $review->label()]),
+                default => '',
+            });
         });
     }
 

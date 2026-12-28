@@ -14,6 +14,7 @@ use Porta\ReviewPlugin\Model\Thread;
 use Porta\Support\AnsiText;
 use Porta\Support\IntMath;
 use Porta\Ui\ClickZones;
+use Porta\Ui\Glyphs;
 use Porta\Ui\KeyHints;
 use Porta\Ui\ListNavigation;
 use Porta\Ui\Role;
@@ -59,6 +60,9 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
     use KeybindingsTrait;
     use PaneNavigationCallbacks;
     use PanelRowStyle;
+
+    /** The title row's way back to the files; no key's action, `Tab` goes there. */
+    private const string FILES = 'files';
 
     /** Under this many rows the pane has better to do with one than list its keys. */
     private const int ROWS_FOR_HINTS = 14;
@@ -109,6 +113,9 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
     /** @var array<string, \Closure(): void> a toggle's action => what flips it */
     private array $toggles = [];
 
+    /** @var (\Closure(): bool)|null whether the files beside have given way to this pane */
+    private ?\Closure $filesFolded = null;
+
     public function __construct(
         private readonly Translator $translator,
         ?Styles $styles = null,
@@ -152,6 +159,19 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
         $this->toggles[$action] = $flip;
 
         return $this;
+    }
+
+    /**
+     * The way back to the files for a pointer, first on the title row while they have given way.
+     *
+     * @param \Closure(): bool $folded
+     * @param \Closure(): void $show
+     */
+    public function onFiles(\Closure $folded, \Closure $show): self
+    {
+        $this->filesFolded = $folded;
+
+        return $this->onToggle(self::FILES, $show);
     }
 
     /** @param \Closure(string): void $listener handed the path of the file the reader moved into */
@@ -321,6 +341,8 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
             $kb->matches($data, action: 'previous_file') => $this->stepFile(-1),
             $kb->matches($data, action: 'next_hunk') => $this->moving(fn () => $this->scroll->toHunk(1)),
             $kb->matches($data, action: 'previous_hunk') => $this->moving(fn () => $this->scroll->toHunk(-1)),
+            $kb->matches($data, action: 'next_thread') => $this->moving(fn () => $this->scroll->toNextThread(1)),
+            $kb->matches($data, action: 'previous_thread') => $this->moving(fn () => $this->scroll->toNextThread(-1)),
             $kb->matches($data, action: 'viewed') => $this->view(),
             $kb->matches($data, action: 'collapse') => $this->toggleFold($this->scroll->current()),
             $kb->matches($data, action: 'scroll_left') => $this->scrollHBy(-8),
@@ -482,11 +504,14 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
         if (null === $action || null === $span) {
             return null;
         }
-        $split = 'toggle_split' === $action;
-        $says = $split ? $this->translator->trans('Old and new side by side') : $this->translator->trans('Show resolved conversations');
-        $state = $this->isOn($action) ? $this->translator->trans('on') : $this->translator->trans('off');
+        $state = ' · '.($this->isOn($action) ? $this->translator->trans('on') : $this->translator->trans('off'));
+        $says = match ($action) {
+            'toggle_split' => $this->translator->trans('Old and new side by side').$state,
+            'toggle_resolved' => $this->translator->trans('Show resolved conversations').$state,
+            default => $this->translator->trans('Back to the files (Tab)'),
+        };
 
-        return new Tooltip('review:'.$action, $says.' · '.$state, 0, $span[0], $span[1]);
+        return new Tooltip('review:'.$action, $says, 0, $span[0], $span[1]);
     }
 
     private function isOn(string $action): bool
@@ -572,12 +597,20 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
             $progress = '';
         }
         $sideways = $this->hScroll > 0 ? '  →'.$this->hScroll : '';
-        $title = AnsiText::truncate(' '.AnsiText::oneLine($this->title).$sideways, \max(0, $room - AnsiUtils::visibleWidth($progress)), pad: true);
+        $files = '';
+        $filesColumns = 0;
+        if (null !== $this->filesFolded && ($this->filesFolded)()) {
+            $caption = Glyphs::NAV_BACK.' '.$this->translator->trans('Files');
+            $filesColumns = FieldBox::toggleWidth($caption, rows: 1);
+            $this->zones->add(self::FILES, 0, $filesColumns);
+            $files = FieldBox::toggle($caption, OptionTagState::of(false, self::FILES === $this->hovered), rows: 1, styles: $this->styles)[0];
+        }
+        $title = AnsiText::truncate(' '.AnsiText::oneLine($this->title).$sideways, \max(0, $room - $filesColumns - AnsiUtils::visibleWidth($progress)), pad: true);
 
         return $this->styles
             ->of(Role::HeaderBar)
             ->withBold()
-            ->apply(AnsiText::truncate($title.$progress.$right, $width, pad: true));
+            ->apply(AnsiText::truncate($files.$title.$progress.$right, $width, pad: true));
     }
 
     private function legend(): string
@@ -599,6 +632,8 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
             'previous_file' => ['p'],
             'next_hunk' => [']', 'shift+j'],
             'previous_hunk' => ['[', 'shift+k'],
+            'next_thread' => ['shift+n'],
+            'previous_thread' => ['shift+p'],
             'reply' => ['r'],
             'resolve' => ['x'],
             'comment' => ['c'],

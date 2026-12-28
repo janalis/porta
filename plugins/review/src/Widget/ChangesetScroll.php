@@ -168,6 +168,32 @@ final class ChangesetScroll
     }
 
     /**
+     * Put the caret on the conversation after the one it is in, or after where
+     * it stands (before, with $step -1), opening the file that is in; stays put past the last.
+     */
+    public function toNextThread(int $step): void
+    {
+        $at = $this->at($this->list->selected());
+        if (null === $at) {
+            return;
+        }
+        $here = $this->row($this->list->selected())?->thread?->id;
+        $from = $at['row'];
+        for ($index = $at['section']; $index >= 0 && $index < \count($this->sections); $index += $step) {
+            $section = $this->sections[$index];
+            $rows = $section->collapsed ? $this->layout->rows($section->fold(collapsed: false)) : $this->rowsOf($index);
+            $ahead = $step > 0 ? \array_slice($rows, null === $from ? 0 : $from + 1) : \array_reverse(\array_slice($rows, offset: 0, length: $from));
+            $next = \array_find($ahead, static fn (ReviewRow $row): bool => null !== $row->thread && $here !== $row->thread->id)?->thread;
+            if (null !== $next) {
+                $this->toThread($next->id);
+
+                return;
+            }
+            $from = null;
+        }
+    }
+
+    /**
      * Put the caret on the first changed line of the hunk after it (or before,
      * with $step -1), in whichever open file that is; stays put past the last.
      */

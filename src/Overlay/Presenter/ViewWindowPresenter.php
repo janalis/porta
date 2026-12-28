@@ -272,6 +272,7 @@ final class ViewWindowPresenter
             $this->fitted = [$id, $innerWidth];
             $this->layout->fitViewSidebar($id, $innerWidth);
         }
+        $this->window->region()?->fitSidebar($innerWidth, $this->tui->getFocus());
         // A flush region renders from the padding row down, and the frame's
         // padding row is dropped for it: its sidebar keeps the row as an inset.
         $flush = true === $this->window->region()?->contentFlushTop() ? 1 : 0;
