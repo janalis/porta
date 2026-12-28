@@ -405,4 +405,50 @@ final class GitRemoteTest extends TestCase
         $this->assertSame($refs, $this->git($this->clone2, command: 'for-each-ref'), 'and nothing points at it');
         $this->assertFileDoesNotExist($this->clone2->path('.git/FETCH_HEAD'));
     }
+
+    public function testWhatIsNotAHashIsNotFetched(): void
+    {
+        $remote = $this->remotes();
+        $this->advanceOrigin();
+        $head = \trim($this->git($this->clone1, command: 'rev-parse HEAD'));
+        $refs = $this->git($this->clone2, command: 'for-each-ref');
+        foreach (['+'.$head.':refs/heads/moved', 'HEAD', $head."\n", \substr($head, offset: 1), ''] as $name) {
+            $said = null;
+            $remote->fetchCommits('origin', [$head, $name], static function (Outcome $ok, string $why) use (&$said): void {
+                $said = [$ok, $why];
+            });
+            $this->await(static function () use (&$said): bool {
+                return null !== $said;
+            }, what: 'the answer');
+            $this->assertSame([Outcome::Failed, 'not a commit hash'], $said, $name);
+        }
+        $this->assertSame($refs, $this->git($this->clone2, command: 'for-each-ref'), 'no branch moved');
+    }
+
+    /** A pull's checkout or rebase reads objects as a diff does, and must not have the remote's program bring them. */
+    public function testAnUntrustedOperationFetchesNothingLazily(): void
+    {
+        $this->remotes();
+        $wrapper = new TempProject(['git' => \sprintf(
+            "#!/bin/sh\nprintf '%%s|' \"\$GIT_NO_LAZY_FETCH\" >> \"\$(dirname \"\$0\")/seen\"\nexec %s \"\$@\"\n",
+            \escapeshellarg((string) $this->whichGit()),
+        )]);
+        \chmod($wrapper->path('git'), permissions: 0o755);
+        $seen = function () use ($wrapper): string {
+            \file_put_contents($wrapper->path('seen'), data: '');
+            $done = false;
+            new GitRemote($this->clone2->dir, $wrapper->path('git'))->pull(static function () use (&$done): void {
+                $done = true;
+            });
+            $this->await(static function () use (&$done): bool {
+                return $done;
+            }, what: 'the pull');
+
+            return (string) \file_get_contents($wrapper->path('seen'));
+        };
+
+        $this->assertSame('|', $seen(), 'trusted: git as it is');
+        $this->untrustProjects();
+        $this->assertStringEndsWith('|1|', '|'.$seen(), 'the pull itself, after its config was read');
+    }
 }

@@ -503,17 +503,19 @@ final class GitHubReviewE2eTest extends TestCase
     public function testAHeadThatIsNotHereMarksNothing(): void
     {
         $project = $this->project();
-        $this->head = \str_repeat('1', times: 40);
+        // Nor is it an option, whatever a forge calls it: this one would write a file.
+        $this->head = '--output='.$project->path('pwned');
         $this->forge->route('query(', $this->pullRequest([['PRRT_1', 3, false, [['bob', 'Why bee?']]]]));
 
         $this->runIde(
             $project,
             $project->path('src/A.php'),
             [
-                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
                     $this->awaitPainted($tui, $terminal, needle: '✎ PR #12 · 1');
                     $this->awaitReloaded($ide);
                     $this->assertSame([], Widgets::editor($tui)->decorations->commentMarks);
+                    $this->assertFileDoesNotExist($project->path('pwned'));
                 },
             ],
         );

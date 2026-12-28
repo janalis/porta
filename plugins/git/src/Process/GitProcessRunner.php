@@ -107,7 +107,9 @@ final class GitProcessRunner
         // discard of one threw away the others' changes.
         $own = ['GIT_LITERAL_PATHSPECS' => '1', ...$extra];
         if (!$this->trusted) {
-            $own = ['GIT_ATTR_SOURCE' => UntrustedConfig::EMPTY_TREE, ...$own];
+            // An object a partial clone lacks is not asked for: any read would
+            // start the remote's `uploadpack`, a program its config names.
+            $own = ['GIT_ATTR_SOURCE' => UntrustedConfig::EMPTY_TREE, 'GIT_NO_LAZY_FETCH' => '1', ...$own];
         }
 
         return [...\getenv(), ...$own];

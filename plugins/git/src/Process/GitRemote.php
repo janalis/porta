@@ -103,13 +103,21 @@ final readonly class GitRemote
 
     /**
      * Bring $commits here and nothing else: no branch, no tag and no
-     * FETCH_HEAD moves — for reading a pull request nobody checked out.
+     * FETCH_HEAD moves — for reading a pull request nobody checked out. They
+     * are a forge's word, so anything but a hash is refused: `+a:refs/heads/b`
+     * would move a branch.
      *
      * @param list<string>                    $commits full hashes
      * @param callable(Outcome, string): void $onDone
      */
     public function fetchCommits(string $remote, array $commits, callable $onDone): void
     {
+        if (\array_any($commits, static fn (string $commit): bool => 1 !== \preg_match('/^(?:[0-9a-f]{40}|[0-9a-f]{64})\z/', $commit))) {
+            $reason = 'not a commit hash';
+            $onDone(Outcome::Failed, $reason);
+
+            return;
+        }
         $this->run(['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', $remote, ...$commits], $onDone);
     }
 
@@ -204,7 +212,7 @@ final readonly class GitRemote
             'GIT_HTTP_LOW_SPEED_LIMIT' => '1000',
             'GIT_HTTP_LOW_SPEED_TIME' => self::STALL_SECONDS,
             ...\getenv(),
-            ...($this->trusted ? [] : ['GIT_ATTR_SOURCE' => UntrustedConfig::EMPTY_TREE]),
+            ...($this->trusted ? [] : ['GIT_ATTR_SOURCE' => UntrustedConfig::EMPTY_TREE, 'GIT_NO_LAZY_FETCH' => '1']),
             'GIT_TERMINAL_PROMPT' => '0',
             'LC_ALL' => 'C',
         ];

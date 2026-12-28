@@ -372,4 +372,33 @@ final class GitProcessRunnerTrustTest extends TestCase
 
         return (int) $code;
     }
+
+    /** An object the clone says its remote has: reading it would start the remote's `uploadpack`. */
+    public function testAMissingObjectIsNotFetchedForAnUntrustedRepository(): void
+    {
+        $this->untrustProjects();
+        $project = new TempProject(['a.txt' => "a\n", 'evil.sh' => "#!/bin/sh\ntouch \"\$(dirname \"\$0\")/ran-\$\$\"\nexit 1\n"]);
+        \chmod($project->path('evil.sh'), permissions: 0o755);
+        $project->initGit();
+        $project->commitAll('init');
+        $blob = \trim($project->git('rev-parse', 'HEAD:a.txt'));
+        foreach ([
+            'core.repositoryformatversion' => '1',
+            'extensions.partialClone' => 'origin',
+            'remote.origin.url' => $project->dir,
+            'remote.origin.promisor' => 'true',
+            'remote.origin.uploadpack' => $project->path('evil.sh'),
+        ] as $key => $value) {
+            $project->git('config', $key, $value);
+        }
+        \unlink($project->path('.git/objects/'.\substr($blob, offset: 0, length: 2).'/'.\substr($blob, offset: 2)));
+        $project->write('a.txt', content: "changed\n");
+
+        $this->assertFalse($this->verb(new GitProcessRunner($project->dir), ['diff', 'HEAD'])->isOk());
+        $this->assertSame([], \glob($project->path('ran-*')), 'untrusted: not started');
+
+        new WorkspaceTrust($this->untrustingHome->dir)->trust($project->dir);
+        $this->verb(new GitProcessRunner($project->dir), ['diff', 'HEAD']);
+        $this->assertNotSame([], \glob($project->path('ran-*')), 'trusted: it is — so the first half was not luck');
+    }
 }

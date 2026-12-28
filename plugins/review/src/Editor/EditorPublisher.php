@@ -76,11 +76,10 @@ final class EditorPublisher
 
             return;
         }
-        $this->git->runStatus(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', (string) $review->headSha, '--', $path], function (int $code, string $diff) use (
-            $generation,
-            $path,
-            $threads,
-        ): void {
+        $this->git->runStatus(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--end-of-options', (string) $review->headSha, '--', $path], function (
+            int $code,
+            string $diff,
+        ) use ($generation, $path, $threads): void {
             if ($generation !== $this->generation) {
                 return;
             }
