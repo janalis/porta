@@ -90,7 +90,7 @@ Feature: The Git view
     Then I should not see "Current repository"
     And the caret should be on line 10
 
-  Scenario: On a narrow terminal the diff has the room while the keys are there
+  Scenario: On a narrow terminal the pane with the keys has the room
     Given a file "a.php" containing:
       """
       <?php
@@ -99,8 +99,10 @@ Feature: The Git view
     When I start the app in a 80x24 terminal
     And I use the action "ide_git"
     Then I should see "1 changed file"
-    And I should not see "than the list leaves"
-    When I press "Tab"
+    And I should see "Commit to main"
+    And I should see "⑂ main"
+    And I should not see "echo"
+    When I click on the text "Diff ›"
     Then I should see "than the list leaves"
     And I should not see "1 changed file"
     When I click on the text "‹ Files"

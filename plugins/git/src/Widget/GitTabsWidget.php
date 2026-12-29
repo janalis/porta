@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\GitPlugin\Widget;
 
+use Porta\DiffPlugin\Widget\PaneButton;
 use Porta\GitPlugin\Event\GitViewModeRequested;
 use Porta\GitPlugin\View\GitViewMode;
 use Porta\I18n\Translator;
@@ -53,6 +54,8 @@ final class GitTabsWidget extends AbstractWidget implements MenuOverlayHost
 
     private readonly ScreenDensity $density;
 
+    private ?PaneButton $button = null;
+
     public function __construct(
         private readonly Translator $translator,
         int $width = 44,
@@ -89,6 +92,23 @@ final class GitTabsWidget extends AbstractWidget implements MenuOverlayHost
         }
     }
 
+    /** Seat $button at the end of the row. */
+    public function seat(PaneButton $button): void
+    {
+        $this->button = $button;
+    }
+
+    /** Tint what is under the pointer at column $relCol, or nothing off the strip. Returns whether it changed. */
+    public function hoverAt(?int $relCol): bool
+    {
+        $button = true === $this->button?->hover($relCol);
+        if ($button) {
+            $this->invalidate();
+        }
+
+        return $this->hoverMode(null === $relCol ? null : $this->modeAtColumn($relCol)) || $button;
+    }
+
     /** Tint the (inactive) tab under the pointer; null clears. Returns whether it changed. */
     public function hoverMode(?GitViewMode $mode): bool
     {
@@ -113,9 +133,10 @@ final class GitTabsWidget extends AbstractWidget implements MenuOverlayHost
         return null;
     }
 
-    /** A click on the inactive tab switches to it; anywhere else is a no-op. */
+    /** A click on the inactive tab switches to it, one on the button goes where it says; anywhere else is a no-op. */
     public function handleClick(int $relCol): void
     {
+        $this->button?->press($relCol);
         $mode = $this->modeAtColumn($relCol);
         if (null !== $mode && $mode !== $this->active) {
             $this->events?->dispatch(new GitViewModeRequested($mode));
@@ -133,6 +154,21 @@ final class GitTabsWidget extends AbstractWidget implements MenuOverlayHost
     public function render(RenderContext $context): array
     {
         $width = $this->panelColumns($context);
+        $button = $this->button?->render($width, $this->styles) ?? '';
+        $columns = AnsiUtils::visibleWidth($button);
+        // The roomy tabs stand on a rule, which runs on under the button.
+        $under = Density::Roomy === $this->density->current() ? $this->styles->of(Role::Rule)->apply(\str_repeat(Glyphs::FRAME_HORIZONTAL, \max(0, $columns))) : AnsiText::blank($columns);
+
+        return \array_map(
+            static fn (string $line, int $row): string => $line.(0 === $row ? $button : $under),
+            $strip = $this->strip($width - $columns),
+            \array_keys($strip),
+        );
+    }
+
+    /** @return list<string> */
+    private function strip(int $width): array
+    {
         $modes = GitViewMode::cases();
         // The editor's and the dock's strip, uncloseable: a mode is always
         // there. The hovered mode came from the last render's layout, so its

@@ -66,8 +66,8 @@ opens it on something else.
   terminal tall enough. The column is resizable: drag the separator. Its width
   is kept per project, like the git view's.
   In a window too narrow for both (a terminal under about 120 columns) the
-  files give their room to the diffs while the keys are there; `Tab`, or a
-  click on **‹ Files**, brings them back.
+  one with the keys has it to itself: `Tab` goes from one to the other, as does
+  a click on **Diff ›** or **‹ Files**.
 - **Right — their diffs**, all in one scroll, in the same order, drawn as the
   git view draws one: syntax colours, green and red bands, the changed words a
   shade stronger. Each thread is written under the line it is about. A thread

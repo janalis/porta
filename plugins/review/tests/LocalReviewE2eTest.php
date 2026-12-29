@@ -42,7 +42,6 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Tui\Ansi\AnsiUtils;
 use Symfony\Component\Tui\Render\RenderContext;
 use Symfony\Component\Tui\Render\Renderer;
-use Symfony\Component\Tui\Render\WidgetRect;
 use Symfony\Component\Tui\Terminal\VirtualTerminal;
 use Symfony\Component\Tui\Tui;
 
@@ -887,7 +886,7 @@ final class LocalReviewE2eTest extends TestCase
     }
 
     /** At 80 columns there is room for one pane: the one with the keys has it. */
-    public function testOnANarrowTerminalTheFilesGiveWayToTheDiff(): void
+    public function testOnANarrowTerminalThePaneWithTheKeysHasTheWindow(): void
     {
         \putenv('PATH=/nonexistent');
         $project = self::project();
@@ -903,21 +902,21 @@ final class LocalReviewE2eTest extends TestCase
                     $this->awaitPainted($tui, $terminal, needle: 'Tidy the loop');
                     $renderer = Services::resolve($ide, Renderer::class);
                     $columns = static fn (): ?int => $renderer->getWidgetRect($content)?->columns;
-                    $beside = $columns();
-                    $this->assertInstanceOf(WidgetRect::class, $renderer->getWidgetRect($list));
+                    $whole = $renderer->getWidgetRect($list)?->columns;
+                    $this->assertNotNull($whole);
+                    $this->assertNull($columns(), 'the list has it');
 
                     $tui->handleInput("\t");
                     $this->awaitPainted($tui, $terminal, needle: '‹ Files');
                     $this->assertSame($content, $tui->getFocus());
                     $this->assertNull($renderer->getWidgetRect($list), 'not there to be clicked either');
-                    $inner = $columns();
-                    $this->assertSame($beside + $list->width() + 1, $inner, 'the files\' columns and the line between are the diff\'s');
+                    $this->assertSame($whole, $columns(), 'the whole window, as the list had');
 
                     // The pointer's way back, where the title row says so.
                     $rect = $renderer->getWidgetRect($content);
                     \assert(null !== $rect, description: 'drawn');
                     $tui->handleInput(\sprintf("\x1b[<0;%d;%dM", $rect->col + 3, $rect->row + 1));
-                    $this->await(static fn (): bool => $list === $tui->getFocus() && $columns() === $beside, what: 'both panes again');
+                    $this->await(static fn (): bool => $list === $tui->getFocus() && null === $columns(), what: 'the list again');
                 },
             ],
             columns: 80,

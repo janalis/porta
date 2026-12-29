@@ -125,9 +125,7 @@ final class GitMouseRouterInteractionTest extends TestCase
     {
         $this->router->press($this->pressAt(col: 50, row: 1)); // arm
         $this->router->continueDrag($this->dragAt(col: 52, row: 3)); // extend, still armed
-        $this->assertTrue($this->router->isSelecting());
         $this->assertTrue($this->router->continueDrag($this->releaseAt(col: 52, row: 3)), 'the release itself is still handled (disarms)');
-        $this->assertFalse($this->router->isSelecting());
 
         // Now disarmed: the very next drag motion must be refused.
         $this->assertFalse($this->router->continueDrag($this->dragAt(col: 60, row: 5)), 'a drag after release must not resume the old selection');

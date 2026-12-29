@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\ReviewPlugin\View;
 
+use Porta\DiffPlugin\Widget\PaneButton;
 use Porta\Layout\DiffLayout;
 use Porta\Overlay\State\ToastSeverity;
 use Porta\Plugin\Api\PluginApi;
@@ -101,7 +102,11 @@ final class ReviewViewController implements ContributedView
         $services->region->content()->add($content);
         // The diff's title row sits flush under the window's title bar, as git's does.
         $services->region->flushContentTop();
-        $services->region->foldSidebarBelow(self::ROOM_FOR_BOTH);
+        $services->region->foldBelow(self::ROOM_FOR_BOTH);
+        $list->seat(new PaneButton(
+            static fn (): ?string => $services->region->contentFolded() ? $services->translator->trans('Diff') : null,
+            static fn () => $services->host->focus($content),
+        ));
 
         $list
             ->onSelect(static function (string $path) use ($content): void {

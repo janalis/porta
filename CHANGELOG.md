@@ -32,9 +32,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - **Review:** the mouse wheel scrolls both panes, and the selected file is
   shaded.
-- **Review:** on a narrow terminal the diffs take the whole window while the
-  keys are in them, instead of the half the list left.
-- **Git:** so does the diff in the Git view, in Changes and in History.
+- **Review**, **Git:** on a narrow terminal the list or the diff takes the whole
+  window, whichever has the keys, instead of half each. **Diff ›** and
+  **‹ Files** go from one to the other with the mouse, as `Tab` does.
 - **Review:** a comment on a GitLab merge request reaches a line nobody changed,
   and a removed line of a renamed file.
 - **Review:** **Comment on This Line** on a pull request with edits of yours not

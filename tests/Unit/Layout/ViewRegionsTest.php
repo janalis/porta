@@ -9,9 +9,11 @@ use Porta\Layout\NarrowSplit;
 use Porta\Layout\ViewRegions;
 use Porta\Ui\FrameHooks;
 use Porta\Ui\Theme\Styles;
+use Porta\Widget\FileTreeWidget;
 use Symfony\Component\Tui\Input\Keybindings;
 use Symfony\Component\Tui\Render\Renderer;
 use Symfony\Component\Tui\Style\Direction;
+use Symfony\Component\Tui\Style\Style;
 use Symfony\Component\Tui\Style\StyleSheet;
 use Symfony\Component\Tui\Terminal\VirtualTerminal;
 use Symfony\Component\Tui\Tui;
@@ -189,55 +191,53 @@ final class ViewRegionsTest extends TestCase
         $this->assertSame([$region->separator()], $region->separators());
     }
 
-    /** Under the width it asked for, the sidebar is there only while the keys are not in the content. */
-    public function testANarrowWindowFoldsTheSidebarWhileTheContentHasTheKeys(): void
+    /** Under the width it asked for, the side with the keys has the window to itself, at its whole width. */
+    public function testANarrowWindowShowsTheSideWithTheKeys(): void
     {
         $region = $this->regions()->mint('git');
-        $list = new TextWidget('files');
+        $list = new FileTreeWidget('/nowhere');
         $deep = new TextWidget('diff');
         $region->sidebar()->add($list);
+        $region->setSidebarPanes($list);
+        $list->setWidth(33);
         $region->flushContentTop();
         $padding = $region->sidebar()->getStyle()?->getPadding();
         $region->content()->add(new ContainerWidget()->add($deep));
         $hidden = static fn (): array => \array_map(static fn (AbstractWidget $side): bool => true === $side->getStyle()?->getHidden(), $region->panes());
 
-        $region->fitSidebar(20, $deep);
+        $region->fit(20, $deep);
         $this->assertSame([false, false, false], $hidden(), 'only a region that asked for it');
+        $this->assertSame(33, $list->width());
 
-        $region->foldSidebarBelow(90);
-        $region->fitSidebar(90, $deep);
-        $this->assertFalse($region->sidebarFolded(), 'wide enough');
-        $region->fitSidebar(89, $deep);
-        $this->assertTrue($region->sidebarFolded());
+        $region->foldBelow(90);
+        $region->sidebar()->setStyle(($region->sidebar()->getStyle() ?? new Style())->withHidden(true));
+        $region->fit(90, $list);
+        $this->assertFalse($region->isNarrow(), 'wide enough');
+        $this->assertSame([true, false, false], $hidden(), 'a side the view hid itself stays hidden');
+        $region->sidebar()->setStyle($region->sidebar()->getStyle()?->withHidden(false));
+        $region->fit(89, $deep);
+        $this->assertTrue($region->isNarrow());
         $this->assertSame([true, true, false], $hidden(), 'the line between goes with it');
+        $this->assertSame([true, false], [$region->sidebarFolded(), $region->contentFolded()]);
         $this->assertEquals($padding, $region->sidebar()->getStyle()?->getPadding(), 'what else its style says is kept');
 
-        $region->fitSidebar(89, new TextWidget('a popup'));
+        $region->fit(89, new TextWidget('a popup'));
         $this->assertTrue($region->sidebarFolded(), 'the keys elsewhere for a moment: as it was');
-        $region->fitSidebar(89, $list);
-        $this->assertSame([false, false, false], $hidden());
-        $region->fitSidebar(89, focus: null);
-        $this->assertFalse($region->sidebarFolded());
+        $region->fit(89, $list);
+        $this->assertSame([false, true, true], $hidden());
+        $this->assertSame([false, true], [$region->sidebarFolded(), $region->contentFolded()]);
+        $this->assertSame(89, $list->width());
+        $region->fit(70, focus: null);
+        $this->assertTrue($region->contentFolded());
+        $this->assertSame(70, $list->width(), 'and the next width');
 
-        $region->fitSidebar(89, $deep);
-        $region->fitSidebar(90, focus: null);
-        $this->assertFalse($region->sidebarFolded(), 'a wider window has room for both again');
-    }
-
-    /** A drag in the content is measured from where the press was: nothing moves under it. */
-    public function testTheSidebarStaysAsItIsWhileTheViewHoldsIt(): void
-    {
-        $region = $this->regions()->mint('git');
-        $region->content()->add($diff = new TextWidget('diff'));
-        $held = true;
-        $region->foldSidebarBelow(90, static function () use (&$held): bool {
-            return $held;
-        });
-
-        $region->fitSidebar(80, $diff);
-        $this->assertFalse($region->sidebarFolded());
-        $held = false;
-        $region->fitSidebar(80, $diff);
-        $this->assertTrue($region->sidebarFolded());
+        $region->fit(89, $deep);
+        $region->fit(90, focus: null);
+        $this->assertSame([false, false, false], $hidden(), 'a wider window has room for both again');
+        $this->assertFalse($region->contentFolded());
+        $this->assertSame(33, $list->width(), 'at the width it had');
+        $list->setWidth(40);
+        $region->fit(90, $deep);
+        $this->assertSame(40, $list->width(), 'a drag\'s is its own again');
     }
 }

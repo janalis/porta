@@ -12,6 +12,7 @@ use Porta\DiffPlugin\Event\DiffOpenRequested;
 use Porta\DiffPlugin\Event\DiffSettingsRequested;
 use Porta\DiffPlugin\Event\DiffStagingRequested;
 use Porta\DiffPlugin\Event\DiffWhitespaceToggleRequested;
+use Porta\DiffPlugin\Widget\PaneButton;
 use Porta\Event\GitCommitted;
 use Porta\Event\GitRemoteCompleted;
 use Porta\Event\SoftWrapChanged;
@@ -227,7 +228,11 @@ final class GitViewController implements ContributedView
         // container and cannot know that.
         $this->sidebar = new GitSidebar($this->panes->tabs, $this->panes->changes, $this->panes->commitBox, $this->panes->history, $this->panes->toolbar);
         $this->region->setSidebarPanes($this->sidebar);
-        $this->region->foldSidebarBelow(self::ROOM_FOR_BOTH, $this->mouse->isSelecting(...));
+        $this->region->foldBelow(self::ROOM_FOR_BOTH);
+        $this->panes->tabs->seat(new PaneButton(
+            fn (): ?string => $this->region->contentFolded() ? $this->translator->trans('Diff') : null,
+            fn () => $this->host->focus($this->panes->diffView),
+        ));
         $this->panes->diffView->onWayBack($this->wayBack(...), fn () => $this->host->focus($this->focusTarget()));
         $this->panes->toolbar->followPanes($this->columns(...));
         // Seeded for the initial Changes mode. WorkspaceLayout used to stack
@@ -270,13 +275,13 @@ final class GitViewController implements ContributedView
     {
         $sidebar = \min($this->sidebar->width(), \max(1, $width - 2));
         $content = $width - $sidebar - 1;
-        // The sidebar stepped aside: the cells stay as they were, rather than move with every Tab.
-        if (GitViewMode::History !== $this->mode || $this->split->isNarrow() || $this->region->sidebarFolded()) {
-            return [$sidebar, $content];
-        }
         $files = $this->split->leadColumns($content);
 
-        return [$sidebar, $files, $content - $files - 1];
+        return match (true) {
+            $this->region->isNarrow() => [], // one pane at a time: the cells share the row, rather than move with every Tab
+            GitViewMode::History !== $this->mode, $this->split->isNarrow() => [$sidebar, $content],
+            default => [$sidebar, $files, $content - $files - 1],
+        };
     }
 
     /** What the diff calls the list that has given way to it; null while that is on screen. */

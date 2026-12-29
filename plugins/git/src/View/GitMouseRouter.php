@@ -52,12 +52,6 @@ final class GitMouseRouter implements ViewPointer
         $this->diffSelecting = false;
     }
 
-    /** Whether a press in the diff is held: the pane must stay put under the pointer. */
-    public function isSelecting(): bool
-    {
-        return $this->diffSelecting;
-    }
-
     public function wheel(WheelGesture $gesture): bool
     {
         $mouse = $gesture->mouse;
@@ -99,7 +93,6 @@ final class GitMouseRouter implements ViewPointer
         }
         if ($mouse->isLeftRelease()) {
             $this->diffSelecting = false;
-            $this->host->invalidate(); // what waited for the release, {@see isSelecting()}
         }
 
         return true;
@@ -134,7 +127,7 @@ final class GitMouseRouter implements ViewPointer
     private function pressTabs(int $col): bool
     {
         $mode = $this->tabs->modeAtColumn($col);
-        $this->tabs->handleClick($col);
+        $this->tabs->handleClick($col); // on `Diff ›`, which goes there itself, there is no mode
         // A strip click focuses the pane it reveals — this was the only
         // git pane click that left the focus wherever it happened to be.
         if (null !== $mode) {
@@ -241,7 +234,7 @@ final class GitMouseRouter implements ViewPointer
 
         $tabsRect = $this->hit->rect($this->tabs);
         $onTabs = null !== $tabsRect && $tabsRect->contains($mouse->row, $mouse->col);
-        $tabsChanged = $this->tabs->hoverMode($onTabs ? $this->tabs->modeAtColumn($mouse->col - $tabsRect->col) : null);
+        $tabsChanged = $this->tabs->hoverAt($onTabs ? $mouse->col - $tabsRect->col : null);
 
         // The diff pane's toolbar toggles are clickable, so they tint too.
         $diffRel = $this->hit->hit($this->diff, $mouse->row, $mouse->col);

@@ -191,9 +191,11 @@ final class GitToolbarE2eTest extends TestCase
 
                     // Narrowed until the columns stack: the divider is gone,
                     // and no join is drawn where it last stood.
-                    $terminal->simulateResize(96, rows: 40);
+                    $terminal->simulateResize(70, rows: 40);
                     $split = Services::resolve($ide, ViewRegions::class)->find('git')?->split('columns');
                     $this->assertInstanceOf(PaneSplit::class, $split);
+                    $this->await(static fn (): bool => true === Services::resolve($ide, ViewRegions::class)->find('git')?->contentFolded(), what: 'the list alone');
+                    $tui->handleInput("\t"); // to the files, which have the window now
                     $this->await(function () use ($tui, $split): bool {
                         $this->frame($tui);
 

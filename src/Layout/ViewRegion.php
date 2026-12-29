@@ -39,13 +39,17 @@ final class ViewRegion
 
     private bool $flushTop = false;
 
-    /** The inner width under which the sidebar gives way to the content; 0 for never. */
+    /** The inner width under which there is room for one side only; 0 for never. */
     private int $foldBelow = 0;
 
+    /** Whether the last frame had room for one side only. */
+    private bool $narrow = false;
+
+    /** Whether the one side is the content. */
     private bool $folded = false;
 
-    /** @var (\Closure(): bool)|null while it says so, the sidebar stays as it is */
-    private ?\Closure $holdFold = null;
+    /** The sidebar's own width, kept while it has the window's; null while it is drawn at its own. */
+    private ?int $ownWidth = null;
 
     /** @var array<string, PaneSplit> the splits minted in this region, by key */
     private array $splits = [];
@@ -141,47 +145,71 @@ final class ViewRegion
     }
 
     /**
-     * In a window under $columns wide inside, the sidebar and its separator
-     * step aside while the keys are in the content, and come back with the
-     * keys: two columns of 30 show neither pane. Hidden, not detached, so
-     * whatever the view focuses there is still in the tree.
+     * In a window under $columns wide inside, the side with the keys has it to
+     * itself: two columns of 30 show neither. The other is hidden, not
+     * detached, so whatever the view focuses there is still in the tree; and
+     * the view gives the pointer a way across, each way.
      *
      * Region-level for the reason {@see flushContentTop()} is: the window's
      * width is core's to know, before the frame that is drawn at it.
-     *
-     * @param (\Closure(): bool)|null $hold while true nothing moves: a drag in the
-     *                                      content is measured from where the press was
      */
-    public function foldSidebarBelow(int $columns, ?\Closure $hold = null): void
+    public function foldBelow(int $columns): void
     {
-        $this->holdFold = $hold;
         $this->foldBelow = $columns;
     }
 
+    /** Whether the window has room for one side only. */
+    public function isNarrow(): bool
+    {
+        return $this->narrow;
+    }
+
+    /** Whether the sidebar has given way to the content. */
     public function sidebarFolded(): bool
     {
         return $this->folded;
     }
 
-    /**
-     * Before each frame: fold or unfold the sidebar for a window $innerWidth
-     * wide inside, $focus having the keys. While neither pane has them — a
-     * popup over the view does — it stays as it is.
-     */
-    public function fitSidebar(int $innerWidth, ?AbstractWidget $focus): void
+    /** Whether the content has given way to the sidebar. */
+    public function contentFolded(): bool
     {
-        $folded = match (true) {
-            null !== $this->holdFold && ($this->holdFold)() => $this->folded,
-            $innerWidth >= $this->foldBelow, self::holds($this->sidebar, $focus) => false,
+        return $this->narrow && !$this->folded;
+    }
+
+    /**
+     * Before each frame: which sides a window $innerWidth wide inside shows,
+     * $focus having the keys. While neither side has them — a popup over the
+     * view does — it stays as it is. A window with room for both is left
+     * alone: a view may have hidden a side of its own.
+     */
+    public function fit(int $innerWidth, ?AbstractWidget $focus): void
+    {
+        $was = $this->narrow;
+        $this->narrow = $innerWidth < $this->foldBelow;
+        if (!$was && !$this->narrow) {
+            return;
+        }
+        $this->folded = match (true) {
+            !$this->narrow, self::holds($this->sidebar, $focus) => false,
             self::holds($this->content, $focus) => true,
             default => $this->folded,
         };
-        if ($folded === $this->folded) {
-            return;
+        self::hide($this->sidebar, $this->folded);
+        self::hide($this->separator, $this->narrow);
+        self::hide($this->content, $this->contentFolded());
+        $own = $this->ownWidth ?? $this->panes?->width();
+        if (null !== $own) {
+            $this->panes?->setWidth($this->narrow ? $innerWidth : $own);
         }
-        $this->folded = $folded;
-        foreach ([$this->sidebar, $this->separator] as $side) {
-            $side->setStyle(($side->getStyle() ?? new Style())->withHidden($folded));
+        $this->ownWidth = $this->narrow ? $own : null;
+    }
+
+    // @mago-expect lint:no-boolean-flag-parameter -- Style::withHidden()'s own shape.
+    private static function hide(AbstractWidget $side, bool $hidden): void
+    {
+        $style = $side->getStyle() ?? new Style();
+        if ($hidden !== (true === $style->getHidden())) {
+            $side->setStyle($style->withHidden($hidden));
         }
     }
 

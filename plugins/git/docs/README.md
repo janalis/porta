@@ -133,9 +133,9 @@ the view keeps where you left it. Too narrow for three columns, the files
 stack over the diff, six rows at most.
 
 In a window too narrow for a list and a diff (a terminal under about 120
-columns), the left column gives its room to the rest while the keys are there,
-in Changes as in History; `Tab`, or a click on **‹ Files** or **‹ Commits**,
-brings it back.
+columns), the one with the keys has it to itself, in Changes as in History.
+`Tab` goes from one to the other, as does a click on **Diff ›** over the list,
+or on **‹ Files** or **‹ Commits** over the diff.
 
 Selecting a commit shows its first file's patch; `Enter` moves between the
 commits and the files, and `Tab` walks commits → files → diff. `1` returns to

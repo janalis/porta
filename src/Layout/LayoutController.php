@@ -201,7 +201,7 @@ final class LayoutController
         if (null !== $region) {
             $this->restoreSplits($region);
         }
-        $state = $this->viewResize($id);
+        $state = true === $region?->isNarrow() ? null : $this->viewResize($id);
         if (null !== $state && null !== $state->widthPercent) {
             $this->applyPercent($state->sidebar, $state->widthPercent, $innerWidth);
         }

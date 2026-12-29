@@ -6,6 +6,7 @@ namespace Porta\ReviewPlugin\Tests\Widget;
 
 use PHPUnit\Framework\TestCase;
 use Porta\DiffPlugin\DiffDocument;
+use Porta\DiffPlugin\Widget\PaneButton;
 use Porta\I18n\Translator;
 use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\ChangedFile;
@@ -249,5 +250,25 @@ final class ReviewListWidgetTest extends TestCase
         $box->handleInput("\x1b");
         $this->assertSame(['next', 'exit'], $calls);
         $this->assertSame('', $box->text());
+    }
+
+    public function testAButtonEndsTheTitleRow(): void
+    {
+        $went = 0;
+        $list = $this->list();
+        $list->seat(new PaneButton(static fn (): string => 'Diff', static function () use (&$went): void {
+            ++$went;
+        }));
+        $title = $this->screen($list)[0];
+        $at = (int) \mb_strpos($title, needle: 'Diff');
+
+        $this->assertStringEndsWith('Diff ›', \rtrim($title));
+        $this->assertTrue($list->hoverButton($at));
+        $this->assertFalse($list->hoverButton($at));
+        $list->handleClick(1, $at);
+        $this->assertSame(0, $went, 'the row under it');
+        $list->handleClick(0, $at);
+        $this->assertSame(1, $went);
+        $this->assertSame([], $this->acted, 'no entry was chosen');
     }
 }

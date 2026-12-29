@@ -47,9 +47,10 @@ final readonly class PaneResizer
     private function viewOwning(?object $focus): ?string
     {
         // No null guard: a sidebar's children are widgets, so a null focus
-        // matches nothing and falls out of the loop on its own.
+        // matches nothing and falls out of the loop on its own. In a narrow
+        // window the sidebar has all the room or none: nothing to share.
         foreach ($this->regions->all() as $region) {
-            if (null !== $region->sidebarPanes() && \in_array($focus, $region->sidebar()->all(), strict: true)) {
+            if (null !== $region->sidebarPanes() && !$region->isNarrow() && \in_array($focus, $region->sidebar()->all(), strict: true)) {
                 return $region->id;
             }
         }

@@ -267,12 +267,13 @@ final class ViewWindowPresenter
         $innerWidth = $place->width - ModalFrame::CHROME_COLS;
         $innerHeight = $place->rows - ModalFrame::CHROME_ROWS;
         $id = (string) $this->window->openId();
+        // Before the sidebar's share: one that has the whole window takes none, and has its own width back first.
+        $this->window->region()?->fit($innerWidth, $this->tui->getFocus());
         if ([$id, $innerWidth] !== $this->fitted) {
             // The sidebar's share is of the window, which a resize just changed.
             $this->fitted = [$id, $innerWidth];
             $this->layout->fitViewSidebar($id, $innerWidth);
         }
-        $this->window->region()?->fitSidebar($innerWidth, $this->tui->getFocus());
         // A flush region renders from the padding row down, and the frame's
         // padding row is dropped for it: its sidebar keeps the row as an inset.
         $flush = true === $this->window->region()?->contentFlushTop() ? 1 : 0;

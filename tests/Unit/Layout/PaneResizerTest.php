@@ -11,6 +11,7 @@ use Porta\Layout\LayoutController;
 use Porta\Layout\PaneResizer;
 use Porta\Layout\PreviewSplit;
 use Porta\Layout\ViewRegions;
+use Porta\Tests\Support\Probe;
 use Porta\Tests\Support\TempProject;
 use Porta\Tests\Support\TestBottomDock;
 use Porta\Tests\Support\TestTui;
@@ -100,6 +101,24 @@ final class PaneResizerTest extends TestCase
         // view never called setSidebarPanes() has no width to fan out, so
         // claiming the key would swallow it for nothing.
         $this->assertFalse($this->resizer(declareSidebar: false)->canResize());
+    }
+
+    /** In a window with room for one side the sidebar has all of it: no chord, and no share of it taken back. */
+    public function testASidebarThatHasTheWindowIsNotResized(): void
+    {
+        $resizer = $this->resizer();
+        $layout = Probe::get($resizer, property: 'layout');
+        $this->assertInstanceOf(LayoutController::class, $layout);
+        $layout->fitViewSidebar('settings', innerWidth: 100);
+        $resizer->resize(1);
+        $region = $this->regions->mint('settings');
+        $region->foldBelow(90);
+        $region->fit(89, $this->nav);
+        $whole = $this->nav->width();
+
+        $this->assertFalse($resizer->canResize());
+        $layout->fitViewSidebar('settings', innerWidth: 89);
+        $this->assertSame($whole, $this->nav->width());
     }
 
     public function testFocusOnTheTreeResizesItByExactlyTwoColumnsPerDirection(): void

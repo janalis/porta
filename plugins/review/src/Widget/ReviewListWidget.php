@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\ReviewPlugin\Widget;
 
+use Porta\DiffPlugin\Widget\PaneButton;
 use Porta\GitPlugin\Widget\FileRow;
 use Porta\I18n\Translator;
 use Porta\ReviewPlugin\Model\ChangedFile;
@@ -87,6 +88,8 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
     /** @var (\Closure(string): void)|null a key that is not the list's */
     private ?\Closure $onKey = null;
 
+    private ?PaneButton $button = null;
+
     public function __construct(
         private readonly Translator $translator,
         int $width = 40,
@@ -140,14 +143,34 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
     }
 
     /** A click on an entry selects and shows it; a folder, a count or the header is no target. */
-    public function handleClick(int $relRow): void
+    public function handleClick(int $relRow, int $relCol = 0): void
     {
+        if (0 === $relRow) {
+            $this->button?->press($relCol);
+        }
         $index = $this->entryAt($relRow);
         if (null !== $index) {
             $this->list->select($index);
             $this->invalidate();
             $this->choose();
         }
+    }
+
+    /** Seat $button at the end of the title row. */
+    public function seat(PaneButton $button): void
+    {
+        $this->button = $button;
+    }
+
+    /** Tint the title row's button under the pointer, at column $relCol of it or off it; whether it changed. */
+    public function hoverButton(?int $relCol): bool
+    {
+        $changed = true === $this->button?->hover($relCol);
+        if ($changed) {
+            $this->invalidate();
+        }
+
+        return $changed;
     }
 
     /** Tint the entry under the pointer. */
@@ -262,9 +285,10 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
     {
         $width = $this->panelColumns($context);
         $rows = \max(self::HEADER_ROWS + 1, $context->getRows() > 0 ? $context->getRows() : 12);
+        $button = $this->button?->render($width, $this->styles) ?? '';
         $title = null === $this->review ? $this->translator->trans('Review') : $this->translator->trans('Review (%count% open)', ['%count%' => $this->review->openCount()]);
         $lines = [
-            HeaderRenderer::title($title, $width, $this->styles, suffix: 'Esc'),
+            HeaderRenderer::title($title, $width - AnsiUtils::visibleWidth($button), $this->styles, suffix: 'Esc').$button,
             AnsiText::truncate(' '.$this->status, $width, pad: true),
         ];
         $totals = $rows >= self::ROWS_FOR_TOTALS ? $this->totals($width) : [];

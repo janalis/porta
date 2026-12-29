@@ -355,21 +355,27 @@ final class GitViewToolbarTest extends TestCase
     {
         $controller = $this->controller();
         $controller->open();
-        $this->region->fitSidebar(89, $this->diffView);
+        $this->region->fit(89, $this->diffView);
         $this->assertStringContainsString('‹ Files', $this->diffText());
         $this->diffView->handleClick(0, relCol: 3);
         $this->assertSame($this->changes, $this->tui->getFocus());
 
         $this->changes->handleInput('2');
-        $this->region->fitSidebar(89, $this->history);
+        $this->region->fit(89, $this->history);
         $this->assertStringNotContainsString('‹', $this->diffText(), 'the commits are on screen');
-        $this->region->fitSidebar(89, $this->diffView);
+        $this->region->fit(89, $this->diffView);
         $this->diffView->invalidate();
         $this->assertStringContainsString('‹ Commits', $this->diffText());
         $this->diffView->handleClick(0, relCol: 3);
         $this->assertSame($this->history, $this->tui->getFocus());
 
-        $this->region->fitSidebar(90, $this->diffView);
+        $this->region->fit(89, $this->history);
+        $tabs = AnsiUtils::stripAnsiCodes($this->tabs->render(new RenderContext(89, 1))[0]);
+        $this->assertMatchesRegularExpression('/History.*Diff ›\s*$/u', $tabs, 'and the list, the diff');
+        $this->tabs->handleClick((int) \mb_strpos($tabs, needle: 'Diff'));
+        $this->assertSame($this->diffView, $this->tui->getFocus());
+
+        $this->region->fit(90, $this->diffView);
         $this->assertStringNotContainsString('‹', $this->diffText(), 'room for both');
     }
 }

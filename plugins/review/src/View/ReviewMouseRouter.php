@@ -47,17 +47,17 @@ final readonly class ReviewMouseRouter implements ViewPointer
     public function press(MouseEvent $mouse): bool
     {
         return match (true) {
-            null !== ($rel = $this->hit->hit($this->list, $mouse->row, $mouse->col)) => $this->pressList($rel['row']),
+            null !== ($rel = $this->hit->hit($this->list, $mouse->row, $mouse->col)) => $this->pressList($rel['row'], $rel['col']),
             null !== ($rel = $this->hit->hit($this->reply, $mouse->row, $mouse->col)) => $this->pressReply($rel['row']),
             null !== ($rel = $this->hit->hit($this->content, $mouse->row, $mouse->col)) => $this->pressContent($rel['row'], $rel['col']),
             default => false,
         };
     }
 
-    private function pressList(int $row): bool
+    private function pressList(int $row, int $col): bool
     {
         $this->host->focus($this->list);
-        $this->list->handleClick($row);
+        $this->list->handleClick($row, $col);
 
         return true;
     }
@@ -84,7 +84,9 @@ final readonly class ReviewMouseRouter implements ViewPointer
         $rows = $this->hit->hover($mouse->row, $mouse->col, $this->reply, $this->list);
         $rel = $this->hit->hit($this->content, $mouse->row, $mouse->col);
         $toggle = null === $rel ? $this->content->clearHeaderHover() : $this->content->hoverHeader($rel['row'], $rel['col']);
-        if ($rows || $toggle) {
+        $onList = $this->hit->hit($this->list, $mouse->row, $mouse->col);
+        $button = $this->list->hoverButton(null !== $onList && 0 === $onList['row'] ? $onList['col'] : null);
+        if ($rows || $toggle || $button) {
             $this->host->invalidate();
         }
     }

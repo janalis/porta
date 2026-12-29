@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\GitPlugin\Tests\Widget;
 
 use PHPUnit\Framework\TestCase;
+use Porta\DiffPlugin\Widget\PaneButton;
 use Porta\GitPlugin\Event\GitViewModeRequested;
 use Porta\GitPlugin\View\GitViewMode;
 use Porta\GitPlugin\Widget\GitTabsWidget;
@@ -185,5 +186,32 @@ final class GitTabsWidgetTest extends TestCase
         $this->assertStringContainsString("\x1b[48;5;240m", $widget->render(new RenderContext(44, 2))[0]);
         $widget->hoverMode(GitViewMode::Changes);
         $this->assertStringNotContainsString("\x1b[48;5;240m", $widget->render(new RenderContext(44, 2))[0], 'the shown tab takes no hover');
+    }
+
+    /** The strip gives the button its columns: the tabs answer beside it, not under it. */
+    public function testAButtonEndsTheStrip(): void
+    {
+        $went = 0;
+        $widget = new GitTabsWidget(new Translator('en'), density: CompactScreen::density());
+        $widget->seat(new PaneButton(static fn (): string => 'Diff', static function () use (&$went): void {
+            ++$went;
+        }));
+        $row = AnsiUtils::stripAnsiCodes($widget->render(new RenderContext(60, 2))[0]);
+        $at = (int) \mb_strpos($row, needle: 'Diff');
+
+        $this->assertSame(\mb_strlen($row), AnsiUtils::visibleWidth($row));
+        $this->assertStringEndsWith('Diff ›', \rtrim($row));
+        $this->assertNull($widget->modeAtColumn($at));
+        $this->assertTrue($widget->hoverAt($at));
+        $this->assertFalse($widget->hoverAt($at + 1));
+        $this->assertTrue($widget->hoverAt(null));
+        $widget->handleClick($at);
+        $this->assertSame(1, $went);
+        $widget->handleClick(2);
+        $this->assertSame(1, $went);
+
+        $roomy = new GitTabsWidget(new Translator('en'), density: new ScreenDensity());
+        $roomy->seat(new PaneButton(static fn (): string => 'Diff', static function (): void {}));
+        $this->assertMatchesRegularExpression('/^━+─+$/u', AnsiUtils::stripAnsiCodes($roomy->render(new RenderContext(60, 2))[1]), 'the rule runs on under it');
     }
 }
