@@ -918,6 +918,10 @@
         <source>Open File</source>
         <target>ファイルを開く</target>
       </trans-unit>
+      <trans-unit id="245">
+        <source>Commits</source>
+        <target>コミット</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

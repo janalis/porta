@@ -90,6 +90,29 @@ Feature: The Git view
     Then I should not see "Current repository"
     And the caret should be on line 10
 
+  Scenario: On a narrow terminal the diff has the room while the keys are there
+    Given a file "a.php" containing:
+      """
+      <?php
+      echo 'longer than the list leaves';
+      """
+    When I start the app in a 80x24 terminal
+    And I use the action "ide_git"
+    Then I should see "1 changed file"
+    And I should not see "than the list leaves"
+    When I press "Tab"
+    Then I should see "than the list leaves"
+    And I should not see "1 changed file"
+    When I click on the text "‹ Files"
+    Then I should see "1 changed file"
+    And I should not see "‹ Files"
+    When I press "2"
+    Then I should see "initial"
+    When I press "Tab"
+    Then I should see "‹ Commits"
+    When I click on the text "‹ Commits"
+    Then I should not see "‹ Commits"
+
   Scenario: Space stages the file, and Ctrl+Enter commits it with the summary typed
     Given a file "a.php" containing:
       """

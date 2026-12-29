@@ -30,11 +30,13 @@ use Porta\Ui\ThemeRefreshable;
 use Porta\Ui\Tooltip;
 use Porta\Ui\TooltipProvider;
 use Porta\Widget\PaneNavigationCallbacks;
+use Porta\Widget\Render\FieldBox;
 use Porta\Widget\Render\MenuOverlayHost;
 use Porta\Widget\Render\MenuOverlayHostTrait;
 use Porta\Widget\Render\Rule;
 use Porta\Widget\Support\FillsPaneTrait;
 use Porta\Widget\Support\InputHook;
+use Porta\Widget\Support\OptionTagState;
 use Porta\Widget\Support\StylesDefault;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Tui\Ansi\AnsiUtils;
@@ -71,6 +73,9 @@ final class DiffViewWidget extends AbstractWidget implements FocusableInterface,
 
     /** The diff settings control. Checked narrow: East Asian Neutral, no emoji presentation. */
     private const string SETTINGS = '⚙';
+
+    /** The title row's way back to the list beside it. */
+    private const string BACK = 'back';
 
     /** The columns of a hunk row the expand mark answers on: the space before it, it, and the one after. */
     private const int EXPAND_COLUMNS = 2;
@@ -123,6 +128,12 @@ final class DiffViewWidget extends AbstractWidget implements FocusableInterface,
 
     private readonly DiffHighlights $highlights;
 
+    /** @var (\Closure(): ?string)|null the name of the list that has given way to this pane, or null while none has */
+    private ?\Closure $wayBack = null;
+
+    /** @var (\Closure(): void)|null back to it */
+    private ?\Closure $goBack = null;
+
     public function __construct(
         private readonly Translator $translator,
         ?Styles $styles = null,
@@ -168,6 +179,19 @@ final class DiffViewWidget extends AbstractWidget implements FocusableInterface,
             $this->split = false;
             $this->rebuildRows();
         }
+    }
+
+    /**
+     * The way back to the host's list for a pointer, first on the title row
+     * while that has given way to the diff.
+     *
+     * @param \Closure(): ?string $caption the list's name, or null while it is on screen
+     * @param \Closure(): void    $go
+     */
+    public function onWayBack(\Closure $caption, \Closure $go): void
+    {
+        $this->wayBack = $caption;
+        $this->goBack = $go;
     }
 
     public function isSplit(): bool
@@ -474,6 +498,9 @@ final class DiffViewWidget extends AbstractWidget implements FocusableInterface,
 
     private function fireButton(string $name): void
     {
+        if (self::BACK === $name) {
+            $this->fire($this->goBack);
+        }
         if ('settings' === $name) {
             $this->events?->dispatch(new DiffSettingsRequested());
         }
@@ -826,12 +853,26 @@ final class DiffViewWidget extends AbstractWidget implements FocusableInterface,
             return [$bar->apply(AnsiText::truncate($title, $width, pad: true)), Rule::under($width, $this->styles, Role::HeaderBar)];
         }
         $this->buttonZones->add('settings', $col, $width);
+        $title = $this->backButton().$title;
         $hover = 'settings' === $this->hoveredButton ? $this->styles->of(Role::BarHoverBg) : null;
 
         return [
             $bar->apply(AnsiText::truncate($title, $col, pad: true).($hover?->apply($gear) ?? $gear)),
             Rule::under($width, $this->styles, Role::HeaderBar),
         ];
+    }
+
+    /** ` ‹ Files `, seated first on the row; nothing while the list is on screen. */
+    private function backButton(): string
+    {
+        $list = null === $this->wayBack ? null : ($this->wayBack)();
+        if (null === $list) {
+            return '';
+        }
+        $caption = Glyphs::NAV_BACK.' '.$list;
+        $this->buttonZones->add(self::BACK, 0, FieldBox::toggleWidth($caption, rows: 1));
+
+        return FieldBox::toggle($caption, OptionTagState::of(false, self::BACK === $this->hoveredButton), rows: 1, styles: $this->styles)[0];
     }
 
     /** ` dir/name`, the folder dim: a path reads by its file name first. */
@@ -889,7 +930,7 @@ final class DiffViewWidget extends AbstractWidget implements FocusableInterface,
     private function buttonTip(int $row, int $col): ?Tooltip
     {
         $name = 0 === $row ? $this->buttonZones->at($col) : null;
-        $span = null === $name ? null : $this->buttonZones->span($name);
+        $span = 'settings' === $name ? $this->buttonZones->span($name) : null;
         if (null === $name || null === $span) {
             return null;
         }

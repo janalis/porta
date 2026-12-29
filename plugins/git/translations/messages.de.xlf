@@ -918,6 +918,10 @@
         <source>Open File</source>
         <target>Datei öffnen</target>
       </trans-unit>
+      <trans-unit id="245">
+        <source>Commits</source>
+        <target>Commits</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

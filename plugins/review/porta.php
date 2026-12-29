@@ -213,7 +213,7 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
             viewSafe: ['ide_quit', 'review:open', 'review:refresh', 'review:choose', 'review:copy_link', 'ide_command_palette', 'ide_help', 'ide_welcome'],
         );
         $api->registerStatusSegment($commands->statusSegment(...));
-        new ReviewTools($api, $store)->register();
+        new ReviewTools($api, $store, $publisher)->register();
     }
 
     public function deactivate(): void

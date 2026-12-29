@@ -1154,4 +1154,36 @@ final class DiffViewWidgetTest extends TestCase
         $widget->handleInput(']');
         $this->assertStringContainsString('part 0', $this->plainLines($widget, rows: 7)[1] ?? '', 'one in sight moves nothing but the cursor');
     }
+
+    /** The list beside has given way: its name heads the title row, and a press on it goes back. */
+    public function testTheWayBackHeadsTheTitleRowWhileTheListIsAway(): void
+    {
+        $list = null;
+        $back = 0;
+        $widget = $this->widget();
+        $widget->onWayBack(
+            static function () use (&$list): ?string {
+                return $list;
+            },
+            static function () use (&$back): void {
+                ++$back;
+            },
+        );
+        $this->assertStringStartsWith(' src/demo.php', $this->plainLines($widget)[0]);
+        $widget->handleClick(0, relCol: 2);
+        $this->assertSame(0, $back, 'nothing to go back to');
+
+        $list = 'Files';
+        $title = $this->plainLines($widget)[0];
+        $this->assertMatchesRegularExpression('/^\s*‹ Files\s+src\/demo\.php/', $title);
+        $this->assertStringContainsString('⚙', $title, 'the settings keep their place');
+        $this->assertSame(80, AnsiUtils::visibleWidth($title));
+        $at = (int) \mb_strpos($title, needle: 'Files');
+        $this->assertTrue($widget->hoverHeader(0, $at), 'it answers the pointer');
+        $this->assertNull($widget->tooltipAt(0, $at), 'and is not the settings');
+        $widget->handleClick(0, $at);
+        $this->assertSame(1, $back);
+        $widget->handleClick(0, (int) \mb_strpos($title, needle: 'demo'));
+        $this->assertSame(1, $back);
+    }
 }

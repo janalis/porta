@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Porta\ReviewPlugin\Tests;
 
 use PHPUnit\Framework\TestCase;
+use Porta\GitPlugin\Process\GitProcessRunner;
 use Porta\Plugin\Api\PluginApi;
 use Porta\Plugin\Runtime\PluginManager;
 use Porta\Plugin\Runtime\PluginSettings;
+use Porta\ReviewPlugin\Editor\EditorDisplay;
+use Porta\ReviewPlugin\Editor\EditorPublisher;
 use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\Comment;
 use Porta\ReviewPlugin\Model\Review;
@@ -18,7 +21,12 @@ use Porta\ReviewPlugin\Source\ReviewSource;
 use Porta\ReviewPlugin\Source\ReviewStore;
 use Porta\ReviewPlugin\Tests\Support\StubSource;
 use Porta\Tests\Support\CallsTools;
+use Porta\Tests\Support\GitBinary;
 use Porta\Tests\Support\PumpsLoop;
+use Porta\Tests\Support\TempProject;
+use Porta\Tests\Support\TestPluginRuntime;
+use Porta\Widget\CodeEditorWidget;
+use Porta\Widget\StatusBarWidget;
 use Revolt\EventLoop;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
@@ -26,6 +34,7 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 final class ReviewToolsTest extends TestCase
 {
     use CallsTools;
+    use GitBinary;
     use PumpsLoop;
 
     private StubSource $source;
@@ -42,7 +51,14 @@ final class ReviewToolsTest extends TestCase
         $this->store = new ReviewStore(static fn (\Closure $onDone) => $onDone($source));
         $settings = new PluginSettings('/p', []);
         $this->api = new PluginManager(new EventDispatcher(), $settings)->api('review', rootDir: '/p', settings: $settings);
-        new ReviewTools($this->api, $this->store)->register();
+        self::tools($this->api, $this->store)->register();
+    }
+
+    private static function tools(PluginApi $api, ReviewStore $store, float $loadTimeout = 30.0): ReviewTools
+    {
+        $publisher = new EditorPublisher($api, $store, new GitProcessRunner($api->projectRoot()), static fn (): EditorDisplay => EditorDisplay::Off, static fn (): bool => false);
+
+        return new ReviewTools($api, $store, $publisher, $loadTimeout);
     }
 
     private function load(?Review $review, ?string $error = null): void
@@ -118,7 +134,7 @@ final class ReviewToolsTest extends TestCase
         $empty->refresh();
         $settings = new PluginSettings('/p', []);
         $this->api = new PluginManager(new EventDispatcher(), $settings)->api('review', rootDir: '/p', settings: $settings);
-        new ReviewTools($this->api, $empty)->register();
+        self::tools($this->api, $empty)->register();
         $this->refused('threads', [], says: 'This branch has no review');
         $this->refused('comment', ['path' => 'a', 'line' => 1, 'body' => 'x'], says: 'This branch has no review');
     }
@@ -155,7 +171,7 @@ final class ReviewToolsTest extends TestCase
         $this->store->refresh(); // and never answered
         $settings = new PluginSettings('/p', []);
         $api = new PluginManager(new EventDispatcher(), $settings)->api('review', rootDir: '/p', settings: $settings);
-        new ReviewTools($api, $this->store, loadTimeout: 0.05)->register();
+        self::tools($api, $this->store, loadTimeout: 0.05)->register();
 
         try {
             $this->callTool($api, id: 'threads');
@@ -208,6 +224,35 @@ final class ReviewToolsTest extends TestCase
         $this->refused('comment', ['path' => 'src/Cart.php', 'line' => '3', 'body' => 'x'], says: 'line is a positive integer');
     }
 
+    /** The agent names the line it reads; the forge takes the reviewed commit's. */
+    public function testACommentIsOnTheReviewedCommitsLine(): void
+    {
+        $this->skipWithoutGit();
+        $project = new TempProject(['a.php' => "one\ntwo\nthree\n"]);
+        $project->initGit();
+        $project->commitAll('reviewed');
+        $head = $project->git('rev-parse', 'HEAD');
+        $project->write('a.php', content: "new\none\nTWO\nthree\n");
+        $settings = new PluginSettings($project->dir, []);
+        $manager = new PluginManager(new EventDispatcher(), $settings);
+        $manager->wireRuntime(TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget()));
+        $this->api = $manager->api('review', rootDir: $project->dir, settings: $settings);
+        self::tools($this->api, $this->store)->register();
+        $review = new Review(SourceKind::GitHub, '42', 'Cart totals', [], headSha: \trim($head));
+        $this->load($review);
+
+        $said = $this->callTool($this->api, id: 'comment', arguments: ['path' => 'a.php', 'line' => 4, 'body' => 'Why?']);
+
+        $this->assertSame(['comment a.php:3: Why?'], $this->source->writes);
+        $this->assertSame('Commented on a.php:4 (line 3 of '.$review->label().')', $said);
+        $this->source->answer($review);
+        $this->refused('comment', ['path' => 'a.php', 'line' => 3, 'body' => 'x'], says: 'You have changed this line since '.$review->label().', which has no line to comment on');
+
+        \unlink($project->path('a.php'));
+        $this->callTool($this->api, id: 'comment', arguments: ['path' => 'a.php', 'line' => 2, 'body' => 'Gone here']);
+        $this->assertSame('comment a.php:2: Gone here', $this->source->writes[1] ?? null, 'not on disk: the line is the commit\'s already');
+    }
+
     public function testAWriteThatAnswersLaterIsWaitedFor(): void
     {
         $slow = new class implements ReviewSource {
@@ -234,7 +279,7 @@ final class ReviewToolsTest extends TestCase
         $store->refresh();
         $settings = new PluginSettings('/p', []);
         $api = new PluginManager(new EventDispatcher(), $settings)->api('review', rootDir: '/p', settings: $settings);
-        new ReviewTools($api, $store)->register();
+        self::tools($api, $store)->register();
         EventLoop::delay(0.02, static function () use ($slow): void {
             $slow->waiting[0](null);
         });

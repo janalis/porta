@@ -132,6 +132,11 @@ between the files and the diff drags (or `Shift+F11`/`F12` from either), and
 the view keeps where you left it. Too narrow for three columns, the files
 stack over the diff, six rows at most.
 
+In a window too narrow for a list and a diff (a terminal under about 120
+columns), the left column gives its room to the rest while the keys are there,
+in Changes as in History; `Tab`, or a click on **‹ Files** or **‹ Commits**,
+brings it back.
+
 Selecting a commit shows its first file's patch; `Enter` moves between the
 commits and the files, and `Tab` walks commits → files → diff. `1` returns to
 Changes.
@@ -338,7 +343,7 @@ The view window `Ctrl+Alt+D` opens; `Tab` cycles panes and `Esc` closes.
 | `Space` | Stage or unstage — the selected file in Changes, the hunk or selection in the diff |
 | `d` / `Delete` | Discard the selected file's changes (inline confirm) |
 | `]` / `[`, `Shift+J` / `Shift+K` | Next / previous hunk in the diff |
-| `o` / `Enter` | Open the file in the editor, at the diff cursor's line (a commit's diff opens the file alone); in History's file list `o` alone |
+| `o` / `Enter` | Open the file in the editor, at the diff cursor's line (from a commit's diff, where that line is by now); in History's file list `o` alone |
 | `v` | Start a line range in the diff, then `Space` stages just those lines |
 | `c` | Cycle diff context (git default → ±10 lines → whole file), in Changes |
 | `s` | Toggle unified / side-by-side (persisted) |

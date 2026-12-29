@@ -6,6 +6,7 @@ namespace Porta\ReviewPlugin;
 
 use Porta\Plugin\Api\PluginApi;
 use Porta\Plugin\Api\ToolEffect;
+use Porta\ReviewPlugin\Editor\EditorPublisher;
 use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\Comment;
 use Porta\ReviewPlugin\Model\Review;
@@ -28,6 +29,7 @@ final readonly class ReviewTools
     public function __construct(
         private PluginApi $api,
         private ReviewStore $store,
+        private EditorPublisher $publisher,
         private float $loadTimeout = 30.0,
     ) {}
 
@@ -35,7 +37,7 @@ final readonly class ReviewTools
     {
         $this->api->registerTool(
             'threads',
-            description: 'The current branch\'s review — a GitHub pull request, a GitLab merge request, or a local review — with every line conversation (path, 1-based line, resolved, comments) and the review-level ones.',
+            description: 'The current branch\'s review — a GitHub pull request, a GitLab merge request, or a local review — with every line conversation (path, 1-based line as it was reviewed, resolved, comments) and the review-level ones.',
             inputSchema: ['type' => 'object', 'properties' => ['includeResolved' => ['type' => 'boolean', 'description' => 'Also the resolved threads; default false']]],
             handler: $this->threads(...),
             effect: ToolEffect::Reads,
@@ -64,7 +66,7 @@ final readonly class ReviewTools
         );
         $this->api->registerTool(
             'comment',
-            description: 'Start a conversation on a line of the current review: a project-relative path and a 1-based line of the file as it is now.',
+            description: 'Start a conversation on a line of the current review: a project-relative path and a 1-based line of the file as it is now, matched to the reviewed commit\'s.',
             inputSchema: [
                 'type' => 'object',
                 'properties' => ['path' => ['type' => 'string'], 'line' => ['type' => 'integer', 'minimum' => 1], 'body' => ['type' => 'string']],
@@ -153,12 +155,24 @@ final readonly class ReviewTools
         if ($line < 1) {
             throw new \InvalidArgumentException('line is a positive integer');
         }
-        $this->review();
-        $this->write(static function (ReviewSource $source, Review $review, \Closure $done) use ($path, $line, $body): void {
-            $source->comment($review, new Anchor($path, $line), $body, $done);
+        $review = $this->review();
+        $reviewed = $this->reviewedLine($review, $path, $line);
+        $this->write(static function (ReviewSource $source, Review $review, \Closure $done) use ($path, $reviewed, $body): void {
+            $source->comment($review, new Anchor($path, $reviewed), $body, $done);
         });
 
-        return \sprintf('Commented on %s:%d', $path, $line);
+        return $line === $reviewed
+            ? \sprintf('Commented on %s:%d', $path, $line)
+            : \sprintf('Commented on %s:%d (line %d of %s)', $path, $line, $reviewed, $review->label());
+    }
+
+    /** The line of the reviewed commit that $line of $path is; why there is none is thrown. */
+    private function reviewedLine(Review $review, string $path, int $line): int
+    {
+        /** @var int|string $reviewed */
+        $reviewed = FiberWait::for(fn (\Closure $done) => $this->publisher->reviewedLine($review, $path, $line, static fn (?int $there, string $why) => $done($there ?? $why)));
+
+        return \is_int($reviewed) ? $reviewed : throw new \RuntimeException($reviewed);
     }
 
     /**

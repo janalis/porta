@@ -79,6 +79,43 @@ final readonly class DiffDocument
     }
 
     /**
+     * $line (1-based) of the old side on the new one, or null when a hunk
+     * changed it. For a `--unified=0` diff, whose hunks are only what changed.
+     */
+    public function lineNow(int $line): ?int
+    {
+        [$now, $kept] = $this->follow($line);
+
+        return $kept ? $now : null;
+    }
+
+    /** {@see lineNow()}, a line that was changed standing for the start of what replaced it. */
+    public function nearestLineNow(int $line): int
+    {
+        return $this->follow($line)[0];
+    }
+
+    /** @return array{int, bool} the new side's line, and whether it is the same one */
+    private function follow(int $line): array
+    {
+        $delta = 0;
+        foreach ($this->hunks as $hunk) {
+            // A pure insertion (no old lines) sits AFTER oldStart.
+            $lastOld = 0 === $hunk->oldCount ? $hunk->oldStart : $hunk->oldStart + $hunk->oldCount - 1;
+            if ($hunk->oldCount > 0 && $line >= $hunk->oldStart && $line <= $lastOld) {
+                // One that starts at no line is of a file emptied.
+                return [\max(1, $hunk->newStart), false];
+            }
+            if ($lastOld >= $line) {
+                break;
+            }
+            $delta += $hunk->newCount - $hunk->oldCount;
+        }
+
+        return [$line + $delta, true];
+    }
+
+    /**
      * Pair each ± run's i-th deletion with its i-th addition and stamp the
      * intraline changed range on both lines.
      *

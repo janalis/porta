@@ -34,7 +34,8 @@ final class GitViewOpenFileTest extends TestCase
         $this->changes->handleInput('2');
         $this->await(fn (): bool => \str_contains($this->diffText(), '@@'), what: 'the commit');
         $this->diffView->handleInput('o');
-        $this->assertSame([$this->project->path('.gitignore'), null], $this->opened[2] ?? null, 'a commit\'s lines are not numbered as the file\'s are now');
+        $this->await(fn (): bool => 3 === \count($this->opened), what: 'the line to be followed');
+        $this->assertSame([$this->project->path('.gitignore'), 1], $this->opened[2]);
 
         $controller->open();
         $this->history->handleInput('1');
@@ -51,5 +52,40 @@ final class GitViewOpenFileTest extends TestCase
         $this->await(fn (): bool => \str_contains($this->diffText(), 'compared'), what: 'the comparison');
         $this->diffView->handleInput('o');
         $this->assertCount(3, $this->opened, 'a comparison is git\'s to end, not to leave');
+    }
+
+    /** A commit's lines are numbered as they were: `o` goes to where the line is by now. */
+    public function testOFollowsACommitsLineToWhereItIsNow(): void
+    {
+        $controller = $this->controller();
+        $file = $this->project->write('b.txt', content: "one\ntwo\n");
+        $this->project->commitAll('b');
+        $this->project->write('b.txt', content: "new\nnewer\none\nTWO\n");
+        $fromCommit = function (int $down) use ($controller): void {
+            $opened = \count($this->opened);
+            $controller->open();
+            $this->changes->handleInput('2');
+            $this->await(fn (): bool => \str_contains($this->diffText(), '+two'), what: 'the commit');
+            for ($i = 0; $i < $down; ++$i) {
+                $this->diffView->handleInput("\x1b[B");
+            }
+            $this->diffView->handleInput('o');
+            $this->await(fn (): bool => \count($this->opened) > $opened, what: 'the file');
+            $this->assertFalse($controller->isOpen());
+        };
+
+        $fromCommit(1);
+        $this->assertSame([$file, 3], $this->opened[0], 'two lines went in above it');
+        $fromCommit(2);
+        $this->assertSame([$file, 4], $this->opened[1], 'rewritten since: at what replaced it');
+
+        // Closed before git answered: the editor is left where it is.
+        $controller->open();
+        $this->changes->handleInput('2');
+        $this->await(fn (): bool => \str_contains($this->diffText(), '+two'), what: 'the commit');
+        $this->diffView->handleInput('o');
+        $controller->close();
+        $this->awaitLanes([$this->lane()]);
+        $this->assertCount(2, $this->opened);
     }
 }

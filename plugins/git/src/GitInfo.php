@@ -669,6 +669,17 @@ final readonly class GitInfo
     }
 
     /**
+     * What became of a file since a commit, up to its copy on disk: only the
+     * lines that changed, to follow one of the commit's to where it is now.
+     *
+     * @param callable(string): void $onDone receives the raw diff
+     */
+    public function diffSince(string $sha, string $absPath, callable $onDone): void
+    {
+        $this->runner->run(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', $sha, '--', $absPath], $onDone);
+    }
+
+    /**
      * The repository's worktrees, the main one first — or null when git
      * could not list them, with its reason.
      *

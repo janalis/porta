@@ -235,4 +235,58 @@ final class DiffDocumentTest extends TestCase
     {
         $this->assertSame([], DiffDocument::parse('')->splitRows());
     }
+
+    /**
+     * `git diff --unified=0` of: two lines inserted after line 2, line 5
+     * rewritten, and lines 8–9 deleted.
+     */
+    private static function changes(): DiffDocument
+    {
+        return DiffDocument::parse(\implode("\n", [
+            'diff --git a/a b/a',
+            '@@ -2,0 +3,2 @@',
+            '+new one',
+            '+new two',
+            '@@ -5 +7 @@',
+            '-five',
+            '+FIVE',
+            '@@ -8,2 +9,0 @@',
+            '-eight',
+            '-nine',
+        ])
+            ."\n");
+    }
+
+    public function testALineNoHunkTouchedShiftsByWhatTheHunksAboveItChanged(): void
+    {
+        $diff = self::changes();
+
+        $this->assertSame(1, $diff->lineNow(1));
+        $this->assertSame(2, $diff->lineNow(2), 'the insertion is AFTER line 2');
+        $this->assertSame(5, $diff->lineNow(3), 'below the insertion: two further down');
+        $this->assertSame(8, $diff->lineNow(6), 'the rewrite kept the count');
+        $this->assertSame(10, $diff->lineNow(10), 'the deletion takes back the two the insertion added');
+        $this->assertSame(12, $diff->lineNow(12));
+    }
+
+    public function testALineAHunkRewroteOrDeletedHasNoPlace(): void
+    {
+        $diff = self::changes();
+
+        $this->assertNull($diff->lineNow(5));
+        $this->assertNull($diff->lineNow(8));
+        $this->assertNull($diff->lineNow(9));
+        $this->assertSame(4, DiffDocument::parse('')->lineNow(4), 'no diff: every line where it was');
+    }
+
+    /** Somewhere to put the caret all the same: the start of what replaced it. */
+    public function testTheNearestLineToOneThatWasChanged(): void
+    {
+        $diff = self::changes();
+
+        $this->assertSame(7, $diff->nearestLineNow(5), 'its rewrite');
+        $this->assertSame(9, $diff->nearestLineNow(9), 'deleted: the line before it');
+        $this->assertSame(10, $diff->nearestLineNow(10), 'one that is still there is itself');
+        $this->assertSame(1, DiffDocument::parse("@@ -1,3 +0,0 @@\n-a\n-b\n-c\n")->nearestLineNow(2), 'an emptied file');
+    }
 }

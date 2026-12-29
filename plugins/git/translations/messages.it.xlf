@@ -918,6 +918,10 @@
         <source>Open File</source>
         <target>Apri file</target>
       </trans-unit>
+      <trans-unit id="245">
+        <source>Commits</source>
+        <target>Commit</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

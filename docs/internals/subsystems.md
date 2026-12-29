@@ -731,7 +731,7 @@ runs. A region whose content opens on a toolbar calls
 `ViewRegion::flushContentTop()`: `ViewWindowPresenter` then renders the content
 from the window's padding row, right under the title bar, and the sidebar and
 separator keep that row as a top inset. The review view's diff pane calls it.
-It calls `ViewRegion::foldSidebarBelow()` too: in a window narrower than that
+It and git's view call `ViewRegion::foldSidebarBelow()` too: in a window narrower than that
 inside, the sidebar and separator are hidden while the focus is in the content
 (`fitSidebar()`, before each frame), and the view gives the pointer a way back.
 A toolbar across the whole view goes in `ViewRegion::header()` instead: a row

@@ -19,7 +19,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **Review:** `Shift+N`/`Shift+P` go from conversation to conversation, and
   **Choose Review…** offers your local changes beside the branch's review.
 - **Git:** in the diff, `]`/`[` step through the hunks and `o` opens the file in
-  the editor at that line; `o` opens it from the lists too.
+  the editor at that line, from a commit in History where that line is by now;
+  `o` opens it from the lists too.
 
 ### Changed
 
@@ -33,10 +34,12 @@ versions follow [Semantic Versioning](https://semver.org/).
   shaded.
 - **Review:** on a narrow terminal the diffs take the whole window while the
   keys are in them, instead of the half the list left.
+- **Git:** so does the diff in the Git view, in Changes and in History.
 - **Review:** a comment on a GitLab merge request reaches a line nobody changed,
   and a removed line of a renamed file.
 - **Review:** **Comment on This Line** on a pull request with edits of yours not
-  committed goes to the line you mean, not the one with its number.
+  committed goes to the line you mean, not the one with its number. So does an
+  agent's `review_comment`.
 - Quitting Porta from a shell ends with status 0. It ended as if terminated, so
   `porta && …` never went on.
 - Ending `porta assist`, `porta ssh` or `porta ftp` from outside no longer

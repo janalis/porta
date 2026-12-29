@@ -349,4 +349,27 @@ final class GitViewToolbarTest extends TestCase
         $this->await(static fn (): bool => \str_contains($box(), 'Commit 1 file to '.$branch), what: 'the staged file');
         $this->assertStringNotContainsString('Commit to branch', $box());
     }
+
+    /** Where the window has no room for the list and the diff, the diff names the list a press brings back. */
+    public function testTheDiffNamesTheListThatGaveWayToIt(): void
+    {
+        $controller = $this->controller();
+        $controller->open();
+        $this->region->fitSidebar(89, $this->diffView);
+        $this->assertStringContainsString('‹ Files', $this->diffText());
+        $this->diffView->handleClick(0, relCol: 3);
+        $this->assertSame($this->changes, $this->tui->getFocus());
+
+        $this->changes->handleInput('2');
+        $this->region->fitSidebar(89, $this->history);
+        $this->assertStringNotContainsString('‹', $this->diffText(), 'the commits are on screen');
+        $this->region->fitSidebar(89, $this->diffView);
+        $this->diffView->invalidate();
+        $this->assertStringContainsString('‹ Commits', $this->diffText());
+        $this->diffView->handleClick(0, relCol: 3);
+        $this->assertSame($this->history, $this->tui->getFocus());
+
+        $this->region->fitSidebar(90, $this->diffView);
+        $this->assertStringNotContainsString('‹', $this->diffText(), 'room for both');
+    }
 }

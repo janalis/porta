@@ -147,6 +147,9 @@ final class GitViewController implements ContributedView
     private const int FILES_MIN = 28;
     private const int FILES_SHARE = 400;
 
+    /** The columns a list and a diff worth reading take side by side; in less, the pane with the keys has the room. */
+    private const int ROOM_FOR_BOTH = 90;
+
     /** The sidebar as one resizable unit — and how wide it draws, for the toolbar over it. */
     private readonly GitSidebar $sidebar;
 
@@ -220,6 +223,8 @@ final class GitViewController implements ContributedView
         // container and cannot know that.
         $this->sidebar = new GitSidebar($this->panes->tabs, $this->panes->changes, $this->panes->commitBox, $this->panes->history, $this->panes->toolbar);
         $this->region->setSidebarPanes($this->sidebar);
+        $this->region->foldSidebarBelow(self::ROOM_FOR_BOTH);
+        $this->panes->diffView->onWayBack($this->wayBack(...), fn () => $this->host->focus($this->focusTarget()));
         $this->panes->toolbar->followPanes($this->columns(...));
         // Seeded for the initial Changes mode. WorkspaceLayout used to stack
         // these three at construction — the one place core layout named a
@@ -261,12 +266,23 @@ final class GitViewController implements ContributedView
     {
         $sidebar = \min($this->sidebar->width(), \max(1, $width - 2));
         $content = $width - $sidebar - 1;
-        if (GitViewMode::History !== $this->mode || $this->split->isNarrow()) {
+        // The sidebar stepped aside: the cells stay as they were, rather than move with every Tab.
+        if (GitViewMode::History !== $this->mode || $this->split->isNarrow() || $this->region->sidebarFolded()) {
             return [$sidebar, $content];
         }
         $files = $this->split->leadColumns($content);
 
         return [$sidebar, $files, $content - $files - 1];
+    }
+
+    /** What the diff calls the list that has given way to it; null while that is on screen. */
+    private function wayBack(): ?string
+    {
+        return match (true) {
+            !$this->region->sidebarFolded() => null,
+            GitViewMode::History === $this->mode => $this->translator->trans('Commits'),
+            default => $this->translator->trans('Files'),
+        };
     }
 
     /**
@@ -968,8 +984,8 @@ final class GitViewController implements ContributedView
 
     /**
      * The file a pane is on, in the editor — the working copy's, whichever
-     * commit or side the diff shows; at the line only from the working tree's
-     * own diff, a commit's lines being numbered as they were. A comparison's files are git's own copies.
+     * commit or side the diff shows; a commit's line where it is by now, or at
+     * what replaced it. A comparison's files are git's own copies.
      */
     public function onFileOpenRequested(DiffOpenRequested $event): void
     {
@@ -982,8 +998,25 @@ final class GitViewController implements ContributedView
 
             return;
         }
+        $commit = GitViewMode::History === $this->mode ? $this->shownCommit : null;
+        null === $event->line || null === $commit ? $this->leaveFor($file, $event->line) : $this->followLine($commit, $file, $event->line);
+    }
+
+    /** Leave for where $line of $commit's $file is by now. */
+    private function followLine(LogEntry $commit, string $file, int $line): void
+    {
+        $this->git->diffSince($commit->sha, $file, function (string $raw) use ($file, $line): void {
+            // Closed meanwhile: the user is elsewhere by now.
+            if ($this->open) {
+                $this->leaveFor($file, DiffDocument::parse($raw)->nearestLineNow($line));
+            }
+        });
+    }
+
+    private function leaveFor(string $file, ?int $line): void
+    {
         $this->close();
-        ($this->openFile)($file, GitViewMode::History === $this->mode ? null : $event->line);
+        ($this->openFile)($file, $line);
     }
 
     public function onDiffContextCycled(DiffContextCycleRequested $event): void
