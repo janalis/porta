@@ -157,8 +157,15 @@ final readonly class ReviewTools
         }
         $review = $this->review();
         $reviewed = $this->reviewedLine($review, $path, $line);
-        $this->write(static function (ReviewSource $source, Review $review, \Closure $done) use ($path, $reviewed, $body): void {
-            $source->comment($review, new Anchor($path, $reviewed), $body, $done);
+        $this->write(static function (ReviewSource $source, Review $now, \Closure $done) use ($review, $path, $reviewed, $body): void {
+            // Another review, or another commit of it, may have come while git was asked: the line is not one of its.
+            if ([$review->label(), $review->headSha] !== [$now->label(), $now->headSha]) {
+                $changed = 'The review changed meanwhile — read the file and comment again';
+                $done($changed);
+
+                return;
+            }
+            $source->comment($now, new Anchor($path, $reviewed), $body, $done);
         });
 
         return $line === $reviewed

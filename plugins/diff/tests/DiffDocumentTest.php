@@ -289,4 +289,12 @@ final class DiffDocumentTest extends TestCase
         $this->assertSame(10, $diff->nearestLineNow(10), 'one that is still there is itself');
         $this->assertSame(1, DiffDocument::parse("@@ -1,3 +0,0 @@\n-a\n-b\n-c\n")->nearestLineNow(2), 'an emptied file');
     }
+
+    /** From the file as it is to the commit: the same map, read the other way. */
+    public function testALineOfTheNewSideOnTheOld(): void
+    {
+        $diff = self::changes();
+
+        $this->assertSame([1, 2, null, null, 3, 4, null, 6, 7, 10], \array_map($diff->lineBefore(...), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+    }
 }

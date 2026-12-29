@@ -671,12 +671,14 @@ final readonly class GitInfo
     /**
      * What became of a file since a commit, up to its copy on disk: only the
      * lines that changed, to follow one of the commit's to where it is now.
+     * The commit's blob against the file itself: by path, git answers from the
+     * index, and a file no longer tracked reads as deleted.
      *
      * @param callable(string): void $onDone receives the raw diff
      */
-    public function diffSince(string $sha, string $absPath, callable $onDone): void
+    public function diffSince(string $sha, string $relPath, callable $onDone): void
     {
-        $this->runner->run(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', $sha, '--', $absPath], $onDone);
+        $this->runner->run(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--inter-hunk-context=0', $sha.':'.$relPath, '--', $relPath], $onDone);
     }
 
     /**

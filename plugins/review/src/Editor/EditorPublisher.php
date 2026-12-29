@@ -31,8 +31,12 @@ use Porta\Ui\Glyphs;
  */
 final class EditorPublisher
 {
-    /** git's options for a diff read as a map of lines, up to the commit it starts from. */
-    private const array ONLY_CHANGES = ['--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--end-of-options'];
+    /**
+     * git's options for a diff read as a map of lines, up to what it starts
+     * from: the commit's blob, not the commit — by path git answers from the
+     * index, and a file not tracked any more reads as deleted.
+     */
+    private const array ONLY_CHANGES = ['--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--inter-hunk-context=0', '--end-of-options'];
 
     /** The file the last publish decorated, to clear when the next one starts. */
     private ?string $decorated = null;
@@ -79,7 +83,7 @@ final class EditorPublisher
 
             return;
         }
-        $this->git->runStatus(['diff', ...self::ONLY_CHANGES, (string) $review->headSha, '--', $path], function (
+        $this->git->runStatus(['diff', ...self::ONLY_CHANGES, (string) $review->headSha.':./'.(string) $relative, '--', './'.(string) $relative], function (
             int $code,
             string $diff,
         ) use ($generation, $path, $threads): void {
@@ -114,26 +118,38 @@ final class EditorPublisher
      */
     public function reviewedLine(?Review $review, string $relative, int $line, \Closure $then): void
     {
-        $root = $this->api->projectRoot();
-        if (null === $review || SourceKind::Local === $review->kind || !\is_file($root.'/'.$relative)) {
-            $here = '';
+        $here = '';
+        if (null === $review || SourceKind::Local === $review->kind) {
             $then($line, $here);
 
             return;
         }
+        $root = $this->api->projectRoot();
+        $onDisk = \is_file($root.'/'.$relative);
         // git reads the file on disk, where the editor's line may be another.
-        if (\array_any($this->api->openBuffers()->files(), static fn (array $file): bool => $file['dirty'] && $relative === ProjectPath::relative($root, $file['path']))) {
-            $then(null, $this->api->trans('Save the file first: its lines are matched to those of %review%', ['%review%' => $review->label()]));
+        $unsaved = \array_any($this->api->openBuffers()->files(), static fn (array $file): bool => (!$onDisk || $file['dirty']) && $relative === ProjectPath::relative($root, $file['path']));
+        match (true) {
+            $unsaved => $then(null, $this->api->trans('Save the file first: its lines are matched to those of %review%', ['%review%' => $review->label()])),
+            $onDisk => $this->matchLine($review, $relative, $line, $then),
+            default => $then($line, $here),
+        };
+    }
 
-            return;
-        }
-        // Reversed, the diff leads from the file to the commit.
-        $this->git->runStatus(['diff', '-R', ...self::ONLY_CHANGES, (string) $review->headSha, '--', './'.$relative], function (int $code, string $diff) use ($line, $review, $then): void {
-            $there = 0 === $code ? DiffDocument::parse($diff)->lineNow($line) : null;
-            $then($there, match (true) {
-                0 !== $code => $this->api->trans('The commits of %review% are not here yet: open the review first', ['%review%' => $review->label()]),
-                null === $there => $this->api->trans('You have changed this line since %review%, which has no line to comment on', ['%review%' => $review->label()]),
-                default => '',
+    /** @param \Closure(?int, string): void $then */
+    private function matchLine(Review $review, string $relative, int $line, \Closure $then): void
+    {
+        $commit = (string) $review->headSha;
+        $this->git->runStatus(['diff', ...self::ONLY_CHANGES, $commit.':./'.$relative, '--', './'.$relative], function (int $code, string $diff) use ($line, $commit, $review, $then): void {
+            $there = 0 === $code ? DiffDocument::parse($diff)->lineBefore($line) : null;
+            $changed = $this->api->trans('You have changed this line since %review%, which has no line to comment on', ['%review%' => $review->label()]);
+            if (0 === $code) {
+                $then($there, null === $there ? $changed : '');
+
+                return;
+            }
+            // Without the commit, or without the file in it?
+            $this->git->runStatus(['cat-file', '-e', $commit.'^{commit}'], function (int $code) use ($changed, $review, $then): void {
+                $then(null, 0 === $code ? $changed : $this->api->trans('The commits of %review% are not here yet: open the review first', ['%review%' => $review->label()]));
             });
         });
     }

@@ -84,32 +84,53 @@ final readonly class DiffDocument
      */
     public function lineNow(int $line): ?int
     {
-        [$now, $kept] = $this->follow($line);
+        [$now, $kept] = self::follow($this->sides(), $line);
 
         return $kept ? $now : null;
+    }
+
+    /** {@see lineNow()} the other way: the old side's line that $line of the new one is. */
+    public function lineBefore(int $line): ?int
+    {
+        [$before, $kept] = self::follow(\array_map(static fn (array $hunk): array => [$hunk[1], $hunk[0]], $this->sides()), $line);
+
+        return $kept ? $before : null;
     }
 
     /** {@see lineNow()}, a line that was changed standing for the start of what replaced it. */
     public function nearestLineNow(int $line): int
     {
-        return $this->follow($line)[0];
+        return self::follow($this->sides(), $line)[0];
     }
 
-    /** @return array{int, bool} the new side's line, and whether it is the same one */
-    private function follow(int $line): array
+    /** @return list<array{array{int, int}, array{int, int}}> per hunk its old side, then its new: where it starts and how many lines it has */
+    private function sides(): array
+    {
+        return \array_map(static fn (DiffHunk $hunk): array => [[$hunk->oldStart, $hunk->oldCount], [$hunk->newStart, $hunk->newCount]], $this->hunks);
+    }
+
+    /**
+     * @param list<array{array{int, int}, array{int, int}}> $hunks the side $line is on, then the other
+     *
+     * @return array{int, bool} the other side's line, and whether it is the same one
+     */
+    private static function follow(array $hunks, int $line): array
     {
         $delta = 0;
-        foreach ($this->hunks as $hunk) {
-            // A pure insertion (no old lines) sits AFTER oldStart.
-            $lastOld = 0 === $hunk->oldCount ? $hunk->oldStart : $hunk->oldStart + $hunk->oldCount - 1;
-            if ($hunk->oldCount > 0 && $line >= $hunk->oldStart && $line <= $lastOld) {
+        foreach ($hunks as [
+            [$start,      $count],
+            [$otherStart, $otherCount],
+        ]) {
+            // A hunk with no lines on this side sits AFTER its start.
+            $last = 0 === $count ? $start : $start + $count - 1;
+            if ($count > 0 && $line >= $start && $line <= $last) {
                 // One that starts at no line is of a file emptied.
-                return [\max(1, $hunk->newStart), false];
+                return [\max(1, $otherStart), false];
             }
-            if ($lastOld >= $line) {
+            if ($last >= $line) {
                 break;
             }
-            $delta += $hunk->newCount - $hunk->oldCount;
+            $delta += $otherCount - $count;
         }
 
         return [$line + $delta, true];

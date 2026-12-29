@@ -223,4 +223,21 @@ final class ViewRegionsTest extends TestCase
         $region->fitSidebar(90, focus: null);
         $this->assertFalse($region->sidebarFolded(), 'a wider window has room for both again');
     }
+
+    /** A drag in the content is measured from where the press was: nothing moves under it. */
+    public function testTheSidebarStaysAsItIsWhileTheViewHoldsIt(): void
+    {
+        $region = $this->regions()->mint('git');
+        $region->content()->add($diff = new TextWidget('diff'));
+        $held = true;
+        $region->foldSidebarBelow(90, static function () use (&$held): bool {
+            return $held;
+        });
+
+        $region->fitSidebar(80, $diff);
+        $this->assertFalse($region->sidebarFolded());
+        $held = false;
+        $region->fitSidebar(80, $diff);
+        $this->assertTrue($region->sidebarFolded());
+    }
 }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Porta\GitPlugin\Tests\View;
 
 use PHPUnit\Framework\TestCase;
+use Porta\GitPlugin\Event\GitCommitFileSelected;
+use Porta\GitPlugin\LogEntry;
 use Porta\GitPlugin\Tests\Support\GitViewRig;
 
 /** Leaving the Git view for the file one of its panes is on. */
@@ -87,5 +89,82 @@ final class GitViewOpenFileTest extends TestCase
         $controller->close();
         $this->awaitLanes([$this->lane()]);
         $this->assertCount(2, $this->opened);
+    }
+
+    /** What the user does after `o` outruns its answer: a slow git must not take them away from it. */
+    public function testALateAnswerToOIsNotForAReopenedView(): void
+    {
+        $shim = null;
+        $live = null;
+        $controller = $this->controller(gitPath: static function () use (&$live): ?string {
+            return $live;
+        });
+        $release = $this->gitHoldingItsCall($shim);
+        $controller->open();
+        $this->changes->handleInput('2');
+        $this->await(fn (): bool => \str_contains($this->diffText(), '@@'), what: 'the commit');
+
+        $live = $shim;
+        $this->diffView->handleInput('o');
+        $live = null;
+        $controller->close();
+        $controller->open();
+        $release();
+        $this->awaitLanes([$this->lane()]);
+
+        $this->assertTrue($controller->isOpen());
+        $this->assertSame([], $this->opened);
+    }
+
+    /** Until git answers, the pane has the commit before's diff, and `o` is about that one. */
+    public function testOFollowsTheCommitWhoseDiffIsOnScreen(): void
+    {
+        $shim = null;
+        $live = null;
+        $controller = $this->controller(gitPath: static function () use (&$live): ?string {
+            return $live;
+        });
+        $this->project->write('a.txt', content: "new\none\ntwo\n");
+        $this->project->commitAll('second');
+        $release = $this->gitHoldingItsCall($shim);
+        $controller->open();
+        $this->changes->handleInput('2');
+        $this->await(fn (): bool => \str_contains($this->diffText(), '+new'), what: 'the newest commit');
+        $this->history->selectSha(\trim($this->project->git('rev-parse', 'HEAD~1')));
+        $first = $this->history->selectedCommit();
+        $this->assertInstanceOf(LogEntry::class, $first);
+
+        $live = $shim;
+        $controller->onCommitFileSelected(new GitCommitFileSelected($first, 'a.txt'));
+        $live = null;
+        $this->diffView->handleInput("\x1b[B");
+        $this->diffView->handleInput("\x1b[B");
+        $this->diffView->handleInput('o');
+        $this->await(fn (): bool => [] !== $this->opened, what: 'the file');
+        $release();
+        $this->awaitLanes([$this->lane()]);
+
+        $this->assertSame([[$this->project->path('a.txt'), 2]], $this->opened, 'line 2 of the second commit is line 2 still');
+    }
+
+    /** Not in the index any more, but still the same file: its lines are where they were. */
+    public function testOFollowsALineOfAFileNoLongerTracked(): void
+    {
+        $controller = $this->controller();
+        $this->project->git('config', 'diff.interHunkContext', '3');
+        $this->project->git('rm', '--cached', 'a.txt');
+        $controller->open();
+        $this->changes->handleInput('2');
+        $this->await(fn (): bool => \str_contains($this->diffText(), '@@'), what: 'the commit');
+        $commit = $this->history->selectedCommit();
+        $this->assertInstanceOf(LogEntry::class, $commit);
+        $controller->onCommitFileSelected(new GitCommitFileSelected($commit, 'a.txt'));
+        $this->await(fn (): bool => \str_contains($this->diffText(), '+two'), what: 'its other file');
+        $this->diffView->handleInput("\x1b[B");
+        $this->diffView->handleInput("\x1b[B");
+        $this->diffView->handleInput('o');
+        $this->await(fn (): bool => [] !== $this->opened, what: 'the file');
+
+        $this->assertSame([[$this->project->path('a.txt'), 2]], $this->opened);
     }
 }

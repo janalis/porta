@@ -49,9 +49,22 @@ final class ReviewToolsTest extends TestCase
         $this->source = new StubSource();
         $source = $this->source;
         $this->store = new ReviewStore(static fn (\Closure $onDone) => $onDone($source));
-        $settings = new PluginSettings('/p', []);
-        $this->api = new PluginManager(new EventDispatcher(), $settings)->api('review', rootDir: '/p', settings: $settings);
+        $this->api = self::apiOf('/p');
         self::tools($this->api, $this->store)->register();
+    }
+
+    /** @param array<string, string> $open the files open in the editor, each with its text */
+    private static function apiOf(string $root, array $open = []): PluginApi
+    {
+        $settings = new PluginSettings($root, []);
+        $manager = new PluginManager(new EventDispatcher(), $settings);
+        $runtime = TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget());
+        foreach ($open as $path => $text) {
+            $runtime->buffers->open($path, $text);
+        }
+        $manager->wireRuntime($runtime);
+
+        return $manager->api('review', rootDir: $root, settings: $settings);
     }
 
     private static function tools(PluginApi $api, ReviewStore $store, float $loadTimeout = 30.0): ReviewTools
@@ -233,10 +246,7 @@ final class ReviewToolsTest extends TestCase
         $project->commitAll('reviewed');
         $head = $project->git('rev-parse', 'HEAD');
         $project->write('a.php', content: "new\none\nTWO\nthree\n");
-        $settings = new PluginSettings($project->dir, []);
-        $manager = new PluginManager(new EventDispatcher(), $settings);
-        $manager->wireRuntime(TestPluginRuntime::create(new CodeEditorWidget(), new StatusBarWidget()));
-        $this->api = $manager->api('review', rootDir: $project->dir, settings: $settings);
+        $this->api = self::apiOf($project->dir);
         self::tools($this->api, $this->store)->register();
         $review = new Review(SourceKind::GitHub, '42', 'Cart totals', [], headSha: \trim($head));
         $this->load($review);
@@ -251,6 +261,58 @@ final class ReviewToolsTest extends TestCase
         \unlink($project->path('a.php'));
         $this->callTool($this->api, id: 'comment', arguments: ['path' => 'a.php', 'line' => 2, 'body' => 'Gone here']);
         $this->assertSame('comment a.php:2: Gone here', $this->source->writes[1] ?? null, 'not on disk: the line is the commit\'s already');
+        $this->source->answer($review);
+
+        $this->api = self::apiOf($project->dir, [$project->path('a.php') => "typed\none\n"]);
+        self::tools($this->api, $this->store)->register();
+        $this->refused('comment', ['path' => 'a.php', 'line' => 2, 'body' => 'x'], says: 'Save the file first: its lines are matched to those of '.$review->label());
+    }
+
+    /** What git's index and settings say about the file is not what it says. */
+    public function testALineIsMatchedToTheCommitsOwnFile(): void
+    {
+        $this->skipWithoutGit();
+        $project = new TempProject(['a.php' => "one\ntwo\nthree\nfour\nfive\n"]);
+        $project->initGit();
+        $project->commitAll('reviewed');
+        $head = \trim($project->git('rev-parse', 'HEAD'));
+        $project->git('config', 'diff.interHunkContext', '3');
+        $project->write('a.php', content: "one\nTWO\nthree\nFOUR\nfive\n");
+        $project->write('new.php', content: "one\n");
+        $this->api = self::apiOf($project->dir);
+        self::tools($this->api, $this->store)->register();
+        $review = new Review(SourceKind::GitHub, '42', 'Cart totals', [], headSha: $head);
+        $this->load($review);
+
+        $this->callTool($this->api, id: 'comment', arguments: ['path' => 'a.php', 'line' => 3, 'body' => 'Between']);
+        $this->source->answer($review);
+        $project->git('rm', '--cached', 'a.php');
+        $this->callTool($this->api, id: 'comment', arguments: ['path' => 'a.php', 'line' => 5, 'body' => 'Untracked']);
+        $this->source->answer($review);
+        $this->assertSame(['comment a.php:3: Between', 'comment a.php:5: Untracked'], $this->source->writes);
+
+        $this->refused('comment', ['path' => 'new.php', 'line' => 1, 'body' => 'x'], says: 'You have changed this line since '.$review->label().', which has no line to comment on');
+        $this->store->refresh();
+        $this->source->answer($elsewhere = new Review(SourceKind::GitHub, '42', 'Cart totals', [], headSha: \str_repeat('1', times: 40)));
+        $this->refused('comment', ['path' => 'a.php', 'line' => 1, 'body' => 'x'], says: 'The commits of '.$elsewhere->label().' are not here yet: open the review first');
+    }
+
+    /** The line was matched to one commit: a push that arrives meanwhile has its own. */
+    public function testACommentIsNotSentToAReviewThatChangedMeanwhile(): void
+    {
+        $this->skipWithoutGit();
+        $project = new TempProject(['a.php' => "one\n"]);
+        $project->initGit();
+        $project->commitAll('reviewed');
+        $this->api = self::apiOf($project->dir);
+        self::tools($this->api, $this->store)->register();
+        $this->load(new Review(SourceKind::GitHub, '42', 'Cart totals', [], headSha: \trim($project->git('rev-parse', 'HEAD'))));
+        EventLoop::queue(function (): void {
+            $this->load(new Review(SourceKind::GitHub, '42', 'Cart totals', [], headSha: \str_repeat('1', times: 40)));
+        });
+
+        $this->refused('comment', ['path' => 'a.php', 'line' => 1, 'body' => 'x'], says: 'The review changed meanwhile — read the file and comment again');
+        $this->assertSame([], $this->source->writes);
     }
 
     public function testAWriteThatAnswersLaterIsWaitedFor(): void

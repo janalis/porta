@@ -44,6 +44,9 @@ final class ViewRegion
 
     private bool $folded = false;
 
+    /** @var (\Closure(): bool)|null while it says so, the sidebar stays as it is */
+    private ?\Closure $holdFold = null;
+
     /** @var array<string, PaneSplit> the splits minted in this region, by key */
     private array $splits = [];
 
@@ -145,9 +148,13 @@ final class ViewRegion
      *
      * Region-level for the reason {@see flushContentTop()} is: the window's
      * width is core's to know, before the frame that is drawn at it.
+     *
+     * @param (\Closure(): bool)|null $hold while true nothing moves: a drag in the
+     *                                      content is measured from where the press was
      */
-    public function foldSidebarBelow(int $columns): void
+    public function foldSidebarBelow(int $columns, ?\Closure $hold = null): void
     {
+        $this->holdFold = $hold;
         $this->foldBelow = $columns;
     }
 
@@ -164,6 +171,7 @@ final class ViewRegion
     public function fitSidebar(int $innerWidth, ?AbstractWidget $focus): void
     {
         $folded = match (true) {
+            null !== $this->holdFold && ($this->holdFold)() => $this->folded,
             $innerWidth >= $this->foldBelow, self::holds($this->sidebar, $focus) => false,
             self::holds($this->content, $focus) => true,
             default => $this->folded,

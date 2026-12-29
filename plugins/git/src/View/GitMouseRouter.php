@@ -52,6 +52,12 @@ final class GitMouseRouter implements ViewPointer
         $this->diffSelecting = false;
     }
 
+    /** Whether a press in the diff is held: the pane must stay put under the pointer. */
+    public function isSelecting(): bool
+    {
+        return $this->diffSelecting;
+    }
+
     public function wheel(WheelGesture $gesture): bool
     {
         $mouse = $gesture->mouse;
@@ -93,6 +99,7 @@ final class GitMouseRouter implements ViewPointer
         }
         if ($mouse->isLeftRelease()) {
             $this->diffSelecting = false;
+            $this->host->invalidate(); // what waited for the release, {@see isSelecting()}
         }
 
         return true;

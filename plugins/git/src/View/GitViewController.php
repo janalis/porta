@@ -119,6 +119,10 @@ final class GitViewController implements ContributedView
     /** The commit + path shown in the history diff, for whitespace-toggle reloads. */
     private ?LogEntry $shownCommit = null;
     private ?string $shownCommitPath = null;
+    /** The commit whose diff the pane has: the one before {@see $shownCommit}, until git answers. */
+    private ?LogEntry $drawnCommit = null;
+    /** Moves on with whatever the user does after `o`, whose answer is then not for them any more. */
+    private int $leaving = 0;
 
     /** Diff context cycle (`c` in the diff pane): git's default → ±10 → the whole file. */
     private const array CONTEXT_STEPS = [null, 10, 999_999];
@@ -223,7 +227,7 @@ final class GitViewController implements ContributedView
         // container and cannot know that.
         $this->sidebar = new GitSidebar($this->panes->tabs, $this->panes->changes, $this->panes->commitBox, $this->panes->history, $this->panes->toolbar);
         $this->region->setSidebarPanes($this->sidebar);
-        $this->region->foldSidebarBelow(self::ROOM_FOR_BOTH);
+        $this->region->foldSidebarBelow(self::ROOM_FOR_BOTH, $this->mouse->isSelecting(...));
         $this->panes->diffView->onWayBack($this->wayBack(...), fn () => $this->host->focus($this->focusTarget()));
         $this->panes->toolbar->followPanes($this->columns(...));
         // Seeded for the initial Changes mode. WorkspaceLayout used to stack
@@ -538,6 +542,7 @@ final class GitViewController implements ContributedView
             return;
         }
         $this->open = false;
+        ++$this->leaving;
         if (null !== $this->poll) {
             EventLoop::cancel($this->poll);
             $this->poll = null;
@@ -568,6 +573,7 @@ final class GitViewController implements ContributedView
     {
         ++$this->statusGeneration;
         ++$this->diffGeneration;
+        ++$this->leaving;
     }
 
     /** Re-read `git status`; {@see RefreshMode::Quiet} skips the repaint when nothing changed. */
@@ -786,6 +792,7 @@ final class GitViewController implements ContributedView
             return;
         }
         $this->mode = $mode;
+        ++$this->leaving;
         $this->panes->tabs->setActive($mode);
         $this->arrange($mode);
         if (GitViewMode::History === $mode) {
@@ -998,17 +1005,17 @@ final class GitViewController implements ContributedView
 
             return;
         }
-        $commit = GitViewMode::History === $this->mode ? $this->shownCommit : null;
-        null === $event->line || null === $commit ? $this->leaveFor($file, $event->line) : $this->followLine($commit, $file, $event->line);
+        $commit = GitViewMode::History === $this->mode ? $this->drawnCommit : null;
+        null === $event->line || null === $commit ? $this->leaveFor($file, $event->line) : $this->followLine($commit, $event->path, $event->line);
     }
 
-    /** Leave for where $line of $commit's $file is by now. */
-    private function followLine(LogEntry $commit, string $file, int $line): void
+    /** Leave for where $line of $commit's $path is by now. */
+    private function followLine(LogEntry $commit, string $path, int $line): void
     {
-        $this->git->diffSince($commit->sha, $file, function (string $raw) use ($file, $line): void {
-            // Closed meanwhile: the user is elsewhere by now.
-            if ($this->open) {
-                $this->leaveFor($file, DiffDocument::parse($raw)->nearestLineNow($line));
+        $leaving = ++$this->leaving;
+        $this->git->diffSince($commit->sha, $path, function (string $raw) use ($path, $line, $leaving): void {
+            if ($leaving === $this->leaving) {
+                $this->leaveFor($this->paths->absolute($path), DiffDocument::parse($raw)->nearestLineNow($line));
             }
         });
     }
@@ -1162,17 +1169,19 @@ final class GitViewController implements ContributedView
     {
         $this->shownCommit = $commit;
         $this->shownCommitPath = $path;
+        ++$this->leaving;
         // The newest ask wins: arrowing through files starts a diff per step,
         // and a large file answering last would show beside the wrong one.
         $generation = ++$this->diffGeneration;
         $this->git->commitFileDiff(
             $commit->sha,
             $path,
-            function (string $raw) use ($path, $generation): void {
+            function (string $raw) use ($commit, $path, $generation): void {
                 if (!$this->open || GitViewMode::History !== $this->mode || $generation !== $this->diffGeneration) {
                     return;
                 }
                 $document = DiffDocument::parse($raw);
+                $this->drawnCommit = $commit;
                 $this->panes->diffView->setDocument($document->isEmpty() ? null : $document, $path, match (true) {
                     $document->isBinary() => 'Binary files differ',
                     $this->hideWhitespace => 'No patch (whitespace hidden)',
