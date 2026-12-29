@@ -192,6 +192,7 @@ final class ReviewCommandTest extends TestCase
         $this->project->git('branch', 'topic/one');
         $this->project->git('branch', 'list');
         $this->project->git('tag', 'v1');
+        $this->project->git('tag', '20261229');
         $head = \trim($this->project->git('rev-parse', 'HEAD'));
 
         $forms = [
@@ -202,6 +203,10 @@ final class ReviewCommandTest extends TestCase
             [['action' => \substr($head, offset: 0, length: 7)], 'commit:'.$head],
             [['action' => 'HEAD'], 'commit:'.$head],
             [['action' => '42'], 'pull:42'],
+            [['action' => '1234567'], 'pull:1234567'],
+            // As a short hash with no letter in it would be.
+            [['action' => '20261229'], 'branch:20261229'],
+            [['action' => 'pr', 'words' => ['20261229']], 'pull:20261229'],
             [['action' => 'pr', 'words' => ['42']], 'pull:42'],
             [['action' => 'mr', 'words' => ['7']], 'pull:7'],
             [['--target' => 'list'], 'branch:list'],

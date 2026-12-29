@@ -132,7 +132,7 @@ in your settings. `Esc` leaves you in the IDE.
 | `porta review` | This branch's review, else local changes, else the last commit |
 | `porta review main` | What this branch has that `main` does not (a tag works too) |
 | `porta review a1b2c3d` | One commit; `HEAD~2` and the like work too |
-| `porta review 42`, `pr 42`, `mr 42` | That pull or merge request, whatever branch you are on |
+| `porta review 42`, `pr 42`, `mr 42` | That pull or merge request, whatever branch you are on; a bare number as long as a short hash (seven digits) is the commit or tag git knows by it, if any |
 | `porta review --target=list` | A branch or commit whose name the command would read as something else: an action, or a number |
 
 A pull request's commits are fetched when you do not have them. Your branches

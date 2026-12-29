@@ -12,12 +12,15 @@ use Symfony\Component\Process\Process;
 
 /**
  * What the words after `porta review` ask to see: a number is a pull or merge
- * request, a branch or a tag what this branch has over it, anything else git
- * knows a commit.
+ * request, unless it is as long as a hash and git knows it; a branch or a tag
+ * what this branch has over it, anything else git knows a commit.
  */
 final readonly class TargetResolver
 {
     public const array PULL_WORDS = ['pr', 'mr'];
+
+    /** The digits git abbreviates a hash to: one short hash in 27 has no letter in it. */
+    private const int SHORT_HASH = 7;
 
     public function __construct(
         private string $root,
@@ -32,7 +35,10 @@ final readonly class TargetResolver
             default => '',
         };
 
+        $hash = [] === $more && \ctype_digit($first) && \strlen($first) >= self::SHORT_HASH ? $this->ref($first) : null;
+
         return match (true) {
+            null !== $hash => $hash,
             \ctype_digit($pull) => new Target(TargetKind::Pull, $pull),
             [] === $more => $this->ref($first),
             default => null,
