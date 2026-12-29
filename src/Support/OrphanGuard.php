@@ -38,6 +38,10 @@ final class OrphanGuard
      * `kill -s TERM -- -<pgid>`, the POSIX spelling: Linux's /bin/sh is dash,
      * whose kill reads `-TERM -- -<pgid>` as an illegal number and signals
      * nothing — so the group outlived the IDE there, and only there.
+     *
+     * The IDE itself gets a second to be gone before its group is ended: PHP
+     * closes the pipe a few milliseconds before it exits, and signalled at
+     * once, every quit from a shell ended with SIGTERM's status.
      */
     private const string SCRIPT = <<<'SH'
         trap '' HUP INT TERM
@@ -53,6 +57,7 @@ final class OrphanGuard
         alive() { left=''; for pid in $pids; do kill -0 "$pid" 2>/dev/null && left="$left $pid"; done; pids=$left; [ -n "$pids" ]; }
         settle() { i=0; while [ "$i" -lt "$1" ] && alive; do sleep 0.1; i=$((i + 1)); done; }
         settle 10
+        i=0; while [ -n "$group" ] && [ "$i" -lt 10 ] && kill -0 "$group" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
         [ -n "$group" ] && kill -s TERM -- "-$group" 2>/dev/null
         alive && kill -s TERM $pids 2>/dev/null
         settle 20

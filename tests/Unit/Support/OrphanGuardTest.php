@@ -137,7 +137,7 @@ final class OrphanGuardTest extends TestCase
 
     /** @return array{int, int} the guarded process's exit, and the pid of the child it left behind */
     // @mago-expect lint:no-boolean-flag-parameter -- whether the process leads its group IS the case under test.
-    private function orphanOf(bool $leader): array
+    private function orphanOf(bool $leader, bool $killed = true): array
     {
         $script = \sprintf(
             <<<'PHP'
@@ -149,10 +149,11 @@ final class OrphanGuardTest extends TestCase
                 $child = proc_open(['/bin/sh', '-c', 'exec sleep 30'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
                 echo proc_get_status($child)['pid'];
                 usleep(200000);
-                posix_kill(getmypid(), SIGKILL); // no teardown at all
+                if (%s) { posix_kill(getmypid(), SIGKILL); } // no teardown at all
                 PHP,
             \var_export(\dirname(__DIR__, levels: 3).'/vendor/autoload.php', return: true),
             $leader ? 'true' : 'false',
+            $killed ? 'true' : 'false',
         );
         $pipes = [];
         $process = \proc_open([\PHP_BINARY, '-r', $script], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
@@ -187,6 +188,15 @@ final class OrphanGuardTest extends TestCase
 
         $this->assertGreaterThan(0, $orphan);
         $this->await(static fn (): bool => !\posix_kill($orphan, signal: 0), timeout: 4.0, what: 'the child it never watched to end with it');
+    }
+
+    /** An ordinary end is one: the watcher ends what is left behind, not the IDE on its way out. */
+    public function testAGroupLeaderThatEndsKeepsItsExitStatus(): void
+    {
+        [$status, $orphan] = $this->orphanOf(leader: true, killed: false);
+
+        $this->assertSame(0, $status, 'not terminated by its own watcher');
+        $this->await(static fn (): bool => !\posix_kill($orphan, signal: 0), timeout: 4.0, what: 'what it left behind to end');
     }
 
     /** One sharing its launcher's group guards nothing by group: the launcher would go with it. */

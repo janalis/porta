@@ -37,6 +37,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   and a removed line of a renamed file.
 - **Review:** **Comment on This Line** on a pull request with edits of yours not
   committed goes to the line you mean, not the one with its number.
+- Quitting Porta from a shell ends with status 0. It ended as if terminated, so
+  `porta && …` never went on.
 - Ending `porta assist`, `porta ssh` or `porta ftp` from outside no longer
   leaves the Porta it opened running.
 

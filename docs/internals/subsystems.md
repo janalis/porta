@@ -46,7 +46,8 @@ plugin's too, through `CodeIntelligence::serverTransport()` — and —
 group, when the IDE leads it as a shell's job does, which every other child
 joins unless it leaves on purpose. When the IDE ends, however it ends, the
 kernel closes the pipe; the watcher gives what is listed a second, then
-terminates it, then kills it, the group last. It ignores the hang-up,
+terminates it, then kills it, the group last and only once the IDE is out of it
+(PHP closes the pipe before it exits, and a quit must not end as a kill). It ignores the hang-up,
 interrupt and terminate a closed terminal sends the whole group. The
 teardown's own stops run in a nested `finally`, so a write to a terminal that
 is gone cannot skip them.
