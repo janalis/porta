@@ -67,7 +67,8 @@ opens it on something else.
   is kept per project, like the git view's.
   In a window too narrow for both (a terminal under about 120 columns) the
   one with the keys has it to itself: `Tab` goes from one to the other, as does
-  a click on **Diff ›** or **‹ Files**.
+  a click on **Diff ›** or **‹ Files**, and `Enter` or a click on a file goes
+  to its diff.
 - **Right — their diffs**, all in one scroll, in the same order, drawn as the
   git view draws one: syntax colours, green and red bands, the changed words a
   shade stronger. Each thread is written under the line it is about. A thread

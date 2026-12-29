@@ -917,6 +917,33 @@ final class LocalReviewE2eTest extends TestCase
                     \assert(null !== $rect, description: 'drawn');
                     $tui->handleInput(\sprintf("\x1b[<0;%d;%dM", $rect->col + 3, $rect->row + 1));
                     $this->await(static fn (): bool => $list === $tui->getFocus() && null === $columns(), what: 'the list again');
+
+                    // What is asked of the list and is in the diffs goes there.
+                    $there = function (string $what) use ($tui, $list, $content, $columns): void {
+                        $this->await(static fn (): bool => $content === $tui->getFocus() && null !== $columns(), what: $what);
+                        $tui->setFocus($list);
+                        $this->await(static fn (): bool => null === $columns(), what: 'the list after '.$what);
+                    };
+                    $list->selectPath('src/A.php');
+                    $tui->handleInput('v');
+                    $this->frame($tui);
+                    $this->assertSame($list, $tui->getFocus(), 'a mark is the list\'s to show');
+                    $tui->handleInput('v');
+                    $tui->handleInput("\r");
+                    $there('the file picked');
+                    $tui->handleInput('N');
+                    $there('the next conversation');
+
+                    // The menu gives the keys back to the pane that is there.
+                    $tui->setFocus($content);
+                    $this->await(static fn (): bool => null !== $columns(), what: 'the diffs');
+                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
+                    $this->assertInstanceOf(ReviewViewController::class, $view);
+                    $this->assertSame($content, $view->focusTarget());
+                    $view->close();
+                    $view->showThread('t1');
+                    $this->awaitPainted($tui, $terminal, needle: 'Use array_sum here.');
+                    $this->assertSame($content, $tui->getFocus(), 'a conversation asked for is on screen');
                 },
             ],
             columns: 80,

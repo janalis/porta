@@ -48,6 +48,8 @@ use Porta\GitPlugin\Setting\DiffPrefs;
 use Porta\GitPlugin\Setting\GitSettings;
 use Porta\GitPlugin\StagedState;
 use Porta\GitPlugin\Support\Flash;
+use Porta\GitPlugin\Widget\ChangesListWidget;
+use Porta\GitPlugin\Widget\HistoryListWidget;
 use Porta\GitPlugin\Widget\SplitShape;
 use Porta\I18n\Translator;
 use Porta\Layout\DiffLayout;
@@ -233,7 +235,7 @@ final class GitViewController implements ContributedView
             fn (): ?string => $this->region->contentFolded() ? $this->translator->trans('Diff') : null,
             fn () => $this->host->focus($this->panes->diffView),
         ));
-        $this->panes->diffView->onWayBack($this->wayBack(...), fn () => $this->host->focus($this->focusTarget()));
+        $this->panes->diffView->onWayBack($this->wayBack(...), fn () => $this->host->focus($this->list()));
         $this->panes->toolbar->followPanes($this->columns(...));
         // Seeded for the initial Changes mode. WorkspaceLayout used to stack
         // these three at construction — the one place core layout named a
@@ -339,6 +341,11 @@ final class GitViewController implements ContributedView
     }
 
     public function focusTarget(): AbstractWidget&FocusableInterface
+    {
+        return $this->region->sidebarFolded() ? $this->panes->diffView : $this->list();
+    }
+
+    private function list(): ChangesListWidget|HistoryListWidget
     {
         return GitViewMode::History === $this->mode ? $this->panes->history : $this->panes->changes;
     }
@@ -960,6 +967,7 @@ final class GitViewController implements ContributedView
 
     public function onCommitSelected(GitCommitSelected $event): void
     {
+        ++$this->leaving;
         // The header says which commit at once; its files follow from git.
         $this->showCommit($event->commit);
         $this->loadCommitFiles($event->commit);
@@ -981,6 +989,7 @@ final class GitViewController implements ContributedView
 
     public function onCommitFileSelected(GitCommitFileSelected $event): void
     {
+        ++$this->leaving;
         $this->loadCommitFileDiff($event->commit, $event->path);
     }
 
@@ -1174,7 +1183,6 @@ final class GitViewController implements ContributedView
     {
         $this->shownCommit = $commit;
         $this->shownCommitPath = $path;
-        ++$this->leaving;
         // The newest ask wins: arrowing through files starts a diff per step,
         // and a large file answering last would show beside the wrong one.
         $generation = ++$this->diffGeneration;

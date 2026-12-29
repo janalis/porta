@@ -357,6 +357,7 @@ final class GitViewToolbarTest extends TestCase
         $controller->open();
         $this->region->fit(89, $this->diffView);
         $this->assertStringContainsString('‹ Files', $this->diffText());
+        $this->assertSame($this->diffView, $controller->focusTarget(), 'a menu closing gives the keys back to what is on screen');
         $this->diffView->handleClick(0, relCol: 3);
         $this->assertSame($this->changes, $this->tui->getFocus());
 

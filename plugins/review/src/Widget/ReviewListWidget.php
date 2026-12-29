@@ -85,6 +85,9 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
     /** @var (\Closure(string): void)|null an entry was chosen: a path, or '' for the conversation */
     private ?\Closure $onSelect = null;
 
+    /** @var (\Closure(): void)|null an entry was picked, by Enter or a click, rather than passed over */
+    private ?\Closure $onPick = null;
+
     /** @var (\Closure(string): void)|null a key that is not the list's */
     private ?\Closure $onKey = null;
 
@@ -105,6 +108,14 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
     public function onSelect(\Closure $onSelect): self
     {
         $this->onSelect = $onSelect;
+
+        return $this;
+    }
+
+    /** @param \Closure(): void $onPick */
+    public function onPick(\Closure $onPick): self
+    {
+        $this->onPick = $onPick;
 
         return $this;
     }
@@ -152,7 +163,7 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
         if (null !== $index) {
             $this->list->select($index);
             $this->invalidate();
-            $this->choose();
+            $this->pick();
         }
     }
 
@@ -254,7 +265,7 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
             $kb->matches($data, action: 'exit_view') => $this->fire($this->onExit),
             $kb->matches($data, action: 'focus_next_pane') => $this->fire($this->onFocusNext),
             ListNavigation::handleKey($data, $kb, $this->list, \count($this->rows), \max(1, $this->page - 1)) => $this->moved($before),
-            $kb->matches($data, action: 'select') => $this->choose(),
+            $kb->matches($data, action: 'select') => $this->pick(),
             null !== $this->onKey => ($this->onKey)($data),
             default => null,
         };
@@ -270,6 +281,12 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
         if ($before !== $this->list->selected()) {
             $this->choose();
         }
+    }
+
+    private function pick(): void
+    {
+        $this->choose();
+        $this->fire($this->onPick);
     }
 
     private function choose(): void

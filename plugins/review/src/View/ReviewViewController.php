@@ -112,7 +112,12 @@ final class ReviewViewController implements ContributedView
             ->onSelect(static function (string $path) use ($content): void {
                 $content->showSection($path);
             })
-            ->onKey($content->handleFileKey(...));
+            ->onPick($this->uncover(...))
+            ->onKey(function (string $data) use ($content): void {
+                if ($content->handleFileKey($data)) {
+                    $this->uncover();
+                }
+            });
         $list->onFocusNext(fn (): bool => $this->cycleFocus(1))->onExit($this->close(...));
         $reply
             ->onSubmit($this->send(...))
@@ -212,7 +217,7 @@ final class ReviewViewController implements ContributedView
     #[\Override]
     public function focusTarget(): AbstractWidget&FocusableInterface
     {
-        return $this->list;
+        return $this->services->region->sidebarFolded() ? $this->content : $this->list;
     }
 
     #[\Override]
@@ -382,9 +387,20 @@ final class ReviewViewController implements ContributedView
         if ($there) {
             $this->list->selectPath((string) $this->content->currentPath());
         }
+        if ($thread && $this->list === $this->services->host->focused()) {
+            $this->services->host->focus($this->content); // a conversation asked for is to be read, and answered
+        }
         if ($there || !$this->store->loading) {
             $this->wantedThread = null;
             $this->wantedPath = null;
+        }
+    }
+
+    /** The list was asked for a place in the diffs: go there when they have given way to it. */
+    private function uncover(): void
+    {
+        if ($this->services->region->contentFolded()) {
+            $this->services->host->focus($this->content);
         }
     }
 

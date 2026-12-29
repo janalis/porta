@@ -185,8 +185,14 @@ final class ReviewListWidgetTest extends TestCase
         $this->assertSame([], $this->acted);
         $this->assertTrue($list->hoverRow(4));
         $this->assertTrue($list->clearHover());
+        $list->onPick(function (): void {
+            $this->acted[] = 'picked';
+        });
         $list->handleClick(4);
-        $this->assertSame(['select src/a.php'], $this->acted);
+        $this->assertSame(['select src/a.php', 'picked'], $this->acted);
+        $list->handleInput("\r");
+        $list->handleInput(self::DOWN);
+        $this->assertSame(['select src/a.php', 'picked', 'select src/a.php', 'picked', 'select src/new.php'], $this->acted, 'an arrow passes over it');
     }
 
     public function testAKeyThatIsNotTheListsGoesToThePane(): void

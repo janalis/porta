@@ -371,18 +371,24 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
     /**
      * A key pressed on this file in the list beside, where the caret does not
      * show: a verb is about the file, whatever line the caret was left on.
+     * Whether it took the caret to a place in the file, a hunk or a thread:
+     * something to look at here, where the next file is the list's to show.
      */
-    public function handleFileKey(string $data): void
+    public function handleFileKey(string $data): bool
     {
         $kb = $this->getKeybindings();
         $action = \array_find_key($this->verbs, static fn (\Closure $verb, string $action): bool => $kb->matches($data, $action));
         if (null === $action) {
+            $before = $this->scroll->list->selected();
             $this->handleInput($data);
+            $row = $this->scroll->list->selected();
 
-            return;
+            return $before !== $row && RowKind::Header !== $this->scroll->row($row)?->kind;
         }
         // @mago-expect lint:literal-named-argument -- a closure's parameters have no names to pass it by
         $this->verbs[$action]($this->currentPath() ?? '', null, $this->threadOfFile($action));
+
+        return false;
     }
 
     /** The thread of the caret's file a reply or a resolve asked of the file goes to: the one the caret is in, else its first open one. */

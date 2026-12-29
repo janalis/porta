@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Porta\GitPlugin\Tests\View;
 
 use PHPUnit\Framework\TestCase;
+use Porta\Event\GitRemoteCompleted;
 use Porta\GitPlugin\Event\GitCommitFileSelected;
+use Porta\GitPlugin\Event\GitCommitSelected;
 use Porta\GitPlugin\LogEntry;
 use Porta\GitPlugin\Tests\Support\GitViewRig;
+use Porta\GitPlugin\View\GitViewController;
+use Porta\Tests\Support\Probe;
 
 /** Leaving the Git view for the file one of its panes is on. */
 final class GitViewOpenFileTest extends TestCase
@@ -94,19 +98,7 @@ final class GitViewOpenFileTest extends TestCase
     /** What the user does after `o` outruns its answer: a slow git must not take them away from it. */
     public function testALateAnswerToOIsNotForAReopenedView(): void
     {
-        $shim = null;
-        $live = null;
-        $controller = $this->controller(gitPath: static function () use (&$live): ?string {
-            return $live;
-        });
-        $release = $this->gitHoldingItsCall($shim);
-        $controller->open();
-        $this->changes->handleInput('2');
-        $this->await(fn (): bool => \str_contains($this->diffText(), '@@'), what: 'the commit');
-
-        $live = $shim;
-        $this->diffView->handleInput('o');
-        $live = null;
+        [$controller, $release] = $this->pressedOOnASlowGit();
         $controller->close();
         $controller->open();
         $release();
@@ -166,5 +158,50 @@ final class GitViewOpenFileTest extends TestCase
         $this->await(fn (): bool => [] !== $this->opened, what: 'the file');
 
         $this->assertSame([[$this->project->path('a.txt'), 2]], $this->opened);
+    }
+
+    /** Another commit chosen, its files not even listed yet, is already something else to look at. */
+    public function testALateAnswerToOIsNotForAnotherCommit(): void
+    {
+        [$controller, $release] = $this->pressedOOnASlowGit();
+        $commit = $this->history->selectedCommit();
+        $this->assertInstanceOf(LogEntry::class, $commit);
+        $controller->onCommitSelected(new GitCommitSelected($commit));
+        $release();
+        $this->awaitLanes([$this->lane()]);
+
+        $this->assertTrue($controller->isOpen());
+        $this->assertSame([], $this->opened);
+    }
+
+    /** A fetch that ends meanwhile reads History again by itself: the user is still waiting for the file. */
+    public function testAFetchThatEndsMeanwhileDoesNotStopO(): void
+    {
+        [$controller, $release] = $this->pressedOOnASlowGit();
+        $drawn = Probe::get($controller, property: 'diffGeneration');
+        $controller->onRemoteCompleted(new GitRemoteCompleted('fetch', ok: true));
+        $this->await(static fn (): bool => $drawn !== Probe::get($controller, property: 'diffGeneration'), what: 'the commit read again');
+        $release();
+        $this->await(fn (): bool => [] !== $this->opened, what: 'the file');
+        $this->assertSame([[$this->project->path('.gitignore'), 1]], $this->opened);
+    }
+
+    /** @return array{GitViewController, \Closure(): void} */
+    private function pressedOOnASlowGit(): array
+    {
+        $shim = null;
+        $live = null;
+        $controller = $this->controller(gitPath: static function () use (&$live): ?string {
+            return $live;
+        });
+        $release = $this->gitHoldingItsCall($shim);
+        $controller->open();
+        $this->changes->handleInput('2');
+        $this->await(fn (): bool => \str_contains($this->diffText(), '@@'), what: 'the commit');
+        $live = $shim;
+        $this->diffView->handleInput('o');
+        $live = null;
+
+        return [$controller, $release];
     }
 }
