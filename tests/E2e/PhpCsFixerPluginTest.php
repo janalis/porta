@@ -94,7 +94,11 @@ final class PhpCsFixerPluginTest extends TestCase
     public function testExtraArgumentsKeepTheirQuoting(): void
     {
         $project = $this->project(stubExitCode: null);
-        $stub = '#!'.\PHP_BINARY.' -n'."\n<?php\nfile_put_contents(__DIR__.'/../../argv.json', json_encode(array_slice(\$argv, 1)));\n";
+        $stub =
+            '#!'
+            .\PHP_BINARY
+            .' -n'
+            ."\n<?php\n\$to = __DIR__.'/../../argv.json';\nfile_put_contents(\$to.'.part', json_encode(array_slice(\$argv, 1)));\nrename(\$to.'.part', \$to); // whole, or not there yet\n";
         \mkdir($project->path('vendor/bin'), permissions: 0o777, recursive: true);
         \file_put_contents($project->path('vendor/bin/php-cs-fixer'), $stub);
         \chmod($project->path('vendor/bin/php-cs-fixer'), permissions: 0o755);
