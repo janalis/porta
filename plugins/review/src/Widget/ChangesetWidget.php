@@ -379,12 +379,17 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
         $kb = $this->getKeybindings();
         $action = \array_find_key($this->verbs, static fn (\Closure $verb, string $action): bool => $kb->matches($data, $action));
         if (null === $action) {
+            $before = $this->scroll->list->selected();
             $this->handleInput($data);
+            $at = $this->scroll->list->selected();
+            $row = $this->scroll->row($at);
 
-            return (
-                RowKind::Header !== $this->scroll->row($this->scroll->list->selected())?->kind
-                && \array_any(['next_hunk', 'previous_hunk', 'next_thread', 'previous_thread'], static fn (string $step): bool => $kb->matches($data, action: $step))
-            );
+            // Past the last it stays: on one, that is the place; on any other row, there was none.
+            return match (true) {
+                $kb->matches($data, action: 'next_hunk'), $kb->matches($data, action: 'previous_hunk') => $before !== $at || true === $row?->stop,
+                $kb->matches($data, action: 'next_thread'), $kb->matches($data, action: 'previous_thread') => $before !== $at || null !== $row?->thread,
+                default => false,
+            };
         }
         // @mago-expect lint:literal-named-argument -- a closure's parameters have no names to pass it by
         $this->verbs[$action]($this->currentPath() ?? '', null, $this->threadOfFile($action));

@@ -112,9 +112,11 @@ final class ReviewViewController implements ContributedView
         ));
 
         $list
-            ->onSelect(function (string $path) use ($content): void {
-                $this->landed = false;
+            ->onSelect(static function (string $path) use ($content): void {
                 $content->showSection($path);
+            })
+            ->onFocused(function (): void {
+                $this->landed = false; // the user is back on the list
             })
             ->onPick($this->uncover(...))
             ->onKey(function (string $data) use ($content): void {
@@ -133,10 +135,7 @@ final class ReviewViewController implements ContributedView
             ->bind('comment', $this->comment(...))
             ->bind('open', fn (string $path, ?Anchor $anchor, ?Thread $thread) => $this->openInEditor($path, $anchor ?? $thread?->anchor))
             ->bind('refresh', $this->reload(...))
-            ->onFiles($services->region->sidebarFolded(...), function () use ($list): void {
-                $this->landed = false;
-                $this->services->host->focus($list);
-            })
+            ->onFiles($services->region->sidebarFolded(...), static fn () => $services->host->focus($list))
             ->onToggle('toggle_resolved', fn () => $this->flip('showResolved'))
             ->onToggle('toggle_split', fn () => $this->flip('diffSplit'))
             ->onSection(static function (string $path) use ($list): void {
@@ -236,7 +235,6 @@ final class ReviewViewController implements ContributedView
     {
         $ring = null === $this->target ? [$this->list, $this->content] : [$this->list, $this->reply, $this->content];
         $at = \array_search($this->services->host->focused(), $ring, strict: true);
-        $this->landed = false;
         $next = false === $at ? 0 : ($at + $direction + \count($ring)) % \count($ring);
         $this->services->host->focus($ring[$next]);
 

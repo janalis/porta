@@ -150,13 +150,13 @@ final class ToastPresenter
     /**
      * Where a card of $rows rows starting at $top goes: under the open
      * window's head when it would cover it, the view's controls being there —
-     * as long as it fits there, for a card not shown says nothing.
+     * and its shadow's row counts — as long as it fits there, for a card not shown says nothing.
      */
     private function clearOfWindow(int $top, int $rows, int $col, int $bottom): int
     {
         $box = $this->window?->box();
         $under = $this->window?->underHead();
-        $covers = null !== $box && null !== $under && $top < $under && ($top + $rows) > $box->startRow && $col < ($box->col + $box->width);
+        $covers = null !== $box && null !== $under && $top < $under && ($top + $rows + 1) > $box->startRow && $col < ($box->col + $box->width);
 
         return $covers && ($under + $rows + 1) <= $bottom ? $under : $top;
     }

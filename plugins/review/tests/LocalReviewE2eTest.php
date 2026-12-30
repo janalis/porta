@@ -961,9 +961,10 @@ final class LocalReviewE2eTest extends TestCase
                     $tui->setFocus(Widgets::editor($tui));
                     $view->showThread('t1');
                     $this->assertSame($content, $view->focusTarget());
-                    $view->cycleFocus(1);
-                    $this->await(static fn (): bool => null === $columns(), what: 'the list by Tab');
-                    $this->assertSame($list, $view->focusTarget(), 'and the user has moved on');
+                    $tui->setFocus($list);
+                    $this->await(static fn (): bool => null === $columns(), what: 'the list once more');
+                    $tui->setFocus(Widgets::editor($tui));
+                    $this->assertSame($list, $view->focusTarget(), 'the next menu is another matter');
                 },
             ],
             columns: 80,

@@ -85,6 +85,9 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
     /** @var (\Closure(string): void)|null an entry was chosen: a path, or '' for the conversation */
     private ?\Closure $onSelect = null;
 
+    /** @var (\Closure(): void)|null the list got the keys */
+    private ?\Closure $onFocused = null;
+
     /** @var (\Closure(): void)|null an entry was picked, by Enter or a click, rather than passed over */
     private ?\Closure $onPick = null;
 
@@ -108,6 +111,27 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
     public function onSelect(\Closure $onSelect): self
     {
         $this->onSelect = $onSelect;
+
+        return $this;
+    }
+
+    /** @param \Closure(): void $onFocused */
+    public function onFocused(\Closure $onFocused): self
+    {
+        $this->onFocused = $onFocused;
+
+        return $this;
+    }
+
+    #[\Override]
+    public function setFocused(bool $focused): static
+    {
+        $gained = $focused && !$this->focused;
+        $this->focused = $focused;
+        $this->invalidate();
+        if ($gained) {
+            $this->fire($this->onFocused);
+        }
 
         return $this;
     }
@@ -286,7 +310,9 @@ final class ReviewListWidget extends AbstractWidget implements FocusableInterfac
     private function pick(): void
     {
         $this->choose();
-        $this->fire($this->onPick);
+        if (null !== $this->selectedPath()) {
+            $this->fire($this->onPick);
+        }
     }
 
     private function choose(): void

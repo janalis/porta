@@ -282,4 +282,18 @@ final class ViewWindowPresenterTest extends TestCase
         $toasts->push(Markup::literal(\str_repeat('a long story ', times: 45)), ToastSeverity::Error);
         $this->assertSame([1], $rows(), 'covered controls rather than an error not shown');
     }
+
+    /** A card ending on the row above the window would lay its shadow over the title. */
+    public function testAToastsShadowDoesNotCoverTheTitleEither(): void
+    {
+        $presenter = $this->hosted(new TestOverlayPane(), rows: 40);
+        $presenter->compose();
+        $this->assertSame(4, $presenter->box()?->startRow);
+        $toasts = new ToastCenter(new FakeScheduler(), $this->tui);
+        $cards = new ToastPresenter(new OverlayDelivery($this->renderer, new MenuOverlayPanes([$this->pane]), $this->tui), $toasts, window: $presenter);
+        $toasts->push(Markup::literal('three rows'), ToastSeverity::Info);
+        $cards->sync();
+
+        $this->assertSame($presenter->underHead(), $cards->regions()[0]->top);
+    }
 }

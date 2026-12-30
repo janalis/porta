@@ -703,4 +703,28 @@ final class ChangesetWidgetTest extends TestCase
         $widget->handleClick(0, 2);
         $this->assertSame(['files'], $this->acted);
     }
+
+    /** Whether a key pressed in the list was for a place in the diffs, and there is one. */
+    public function testAKeyOfTheListSaysWhetherItLedToAPlace(): void
+    {
+        $widget = $this->widget();
+        foreach ([']', 'N'] as $key) {
+            $this->assertFalse($widget->handleFileKey($key), $key.': nothing is shown yet');
+        }
+        $lines = \array_map(static fn (int $n): string => ' line '.$n, \range(1, end: 3));
+        $file = self::file('a.php', ['@@ -1,3 +1,4 @@', ...$lines, '+added']);
+        $widget->show('t', [new ReviewSection($file, [])], '', showResolved: false);
+        $this->screen($widget);
+
+        $this->assertFalse($widget->handleFileKey('N'), 'no conversation');
+        $this->assertTrue($widget->handleFileKey(']'));
+        $this->assertTrue($widget->handleFileKey(']'), 'the only hunk, and the caret on it');
+        $this->assertFalse($widget->handleFileKey('N'), 'still none, wherever the caret is');
+        $this->assertFalse($widget->handleFileKey('s'), 'a switch');
+
+        $widget->show('t', [new ReviewSection($file, [self::thread('t1', 'a.php', 1)])], '', showResolved: false);
+        $this->screen($widget);
+        $this->assertTrue($widget->handleFileKey('P') || $widget->handleFileKey('N'));
+        $this->assertTrue($widget->handleFileKey('N'), 'the only one, and the caret on it');
+    }
 }
