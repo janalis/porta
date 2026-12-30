@@ -376,7 +376,18 @@ final class GitViewToolbarTest extends TestCase
         $this->tabs->handleClick((int) \mb_strpos($tabs, needle: 'Diff'));
         $this->assertSame($this->diffView, $this->tui->getFocus());
 
+        // A click on a file or a commit is to look at it.
+        $this->tui->setFocus($this->history);
+        $this->region->fit(89, $this->history);
+        $this->await(fn (): bool => null !== $this->history->selectedCommit(), what: 'the commits');
+        $this->history->render(new RenderContext(89, 20));
+        $this->history->handleClick(1);
+        $this->assertSame($this->diffView, $this->tui->getFocus());
+
         $this->region->fit(90, $this->diffView);
         $this->assertStringNotContainsString('‹', $this->diffText(), 'room for both');
+        $this->tui->setFocus($this->history);
+        $this->history->handleClick(1);
+        $this->assertSame($this->history, $this->tui->getFocus(), 'where it is on screen, the keys stay');
     }
 }

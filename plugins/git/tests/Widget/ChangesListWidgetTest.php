@@ -334,11 +334,17 @@ final class ChangesListWidgetTest extends TestCase
         );
 
         $widget->render(new RenderContext(44, 8)); // the pointer lands on what was drawn
+        $picked = 0;
+        $widget->onPick(static function () use (&$picked): void {
+            ++$picked;
+        });
         $widget->handleClick(3, relCol: 2); // row of src/b.php, inside [✓]
         $this->assertSame('src/b.php', $toggled);
+        $this->assertSame(0, $picked, 'staging it is not looking at it');
 
         $widget->handleClick(4, relCol: 10); // row of c.txt, on the path
         $this->assertSame('c.txt', $selected);
+        $this->assertSame(1, $picked);
 
         // The toggle's target is the bar, the box and the gap after it — the
         // status letter at column 5 is the row's, and selects.

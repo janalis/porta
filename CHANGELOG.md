@@ -35,6 +35,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **Review**, **Git:** on a narrow terminal the list or the diff takes the whole
   window, whichever has the keys, instead of half each. **Diff ›** and
   **‹ Files** go from one to the other with the mouse, as `Tab` does.
+- A notice no longer covers the controls at the top of an open window.
 - **Review:** a comment on a GitLab merge request reaches a line nobody changed,
   and a removed line of a renamed file.
 - **Review:** **Comment on This Line** on a pull request with edits of yours not

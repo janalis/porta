@@ -144,6 +144,10 @@ injectable clock) and moving away restarts it with the time it had left, never
 less than a second. `Alt+D` (`ide_dismiss_toast`) removes the top card, as its
 `✖` would.
 
+Over an open view window a card that would cover its head (the title, the
+toolbar, the panes' first row) starts under it (`ViewWindowPresenter::underHead()`),
+the view's controls being there, unless it would not fit.
+
 Every hint set into a bottom border (a field's trailing hint, a clipped list's
 `3/40`, a card's) is `BorderHint::bottom()`: faint, a stroke on each side, left
 out whole when it cannot keep both. `ToastPresenter` writes a card's from the

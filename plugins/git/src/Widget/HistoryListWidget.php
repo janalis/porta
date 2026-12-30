@@ -96,6 +96,9 @@ final class HistoryListWidget extends AbstractWidget implements FocusableInterfa
     /** Latch: one load-more in flight at a time. */
     private bool $loadingMore = false;
 
+    /** @var (\Closure(): void)|null */
+    private ?\Closure $onPick = null;
+
     /** @param (\Closure(): int)|null $clock now, as a Unix timestamp; the real clock by default */
     public function __construct(
         private readonly Translator $translator,
@@ -251,6 +254,14 @@ final class HistoryListWidget extends AbstractWidget implements FocusableInterfa
         return $onText && \array_key_exists($index, $this->commits) ? $index : null;
     }
 
+    /** @param \Closure(): void $onPick a click picked an entry, to look at it */
+    public function onPick(\Closure $onPick): self
+    {
+        $this->onPick = $onPick;
+
+        return $this;
+    }
+
     /** A press on either row of a commit selects it. */
     public function handleClick(int $relRow): void
     {
@@ -259,6 +270,9 @@ final class HistoryListWidget extends AbstractWidget implements FocusableInterfa
         // would clobber a diff the user already opened.
         if (null !== $index && $this->commitList->selectIfChanged($index)) {
             $this->fireSelectCommit();
+        }
+        if (null !== $index) {
+            $this->fire($this->onPick);
         }
         $this->invalidate();
     }

@@ -51,6 +51,7 @@ final class ToastPresenter
         // hints an error card and a crowded stack carry in their borders.
         private readonly Keybindings $ideKeys = new Keybindings([]),
         private readonly Translator $translator = new Translator('en'),
+        private readonly ?ViewWindowPresenter $window = null,
     ) {
         $this->initStyles($styles);
         $frameHooks?->onBeforeFrame($this->sync(...));
@@ -111,12 +112,15 @@ final class ToastPresenter
             // fits says how many wait behind it, and where to read them.
             $hint = ToastSeverity::Error === $toast->severity && '' !== $logKey ? $this->translator->trans('%key% log', ['%key%' => $logKey]) : '';
             $rows = ToastCard::render($toast, $inner, $this->styles, $closeHovered === $toast->id, $hint);
+            $top = $this->clearOfWindow($top, \count($rows), $col, $boundBottom);
             if (($top + \count($rows) + 1) > $boundBottom) {
                 break; // out of vertical room: the older tail stays queued, not clipped
             }
             $more = \count($all) - $n - 1;
             $next = $all[$n + 1] ?? null;
-            if (null !== $next && ($top + \count($rows) + 1 + \count(ToastCard::render($next, $inner, $this->styles)) + 1) > $boundBottom) {
+            $after = $top + \count($rows) + 1;
+            $nextRows = null === $next ? 0 : \count(ToastCard::render($next, $inner, $this->styles));
+            if (null !== $next && ($this->clearOfWindow($after, $nextRows, $col, $boundBottom) + $nextRows + 1) > $boundBottom) {
                 $rows = ToastCard::render(
                     $toast,
                     $inner,
@@ -141,5 +145,19 @@ final class ToastPresenter
             static fn (array $card): DropdownRegion => DropdownRegion::shadowClamped($card['top'], $col, $width, \count($card['rows']), $bounds, shown: $shown),
             $cards,
         );
+    }
+
+    /**
+     * Where a card of $rows rows starting at $top goes: under the open
+     * window's head when it would cover it, the view's controls being there —
+     * as long as it fits there, for a card not shown says nothing.
+     */
+    private function clearOfWindow(int $top, int $rows, int $col, int $bottom): int
+    {
+        $box = $this->window?->box();
+        $under = $this->window?->underHead();
+        $covers = null !== $box && null !== $under && $top < $under && ($top + $rows) > $box->startRow && $col < ($box->col + $box->width);
+
+        return $covers && ($under + $rows + 1) <= $bottom ? $under : $top;
     }
 }

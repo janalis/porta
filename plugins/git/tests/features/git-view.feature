@@ -110,7 +110,7 @@ Feature: The Git view
     And I should not see "‹ Files"
     When I press "2"
     Then I should see "initial"
-    When I press "Tab"
+    When I click on the text "initial"
     Then I should see "‹ Commits"
     When I click on the text "‹ Commits"
     Then I should not see "‹ Commits"

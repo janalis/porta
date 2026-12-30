@@ -125,6 +125,26 @@ final class ViewWindowPresenter
     }
 
     /**
+     * The row under the window's head — its title, the view's toolbar and the
+     * row the panes open on, where their controls are — or null while closed.
+     */
+    public function underHead(): ?int
+    {
+        $region = $this->window->region();
+        $box = $this->box();
+        if (null === $box || null === $region) {
+            return null;
+        }
+        $toolbar = $this->renderer->getWidgetRect($region->header());
+        $panes =
+            null === $toolbar || 0 === $toolbar->rows
+                ? $box->startRow + ModalFrame::CHROME_ROWS_TOP // where a sidebar opens; a flush pane, a row above it
+                : $toolbar->row + $toolbar->rows;
+
+        return $panes + 1;
+    }
+
+    /**
      * The window as floating regions, for the RTL segmenter: the box with its
      * shadow, then each pane inside it, in paint order. A mirrored frame
      * mirrors every floating region across the row, so the panes land

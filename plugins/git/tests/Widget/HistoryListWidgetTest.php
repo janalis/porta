@@ -179,10 +179,15 @@ final class HistoryListWidgetTest extends TestCase
         });
         $widget->render(new RenderContext(44, 9)); // teach it its height
 
+        $picked = 0;
+        $widget->onPick(static function () use (&$picked): void {
+            ++$picked;
+        });
         $widget->handleClick(4); // the second commit's second row
         $widget->handleClick(3); // its first row: already selected, no reload
         $widget->handleClick(2); // the hairline between the two
         $widget->handleClick(8); // past the commits
+        $this->assertSame(2, $picked, 'the commit already selected is picked too');
 
         $this->assertSame(['bbb222'], $events);
     }

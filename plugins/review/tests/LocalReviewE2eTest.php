@@ -714,6 +714,12 @@ final class LocalReviewE2eTest extends TestCase
                     $this->awaitPainted($tui, $terminal, needle: 'git could not read nowhere');
                     $view->openOn(new Target(TargetKind::Commit, 'nowhere')); // the same: nothing to do
 
+                    // Closed before the changes were read: the next opening is not for it.
+                    $view->showThread('t1');
+                    $this->assertSame('t1', Probe::get($view, property: 'wantedThread'), 'not read yet');
+                    $view->close();
+                    $this->assertNull(Probe::get($view, property: 'wantedThread'));
+
                     $view->showThread('t1');
                     $this->awaitPainted($tui, $terminal, needle: 'Use array_sum here.');
                     $this->await(static fn (): bool => 'src/A.php' === $list->selectedPath(), what: 'the thread\'s file');
@@ -933,6 +939,10 @@ final class LocalReviewE2eTest extends TestCase
                     $there('the file picked');
                     $tui->handleInput('N');
                     $there('the next conversation');
+                    $tui->handleInput('t');
+                    $tui->handleInput('s');
+                    $this->frame($tui);
+                    $this->assertSame($list, $tui->getFocus(), 'a switch lays the rows out anew, and goes nowhere');
 
                     // The menu gives the keys back to the pane that is there.
                     $tui->setFocus($content);
@@ -944,6 +954,16 @@ final class LocalReviewE2eTest extends TestCase
                     $view->showThread('t1');
                     $this->awaitPainted($tui, $terminal, needle: 'Use array_sum here.');
                     $this->assertSame($content, $tui->getFocus(), 'a conversation asked for is on screen');
+
+                    // Reached while a menu has the keys, it is there when the menu closes.
+                    $tui->setFocus($list);
+                    $this->await(static fn (): bool => null === $columns(), what: 'the list');
+                    $tui->setFocus(Widgets::editor($tui));
+                    $view->showThread('t1');
+                    $this->assertSame($content, $view->focusTarget());
+                    $view->cycleFocus(1);
+                    $this->await(static fn (): bool => null === $columns(), what: 'the list by Tab');
+                    $this->assertSame($list, $view->focusTarget(), 'and the user has moved on');
                 },
             ],
             columns: 80,

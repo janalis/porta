@@ -174,6 +174,18 @@ final class GitViewOpenFileTest extends TestCase
         $this->assertSame([], $this->opened);
     }
 
+    /** Reading on, whitespace out of the way, is staying. */
+    public function testALateAnswerToOIsNotForAReaderWhoGoesOn(): void
+    {
+        [$controller, $release] = $this->pressedOOnASlowGit();
+        $this->diffView->handleInput('w');
+        $release();
+        $this->awaitLanes([$this->lane()]);
+
+        $this->assertTrue($controller->isOpen());
+        $this->assertSame([], $this->opened);
+    }
+
     /** A fetch that ends meanwhile reads History again by itself: the user is still waiting for the file. */
     public function testAFetchThatEndsMeanwhileDoesNotStopO(): void
     {

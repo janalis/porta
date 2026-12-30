@@ -371,7 +371,7 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
     /**
      * A key pressed on this file in the list beside, where the caret does not
      * show: a verb is about the file, whatever line the caret was left on.
-     * Whether it took the caret to a place in the file, a hunk or a thread:
+     * Whether it was for a place in the file, a hunk or a thread, and one is there:
      * something to look at here, where the next file is the list's to show.
      */
     public function handleFileKey(string $data): bool
@@ -379,11 +379,12 @@ final class ChangesetWidget extends AbstractWidget implements FocusableInterface
         $kb = $this->getKeybindings();
         $action = \array_find_key($this->verbs, static fn (\Closure $verb, string $action): bool => $kb->matches($data, $action));
         if (null === $action) {
-            $before = $this->scroll->list->selected();
             $this->handleInput($data);
-            $row = $this->scroll->list->selected();
 
-            return $before !== $row && RowKind::Header !== $this->scroll->row($row)?->kind;
+            return (
+                RowKind::Header !== $this->scroll->row($this->scroll->list->selected())?->kind
+                && \array_any(['next_hunk', 'previous_hunk', 'next_thread', 'previous_thread'], static fn (string $step): bool => $kb->matches($data, action: $step))
+            );
         }
         // @mago-expect lint:literal-named-argument -- a closure's parameters have no names to pass it by
         $this->verbs[$action]($this->currentPath() ?? '', null, $this->threadOfFile($action));

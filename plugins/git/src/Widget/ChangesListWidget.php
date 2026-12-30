@@ -97,6 +97,9 @@ final class ChangesListWidget extends AbstractWidget implements FocusableInterfa
      */
     private ?array $confirmButtons = null;
 
+    /** @var (\Closure(): void)|null */
+    private ?\Closure $onPick = null;
+
     public function __construct(
         private readonly Translator $translator,
         int $width = 44,
@@ -256,6 +259,14 @@ final class ChangesListWidget extends AbstractWidget implements FocusableInterfa
         return false === $row ? 1 : $row;
     }
 
+    /** @param \Closure(): void $onPick a click picked an entry, to look at it */
+    public function onPick(\Closure $onPick): self
+    {
+        $this->onPick = $onPick;
+
+        return $this;
+    }
+
     /**
      * Left-click: the checkbox column toggles staging, anywhere else selects.
      *
@@ -302,11 +313,14 @@ final class ChangesListWidget extends AbstractWidget implements FocusableInterfa
         $this->list->select($index);
         // The bar, the box and the gap after it: a target a column wider
         // each side of `[✓]`, since the path beside it is a link of its own.
-        match (true) {
-            $relCol <= (FieldBox::CHECKBOX_WIDTH + 1) => $this->events?->dispatch(new GitChangeStageToggleRequested($this->entries[$index])),
-            default => $this->fireSelect(),
-        };
         $this->invalidate();
+        if ($relCol <= (FieldBox::CHECKBOX_WIDTH + 1)) {
+            $this->events?->dispatch(new GitChangeStageToggleRequested($this->entries[$index]));
+
+            return;
+        }
+        $this->fireSelect();
+        $this->fire($this->onPick);
     }
 
     /**

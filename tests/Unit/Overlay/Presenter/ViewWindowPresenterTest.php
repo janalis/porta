@@ -8,11 +8,17 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Porta\Layout\ViewRegion;
 use Porta\Overlay\Presenter\OverlayDelivery;
+use Porta\Overlay\Presenter\ToastPresenter;
 use Porta\Overlay\Presenter\ViewWindowPresenter;
+use Porta\Overlay\Region\DropdownRegion;
 use Porta\Overlay\Region\ModalBox;
 use Porta\Overlay\State\MenuOverlayPanes;
+use Porta\Overlay\State\ToastCenter;
+use Porta\Overlay\State\ToastSeverity;
 use Porta\Tests\Support\BuildsLayoutController;
+use Porta\Tests\Support\FakeScheduler;
 use Porta\Tests\Support\TestOverlayPane;
+use Porta\Ui\Markup\Markup;
 use Porta\Widget\Render\ModalFrame;
 use Porta\Workbench\View\ViewRegistry;
 use Porta\Workbench\View\ViewWindow;
@@ -22,6 +28,7 @@ use Symfony\Component\Tui\Render\WidgetRect;
 use Symfony\Component\Tui\Style\Style;
 use Symfony\Component\Tui\Widget\AbstractWidget;
 use Symfony\Component\Tui\Widget\ContainerWidget;
+use Symfony\Component\Tui\Widget\TextWidget;
 
 /**
  * The view window's per-frame funnel, below the E2e level: what it does
@@ -239,5 +246,40 @@ final class ViewWindowPresenterTest extends TestCase
         $this->assertSame($box->startRow + ModalFrame::CHROME_ROWS_TOP, $this->renderer->getWidgetRect($side)?->row, 'and so does the sidebar, with no inset');
         $padding = AnsiUtils::stripAnsiCodes(\implode('', \array_column(\array_filter($this->pane->windowSpans, static fn (array $span): bool => $span['row'] === ($box->startRow + 1)), 'segment')));
         $this->assertStringContainsString(\str_repeat('=', $toolbarRect->columns), $padding, 'the header spans the window');
+    }
+
+    /** The view's controls are in the window's first rows: a card goes under them, unless it would not fit there. */
+    public function testAToastDoesNotCoverTheHeadOfAnOpenWindow(): void
+    {
+        $presenter = $this->hosted(new TestOverlayPane(), rows: 12);
+        $toasts = new ToastCenter(new FakeScheduler(), $this->tui);
+        $cards = new ToastPresenter(new OverlayDelivery($this->renderer, new MenuOverlayPanes([$this->pane]), $this->tui), $toasts, window: $presenter);
+        $rows = static function () use ($cards): array {
+            $cards->sync();
+
+            return \array_map(static fn (DropdownRegion $card): int => $card->top, $cards->regions());
+        };
+        $this->assertNull($presenter->underHead());
+        $toasts->push(Markup::literal('older'), ToastSeverity::Info);
+        $this->assertSame([1], $rows(), 'no window drawn');
+
+        $presenter->compose();
+        $head = ModalFrame::CHROME_ROWS_TOP + 1;
+        $this->assertSame($head, $presenter->underHead(), 'the window is the whole height here');
+        $this->assertSame([$head], $rows());
+        $toasts->push(Markup::literal('newer'), ToastSeverity::Info);
+        $this->assertSame([$head, $head + 4], $rows(), 'the next card follows');
+
+        $region = $this->regions->find('demo');
+        $region?->flushContentTop();
+        $presenter->compose();
+        $this->assertSame($head, $presenter->underHead(), 'a flush pane opens a row higher, but not the sidebar beside it');
+        $region?->header()->add(new TextWidget("two\nrows"));
+        $presenter->compose();
+        $this->assertSame($head + 1, $presenter->underHead(), 'and the toolbar comes first');
+
+        $toasts->dismissAll();
+        $toasts->push(Markup::literal(\str_repeat('a long story ', times: 45)), ToastSeverity::Error);
+        $this->assertSame([1], $rows(), 'covered controls rather than an error not shown');
     }
 }

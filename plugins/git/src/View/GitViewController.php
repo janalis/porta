@@ -247,8 +247,14 @@ final class GitViewController implements ContributedView
         $exit = $this->close(...);
         $next = $this->focusNext(...);
 
-        $this->panes->changes->onFocusNext($next)->onExit($exit);
-        $this->panes->history->onFocusNext($next)->onExit($exit);
+        // What was clicked to be looked at is behind the list in a narrow window.
+        $uncover = function (): void {
+            if ($this->region->contentFolded()) {
+                $this->host->focus($this->panes->diffView);
+            }
+        };
+        $this->panes->changes->onPick($uncover)->onFocusNext($next)->onExit($exit);
+        $this->panes->history->onPick($uncover)->onFocusNext($next)->onExit($exit);
         $this->panes
             ->details
             ->onFocusNext($next)
@@ -699,6 +705,7 @@ final class GitViewController implements ContributedView
      */
     private function toggleWhitespace(): void
     {
+        ++$this->leaving;
         $this->hideWhitespace = !$this->hideWhitespace;
         $this->hideWhitespace ? $this->panes->diffView->hideWhitespace() : $this->panes->diffView->showWhitespace();
         $this->persistDiffPrefs();
