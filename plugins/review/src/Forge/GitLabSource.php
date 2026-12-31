@@ -125,7 +125,7 @@ final readonly class GitLabSource implements ReviewSource
     #[\Override]
     public function comment(Review $review, Anchor $anchor, string $body, \Closure $onDone): void
     {
-        $this->diffOf($review, $anchor, function (?Json $file, bool $listed) use ($review, $anchor, $body, $onDone): void {
+        $this->diffOf($review, $anchor, function (?Json $file, ?string $unread) use ($review, $anchor, $body, $onDone): void {
             $position = [
                 'base_sha' => (string) $review->baseSha,
                 'start_sha' => (string) $review->startSha,
@@ -138,10 +138,14 @@ final readonly class GitLabSource implements ReviewSource
             // A line it has in no diff — of a file only renamed, or not in the merge request — GitLab
             // refuses, whatever its numbers. It takes the file, and the line is then said in words.
             $onFile = ['body' => self::saying($anchor->line, $body), 'position' => ['position_type' => 'file', ...$position]];
-            // Not when the list could not be read: the numbers were then a guess, and asking again may do.
-            // Nor of a removed line: the file no longer has it, so its number would name another.
-            $takesFile = $listed && Side::New === $anchor->side;
-            $this->send('POST', $path, $onLine, fn (?string $error) => $takesFile && \str_contains((string) $error, 'line_code') ? $this->send('POST', $path, $onFile, $onDone) : $onDone($error));
+            $this->send('POST', $path, $onLine, fn (?string $error) => match (true) {
+                !\str_contains((string) $error, 'line_code') => $onDone($error),
+                // The numbers were a guess, then: why there was nothing better is what to say.
+                null !== $unread => $onDone($unread),
+                // The file no longer has a removed line, so its number would name another.
+                Side::Old === $anchor->side => $onDone($error),
+                default => $this->send('POST', $path, $onFile, $onDone),
+            });
         });
     }
 
@@ -159,11 +163,11 @@ final readonly class GitLabSource implements ReviewSource
      * the changed ones, or GitLab would not say — before 15.7 it has no such
      * list. Whether the note will do without is then GitLab's to say.
      *
-     * @param \Closure(?Json, bool): void $onDone the file, and whether there was a list to look in
+     * @param \Closure(?Json, ?string): void $onDone the file, and why the list could not be read
      */
     private function diffOf(Review $review, Anchor $anchor, \Closure $onDone, int $page = 1): void
     {
-        $this->transport->request('GET', $this->mr($review).'/diffs?per_page='.self::PER_PAGE.'&page='.$page, body: null, onDone: function (?Json $answer) use (
+        $this->transport->request('GET', $this->mr($review).'/diffs?per_page='.self::PER_PAGE.'&page='.$page, body: null, onDone: function (?Json $answer, ?string $error) use (
             $review,
             $anchor,
             $onDone,
@@ -176,7 +180,7 @@ final readonly class GitLabSource implements ReviewSource
                 $found ??= \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('old_path')->string());
             }
             if (null !== $found || \count($files) < self::PER_PAGE) {
-                $onDone($found, null !== $answer);
+                $onDone($found, $error);
 
                 return;
             }
