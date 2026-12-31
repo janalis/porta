@@ -44,7 +44,10 @@ final class ThreadContext
         $files = [];
         foreach ($byPath as $path => $on) {
             $path = (string) $path;
-            $patch = self::patch($changeset->live ? self::linesOf($root, $path) : $changeset->texts[$path] ?? [], $on);
+            $lines = $changeset->live ? self::linesOf($root, $path) : $changeset->texts[$path] ?? [];
+            // A picture has no lines to show.
+            $binary = \array_any($lines, static fn (string $line): bool => \str_contains($line, "\0"));
+            $patch = $binary ? '' : self::patch($lines, $on);
             $files[] = new ChangedFile($path, ChangedFile::UNCHANGED, DiffDocument::parse($patch), \hash('sha256', $patch));
         }
 

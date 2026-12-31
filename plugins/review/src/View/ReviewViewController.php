@@ -514,8 +514,8 @@ final class ReviewViewController implements ContributedView
         if ($from === $this->content || $from === $this->list) {
             $this->back = $from;
         }
-        // Where they were meant for is shown again: this is then another comment.
-        $this->homeless && $this->target?->review !== $this->destination() ? $this->reply->retarget($label) : $this->reply->target($label);
+        // For the review they were meant for, this is another comment.
+        $this->homeless && $this->target?->review !== $target->review ? $this->reply->retarget($label) : $this->reply->target($label);
         $this->homeless = false;
         $this->target = $target;
         $this->services->host->focus($this->reply);

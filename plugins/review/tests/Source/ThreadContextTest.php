@@ -55,6 +55,18 @@ final class ThreadContextTest extends TestCase
         $this->assertSame($changeset, $changeset->with([]));
     }
 
+    public function testABinaryFileHasNoLinesToShow(): void
+    {
+        $bytes = "PNG\n\0\x01\n";
+        $project = new TempProject(['logo.png' => $bytes]);
+        $on = [self::thread('logo.png', line: 1)];
+
+        $onDisk = ThreadContext::files($project->dir, new Changeset('local', 'x', [], live: true), $on);
+        $reviewed = ThreadContext::files($project->dir, new Changeset('pr', 'x', [], commit: 'c', texts: ['logo.png' => \explode("\n", $bytes)]), $on);
+
+        $this->assertSame([[], []], [$onDisk[0]->diff->hunks, $reviewed[0]->diff->hunks]);
+    }
+
     public function testAThreadStandsOnTheLineItsTextIsOnInTheWholeFile(): void
     {
         $lines = \array_map(static fn (int $n): string => 0 === ($n % 10) ? '}' : 'line '.$n, \range(start: 1, end: 60));

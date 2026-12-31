@@ -647,7 +647,10 @@ final class GitHubReviewE2eTest extends TestCase
                     $tui->handleInput("\x1b[13;5u");
                     $this->assertSame('Three?', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text());
 
-                    // Refused, the words are still there for the place chosen next.
+                    // Refused, the words are still there for the place chosen next: a line of the file on
+                    // disk, which stays on the pane while the pull request's own files load.
+                    $view->follow();
+                    $this->assertTrue(Probe::get($view, property: 'changeset')->live);
                     Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 2), null);
                     $this->assertSame('Three?', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text());
                     Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 3), null);
