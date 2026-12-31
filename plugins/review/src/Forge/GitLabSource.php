@@ -125,7 +125,7 @@ final readonly class GitLabSource implements ReviewSource
     #[\Override]
     public function comment(Review $review, Anchor $anchor, string $body, \Closure $onDone): void
     {
-        $this->diffOf($review, $anchor, function (?Json $file) use ($review, $anchor, $body, $onDone): void {
+        $this->diffOf($review, $anchor, function (?Json $file, bool $listed) use ($review, $anchor, $body, $onDone): void {
             $position = [
                 'base_sha' => (string) $review->baseSha,
                 'start_sha' => (string) $review->startSha,
@@ -138,16 +138,19 @@ final readonly class GitLabSource implements ReviewSource
             // A line it has in no diff — of a file only renamed, or not in the merge request — GitLab
             // refuses, whatever its numbers. It takes the file, and the line is then said in words.
             $onFile = ['body' => self::saying($anchor->line, $body), 'position' => ['position_type' => 'file', ...$position]];
-            $this->send('POST', $path, $onLine, fn (?string $error) => \str_contains((string) $error, 'line_code') ? $this->send('POST', $path, $onFile, $onDone) : $onDone($error));
+            // Not when the list could not be read: the numbers were then a guess, and asking again may do.
+            // Nor of a removed line: the file no longer has it, so its number would name another.
+            $takesFile = $listed && Side::New === $anchor->side;
+            $this->send('POST', $path, $onLine, fn (?string $error) => $takesFile && \str_contains((string) $error, 'line_code') ? $this->send('POST', $path, $onFile, $onDone) : $onDone($error));
         });
     }
 
-    /** $body, after the line it is about: before its first words, or above what Markdown wants at a line's start. */
+    /** $body, after the line it is about: before its first words, or above what Markdown or a quick action wants at a line's start. */
     private static function saying(int $line, string $body): string
     {
-        $block = 1 === \preg_match('/^(\s|```|~~~|[>#|*+-]|\d+[.)])/', $body);
+        $words = 1 === \preg_match('/^(?!\d+[.)])[\p{L}\p{N}]/u', $body);
 
-        return '`L'.$line.'`'.($block ? "\n\n" : ' ').$body;
+        return '`L'.$line.'`'.($words ? ' ' : "\n\n").$body;
     }
 
     /**
@@ -156,7 +159,7 @@ final readonly class GitLabSource implements ReviewSource
      * the changed ones, or GitLab would not say — before 15.7 it has no such
      * list. Whether the note will do without is then GitLab's to say.
      *
-     * @param \Closure(?Json): void $onDone
+     * @param \Closure(?Json, bool): void $onDone the file, and whether there was a list to look in
      */
     private function diffOf(Review $review, Anchor $anchor, \Closure $onDone, int $page = 1): void
     {
@@ -173,7 +176,7 @@ final readonly class GitLabSource implements ReviewSource
                 $found ??= \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('old_path')->string());
             }
             if (null !== $found || \count($files) < self::PER_PAGE) {
-                $onDone($found);
+                $onDone($found, null !== $answer);
 
                 return;
             }

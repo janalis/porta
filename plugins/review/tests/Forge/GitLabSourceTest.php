@@ -266,7 +266,13 @@ final class GitLabSourceTest extends TestCase
         $source = $this->source();
         $review = $this->loaded($source);
         $calls = 3;
-        foreach (['Why?' => '`L9` Why?', "```php\nfoo();\n```" => "`L9`\n\n```php\nfoo();\n```"] as $body => $said) {
+        foreach ([
+            'Why?' => '`L9` Why?',
+            "```php\nfoo();\n```" => "`L9`\n\n```php\nfoo();\n```",
+            '/assign @bob' => "`L9`\n\n/assign @bob",
+            '1. One' => "`L9`\n\n1. One",
+            'Été' => '`L9` Été',
+        ] as $body => $said) {
             $this->forge->answerJson(self::FILES)->answer($refusal, code: 1)->answerJson([]);
             $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, new Anchor($path, 9), $body, $done)));
 
@@ -282,6 +288,24 @@ final class GitLabSourceTest extends TestCase
 
         $this->forge->answerJson(self::FILES)->answer('{"message":"403 Forbidden"}', code: 1);
         $this->assertSame('403 Forbidden', $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor($path, 9), body: 'Why?', onDone: $done)), 'any other refusal is the answer');
+    }
+
+    /** Said, not sent elsewhere: with no list the numbers were a guess, and a removed line's would name another. */
+    public function testARefusalIsTheAnswerWhereTheFileWouldBeTheWrongPlace(): void
+    {
+        $refusal = '{"message":"400 Bad request - Note {:line_code=>[]}"}';
+        $source = $this->source();
+        $review = $this->loaded($source);
+        $this->forge
+            ->answer('{"error":"timeout"}', code: 1)
+            ->answer($refusal, code: 1)
+            ->answerJson(self::FILES)
+            ->answer($refusal, code: 1);
+        foreach ([new Anchor('src/A.php', 12), new Anchor('src/A.php', 40, Side::Old)] as $anchor) {
+            $error = $this->write(static fn (\Closure $done) => $source->comment($review, $anchor, body: 'Why?', onDone: $done));
+            $this->assertStringContainsString('line_code', (string) $error);
+        }
+        $this->assertCount(7, $this->forge->calls());
     }
 
     public function testEveryPageOfDiscussionsIsReadAndOneOnAFileIsAThreadOfIt(): void
