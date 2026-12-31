@@ -258,6 +258,10 @@
         <source>Save the file first: its lines are matched to those of %review%</source>
         <target>Speichern Sie zuerst die Datei: Ihre Zeilen werden denen von %review% zugeordnet</target>
       </trans-unit>
+      <trans-unit id="67">
+        <source>Reply to %author% on %path%</source>
+        <target>%author% zu %path% antworten</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

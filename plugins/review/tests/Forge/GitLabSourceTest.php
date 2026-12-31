@@ -299,16 +299,22 @@ final class GitLabSourceTest extends TestCase
         $this->forge
             ->answer('{"error":"timeout"}', code: 1)
             ->answer($refusal, code: 1)
+            ->answer('')
+            ->answer($refusal, code: 1)
+            ->answerJson(self::FILES)
+            ->answer($refusal, code: 1)
             ->answerJson(self::FILES)
             ->answer($refusal, code: 1);
         foreach ([
-            '400 Bad request - Note {:line_code=>[]} (/diffs: timeout)' => new Anchor('src/A.php', 12),
-            '400 Bad request - Note {:line_code=>[]}' => new Anchor('src/A.php', 40, Side::Old),
-        ] as $said => $anchor) {
+            [new Anchor('src/A.php', 12), ' (/diffs: timeout)'],
+            [new Anchor('src/A.php', 12), ' (/diffs: The server left out part of the review)'],
+            [new Anchor('src/Moved.php', 40, Side::Old), ''],
+            [new Anchor('src/A.php', 12), ''], // it has a diff: the review is what is out of date
+        ] as [$anchor, $why]) {
             $error = $this->write(static fn (\Closure $done) => $source->comment($review, $anchor, body: 'Why?', onDone: $done));
-            $this->assertSame($said, $error);
+            $this->assertSame('400 Bad request - Note {:line_code=>[]}'.$why, $error);
         }
-        $this->assertCount(7, $this->forge->calls());
+        $this->assertCount(11, $this->forge->calls());
     }
 
     public function testEveryPageOfDiscussionsIsReadAndOneOnAFileIsAThreadOfIt(): void

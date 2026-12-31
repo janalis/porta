@@ -135,11 +135,19 @@ final readonly class ForgeTransport
         foreach ([['message'], ['error'], ['error_description'], ['errors', 0, 'message'], ['message', 'base', 0]] as $path) {
             $text = $answer->at(...$path)->string();
             if (null !== $text && '' !== $text) {
-                return $text;
+                return $text.self::detail($answer->at('errors', 0));
             }
         }
 
         return null;
+    }
+
+    /** What GitHub's REST puts beside a bare `Validation Failed`: the field, and what is wrong with it. */
+    private static function detail(Json $error): string
+    {
+        $field = $error->at('field')->string();
+
+        return null === $field ? '' : \rtrim(': '.$field.' '.(string) ($error->at('message')->string() ?? $error->at('code')->string()));
     }
 
     /** The tool's last non-blank line — `gh: Not Found (HTTP 404)`. */

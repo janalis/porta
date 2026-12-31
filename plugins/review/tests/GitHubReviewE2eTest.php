@@ -242,6 +242,11 @@ final class GitHubReviewE2eTest extends TestCase
                     $this->assertSame([0 => 'bob: Split this file?'], $marks());
                     Services::resolve($ide, CommandRegistry::class)->run('review:open');
                     $this->awaitPainted($tui, $terminal, needle: '✎ File');
+                    Services::resolve($ide, CommandRegistry::class)->run('review:show_conversation');
+                    $tui->setFocus($tui->getById('review-diff'));
+                    $tui->handleInput('r');
+                    $this->awaitPainted($tui, $terminal, needle: 'Reply to bob on src/A.php');
+                    $this->assertStringNotContainsString('src/A.php:1', AnsiUtils::stripAnsiCodes($terminal->getOutput()));
                 },
             ],
         );

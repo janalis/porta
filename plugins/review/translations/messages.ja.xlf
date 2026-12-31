@@ -258,6 +258,10 @@
         <source>Save the file first: its lines are matched to those of %review%</source>
         <target>先にファイルを保存してください。行は %review% の行と照合されます</target>
       </trans-unit>
+      <trans-unit id="67">
+        <source>Reply to %author% on %path%</source>
+        <target>%path% の %author% に返信</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

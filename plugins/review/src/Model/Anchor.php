@@ -20,4 +20,15 @@ final readonly class Anchor
         public ?string $lineText = null,
         public bool $wholeFile = false,
     ) {}
+
+    /**
+     * $body for a comment on the whole file, where the forge takes none on the line: the line said in
+     * words, before its first ones, or above what Markdown or a quick action wants at a line's start.
+     */
+    public function onFile(string $body): string
+    {
+        $words = 1 === \preg_match('/^(?!\d+[.)])[\p{L}\p{N}]/u', $body);
+
+        return '`L'.$this->line.'`'.($words ? ' ' : "\n\n").$body;
+    }
 }

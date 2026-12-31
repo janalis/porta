@@ -137,24 +137,17 @@ final readonly class GitLabSource implements ReviewSource
             $onLine = ['body' => $body, 'position' => ['position_type' => 'text', ...$position, ...self::lines($anchor, $file)]];
             // A line it has in no diff — of a file only renamed, or not in the merge request — GitLab
             // refuses, whatever its numbers. It takes the file, and the line is then said in words.
-            $onFile = ['body' => self::saying($anchor->line, $body), 'position' => ['position_type' => 'file', ...$position]];
+            $onFile = ['body' => $anchor->onFile($body), 'position' => ['position_type' => 'file', ...$position]];
             $this->send('POST', $path, $onLine, fn (?string $error) => match (true) {
                 !\str_contains((string) $error, 'line_code') => $onDone($error),
                 // The numbers were a guess, then: the refusal, and why there was nothing better.
                 null !== $unread => $onDone((string) $error.' (/diffs: '.$unread.')'),
-                // The file no longer has a removed line, so its number would name another.
-                Side::Old === $anchor->side => $onDone($error),
+                // The file no longer has a removed line, so its number would name another. And one with a
+                // diff has a place for each: refused, the review is older than the merge request.
+                Side::Old === $anchor->side, '' !== (string) $file?->at('diff')->string() => $onDone($error),
                 default => $this->send('POST', $path, $onFile, $onDone),
             });
         });
-    }
-
-    /** $body, after the line it is about: before its first words, or above what Markdown or a quick action wants at a line's start. */
-    private static function saying(int $line, string $body): string
-    {
-        $words = 1 === \preg_match('/^(?!\d+[.)])[\p{L}\p{N}]/u', $body);
-
-        return '`L'.$line.'`'.($words ? ' ' : "\n\n").$body;
     }
 
     /**
@@ -173,7 +166,12 @@ final readonly class GitLabSource implements ReviewSource
             $onDone,
             $page,
         ): void {
-            $files = $answer?->list() ?? [];
+            if (null === $answer || !$answer->isArray()) {
+                $onDone(null, $error ?? ForgeTransport::INCOMPLETE);
+
+                return;
+            }
+            $files = $answer->list();
             $found = \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('new_path')->string());
             if (Side::Old === $anchor->side) {
                 // Which may be named by the name the file had there.

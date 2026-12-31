@@ -103,18 +103,23 @@ final readonly class GitHubSource implements ReviewSource
     {
         $remote = $this->facts->remote;
         \assert(null !== $remote, description: 'a review was loaded, so the remote parsed');
-        $this->transport->request(
-            'POST',
-            \sprintf('repos/%s/pulls/%s/comments', $remote->path, $review->id),
-            [
-                'body' => $body,
-                'commit_id' => (string) $review->headSha,
-                'path' => $anchor->path,
-                'line' => $anchor->line,
-                'side' => Side::Old === $anchor->side ? 'LEFT' : 'RIGHT',
-            ],
-            static fn (?Json $answer, ?string $error) => $onDone($error),
-        );
+        $path = \sprintf('repos/%s/pulls/%s/comments', $remote->path, $review->id);
+        $on = ['commit_id' => (string) $review->headSha, 'path' => $anchor->path];
+        $onLine = ['body' => $body, ...$on, 'line' => $anchor->line, 'side' => Side::Old === $anchor->side ? 'LEFT' : 'RIGHT'];
+        $onFile = ['body' => $anchor->onFile($body), ...$on, 'subject_type' => 'file'];
+        $this->transport->request('POST', $path, $onLine, fn (?Json $answer, ?string $error) => match (true) {
+            // It takes no comment at all there: the line is not what was wrong.
+            \str_contains((string) $error, 'pull_request_review_thread.path') => $onDone('GitHub takes no comment on a file the pull request does not change'),
+            // A line outside the diff, which it takes on the file. A removed line is no longer in the
+            // file, so its number would name another.
+            Side::New === $anchor->side && \str_contains((string) $error, 'pull_request_review_thread.line') => $this->transport->request(
+                'POST',
+                $path,
+                $onFile,
+                static fn (?Json $answer, ?string $error) => $onDone($error),
+            ),
+            default => $onDone($error),
+        });
     }
 
     #[\Override]

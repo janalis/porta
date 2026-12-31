@@ -473,11 +473,13 @@ final class ReviewViewController implements ContributedView
         }
         $this->aim(
             ReplyTarget::thread($thread, $this->destination()),
-            $this->api->trans('Reply to %author% on %path%:%line%', [
-                '%author%' => $thread->first()->author,
-                '%path%' => $thread->anchor->path,
-                '%line%' => $thread->anchor->line,
-            ]),
+            $thread->anchor->wholeFile
+                ? $this->api->trans('Reply to %author% on %path%', ['%author%' => $thread->first()->author, '%path%' => $thread->anchor->path])
+                : $this->api->trans('Reply to %author% on %path%:%line%', [
+                    '%author%' => $thread->first()->author,
+                    '%path%' => $thread->anchor->path,
+                    '%line%' => $thread->anchor->line,
+                ]),
         );
     }
 

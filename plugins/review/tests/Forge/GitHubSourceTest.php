@@ -294,6 +294,50 @@ final class GitHubSourceTest extends TestCase
         $this->assertSame('Unprocessable', $error, 'a refused write says why');
     }
 
+    /** GitHub's answers of 2026-12-31, to a line outside the diff and to a file outside the pull request. */
+    private static function refusal(string $field): string
+    {
+        return '{"message":"Validation Failed","errors":[{"resource":"PullRequestReviewComment","code":"custom","field":"pull_request_review_thread.'.$field.'","message":"could not be resolved"}]}';
+    }
+
+    public function testALineOutsideTheDiffIsACommentOnTheFileThatSaysTheLine(): void
+    {
+        $source = $this->source();
+        $this->forge->answerFixture('github-pull-request.json')->answer(self::refusal('line'), code: 1)->answerJson(['id' => 1]);
+        $review = $this->load($source);
+        \assert(null !== $review, description: 'the fixture is a review');
+
+        $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 28), body: 'Why?', onDone: $done)));
+        $this->assertSame(28, $this->forge->body(1)['line'] ?? null, 'the line is asked for first');
+        $this->assertSame(['body' => '`L28` Why?', 'commit_id' => $review->headSha, 'path' => 'src/A.php', 'subject_type' => 'file'], $this->forge->body(2));
+    }
+
+    public function testARefusalIsTheAnswerWhereTheFileWouldBeTheWrongPlace(): void
+    {
+        $source = $this->source();
+        $this->forge
+            ->answerFixture('github-pull-request.json')
+            ->answer(self::refusal('line'), code: 1)
+            ->answer(self::refusal('path'), code: 1)
+            ->answer('{"message":"Not Found"}', code: 1);
+        $review = $this->load($source);
+        \assert(null !== $review, description: 'the fixture is a review');
+        $said = [];
+        foreach ([Side::Old, Side::New, Side::New] as $side) {
+            $said[] = $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 28, $side), body: 'Why?', onDone: $done));
+        }
+
+        $this->assertSame(
+            [
+                'Validation Failed: pull_request_review_thread.line could not be resolved',
+                'GitHub takes no comment on a file the pull request does not change',
+                'Not Found',
+            ],
+            $said,
+        );
+        $this->assertCount(4, $this->forge->calls(), 'nothing was sent again');
+    }
+
     public function testAPullRequestAskedForByNumberIsReadWhateverTheBranch(): void
     {
         $this->forge = new FakeForge();

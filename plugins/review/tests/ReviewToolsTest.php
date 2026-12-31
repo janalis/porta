@@ -107,6 +107,14 @@ final class ReviewToolsTest extends TestCase
         }
     }
 
+    public function testAThreadOnTheWholeFileHasNoLine(): void
+    {
+        $this->load(new Review(SourceKind::GitHub, '1', 't', [new Thread('f', new Anchor('a.php', 1, wholeFile: true), [new Comment('a', 'Split it?', '')])], []));
+
+        $threads = $this->callTool($this->api, id: 'threads')['threads'];
+        $this->assertSame(['a.php', null], [$threads[0]['path'], $threads[0]['line']], 'not a remark about line 1');
+    }
+
     public function testThreadsLeaveTheResolvedOutUnlessAsked(): void
     {
         $this->load(self::review());

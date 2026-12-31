@@ -41,6 +41,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **Review:** on GitLab, a comment on a file that was only renamed, or that the
   merge request does not touch, is sent as one on the file, starting with the
   line. GitLab refused it. More than 100 discussions are all read.
+- **Review:** on GitHub, a comment on a line outside the diff is sent as one on
+  the file, starting with the line. GitHub refused it. When it refuses a comment,
+  the message says what was wrong.
 - **Review:** on GitHub, a pull request with more than 100 comments or threads, or
   a thread with more than 100 replies, is read whole.
 - **Review:** when a server answers with a web page, the message says so or gives

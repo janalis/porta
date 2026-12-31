@@ -37,7 +37,7 @@ final readonly class ReviewTools
     {
         $this->api->registerTool(
             'threads',
-            description: 'The current branch\'s review — a GitHub pull request, a GitLab merge request, or a local review — with every line conversation (path, 1-based line as it was reviewed, resolved, comments) and the review-level ones.',
+            description: 'The current branch\'s review — a GitHub pull request, a GitLab merge request, or a local review — with every line conversation (path, 1-based line as it was reviewed or null for one on the whole file, resolved, comments) and the review-level ones.',
             inputSchema: ['type' => 'object', 'properties' => ['includeResolved' => ['type' => 'boolean', 'description' => 'Also the resolved threads; default false']]],
             handler: $this->threads(...),
             effect: ToolEffect::Reads,
@@ -94,7 +94,7 @@ final readonly class ReviewTools
             $threads[] = [
                 'id' => $thread->id,
                 'path' => $thread->anchor->path,
-                'line' => $thread->anchor->line,
+                'line' => $thread->anchor->wholeFile ? null : $thread->anchor->line,
                 'resolved' => $thread->resolved,
                 'outdated' => $thread->outdated,
                 'comments' => self::comments($thread->comments),
