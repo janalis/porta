@@ -36,6 +36,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   window, whichever has the keys, instead of half each. **Diff ›** and
   **‹ Files** go from one to the other with the mouse, as `Tab` does.
 - A notice no longer covers the controls at the top of an open window.
+- **Review:** a comment written while someone pushes to the pull or merge
+  request goes on the line you were reading, not the one that now has its
+  number.
 - **Review:** a comment on a GitLab merge request reaches a line nobody changed,
   and a removed line of a renamed file.
 - **Review:** on GitLab, a comment on a file that was only renamed, or that the

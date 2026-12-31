@@ -57,6 +57,9 @@ final class ReplyBoxWidget extends AbstractWidget implements FocusableInterface,
     /** @var (\Closure(string): void)|null */
     private ?\Closure $onSubmit = null;
 
+    /** @var (\Closure(): void)|null */
+    private ?\Closure $onEmptied = null;
+
     /**
      * The Send button's height in the last render: a box, or one row on a
      * compact screen ({@see FieldBox::rowsFor()}) — the commit button's rule.
@@ -117,6 +120,22 @@ final class ReplyBoxWidget extends AbstractWidget implements FocusableInterface,
         return $this;
     }
 
+    /** @param \Closure(): void $onEmptied the last of the words was taken out by hand */
+    public function onEmptied(\Closure $onEmptied): self
+    {
+        $this->onEmptied = $onEmptied;
+
+        return $this;
+    }
+
+    private function edited(): void
+    {
+        $this->invalidate();
+        if ('' === $this->text()) {
+            $this->fire($this->onEmptied);
+        }
+    }
+
     /** Point the box at something new; the draft is kept only while the target stays the same. */
     public function target(string $label): void
     {
@@ -171,7 +190,7 @@ final class ReplyBoxWidget extends AbstractWidget implements FocusableInterface,
             $kb->matches($data, action: 'exit_view') => $this->fire($this->onExit),
             $kb->matches($data, action: 'send') => $this->submit(),
             $kb->matches($data, action: 'focus_next_pane') => $this->fire($this->onFocusNext),
-            $this->input->handleKey($data, $kb) => $this->invalidate(),
+            $this->input->handleKey($data, $kb) => $this->edited(),
             default => null,
         };
     }

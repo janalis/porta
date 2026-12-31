@@ -65,6 +65,9 @@ final class ReviewViewController implements ContributedView
 
     private ?Changeset $changeset = null;
 
+    /** The review {@see $changeset} was read for, whose commit its lines are of. */
+    private ?Review $read = null;
+
     /** What is written in the box was refused where it was meant for: it stays for the next place chosen. */
     private bool $homeless = false;
 
@@ -133,6 +136,9 @@ final class ReviewViewController implements ContributedView
         $list->onFocusNext(fn (): bool => $this->cycleFocus(1))->onExit($this->close(...));
         $reply
             ->onSubmit($this->send(...))
+            ->onEmptied(function (): void {
+                $this->homeless = false; // what is written next was refused nowhere
+            })
             ->onFocusNext(fn (): bool => $this->cycleFocus(1))
             ->onExit($this->leaveReply(...));
         $content
@@ -297,14 +303,14 @@ final class ReviewViewController implements ContributedView
         $this->land();
     }
 
-    /** Open the view writing a new thread on a line — the editor's "comment on this line". */
-    public function commentAt(Anchor $anchor): void
+    /** Open the view writing a new thread on a line of $read, the review it was looked for in — the editor's "comment on this line". */
+    public function commentAt(Anchor $anchor, ?Review $read): void
     {
         $this->wantedPath = $anchor->path;
         // The local changes, chosen, are what the line is in.
         $this->openOn(TargetKind::Local === $this->asked->kind ? $this->asked : new Target());
         $this->land();
-        $this->aim(ReplyTarget::line($anchor, $this->destination(), $this->onDisk()), $this->onLine($anchor));
+        $this->aim(self::lineOf($anchor, $read), $this->onLine($anchor));
     }
 
     /** A file of the project was written, or git moved: read the changes again when they are the working copy's. */
@@ -355,14 +361,18 @@ final class ReviewViewController implements ContributedView
     /** Read the changeset; what is shown stays until it is here. */
     private function load(): void
     {
-        $this->viewed->check(fn () => $this->loader->load($this->asked, $this->review(), function (?Changeset $changeset, ?string $error): void {
-            $this->changeset = $changeset;
-            // Asked for by number: the forge's own reason says more than that it is not here.
-            $this->error = null !== $error && null === $this->review() && TargetKind::Pull === $this->asked->kind ? $this->store->error ?? $error : $error;
-            $this->show();
-            $this->land();
-            $this->services->host->invalidate();
-        }));
+        $this->viewed->check(function (): void {
+            $review = $this->review();
+            $this->loader->load($this->asked, $review, function (?Changeset $changeset, ?string $error) use ($review): void {
+                $this->changeset = $changeset;
+                $this->read = $review;
+                // Asked for by number: the forge's own reason says more than that it is not here.
+                $this->error = null !== $error && null === $this->review() && TargetKind::Pull === $this->asked->kind ? $this->store->error ?? $error : $error;
+                $this->show();
+                $this->land();
+                $this->services->host->invalidate();
+            });
+        });
     }
 
     /** Lay out what is known now: the files, the review's threads on them, and its conversation. */
@@ -502,10 +512,16 @@ final class ReviewViewController implements ContributedView
         match (true) {
             // A line of the working copy is none of a pull request's that has loaded, and whose files have not.
             null !== $anchor && true === $this->changeset?->live => $this->aim(ReplyTarget::line($anchor, $this->onDisk() ? $this->destination() : '', onDisk: true), $this->onLine($anchor)),
-            null !== $anchor => $this->aim(ReplyTarget::line($anchor, $this->destination(), $this->onDisk()), $this->onLine($anchor)),
+            null !== $anchor => $this->aim(self::lineOf($anchor, $this->read), $this->onLine($anchor)),
             null !== $thread => $this->replyTo($thread),
             default => $this->aim(ReplyTarget::review($this->destination()), $this->api->trans('Comment on %review%', ['%review%' => $review?->label() ?? $this->api->trans('Local changes')])),
         };
+    }
+
+    /** A line of the commit $read is of; of the file on disk for a local review, or where there is none. */
+    private static function lineOf(Anchor $anchor, ?Review $read): ReplyTarget
+    {
+        return ReplyTarget::line($anchor, $read?->label() ?? '', SourceKind::Local === ($read->kind ?? SourceKind::Local), $read);
     }
 
     private function aim(ReplyTarget $target, string $label): void
@@ -515,9 +531,9 @@ final class ReviewViewController implements ContributedView
             $this->back = $from;
         }
         // Once the review they were meant for takes them again, a place in it is another comment.
-        $this->homeless && [$this->target?->review, $this->target?->review] !== [$target->review, $this->destination()] ? $this->reply->retarget($label) : $this->reply->target($label);
+        $this->homeless && (!$this->takes($this->target) || !$this->takes($target)) ? $this->reply->retarget($label) : $this->reply->target($label);
         // A place that is not the review's shown now cannot be sent to either: they go on to the next.
-        $this->homeless = $this->homeless && $target->review !== $this->destination();
+        $this->homeless = $this->homeless && !$this->takes($target);
         $this->target = $target;
         $this->services->host->focus($this->reply);
     }
@@ -548,6 +564,12 @@ final class ReviewViewController implements ContributedView
     public function addressed(): ?Review
     {
         return TargetKind::Local === $this->asked->kind ? null : $this->store->review;
+    }
+
+    /** Whether the review shown now is $target's, at the same commit. */
+    private function takes(?ReplyTarget $target): bool
+    {
+        return null !== $target && $this->destination() === $target->review && (null === $target->read || $target->read->headSha === $this->addressed()?->headSha);
     }
 
     /** Whether a line there is one of the file on disk: of a local review, or of one still to start. */
@@ -603,7 +625,7 @@ final class ReviewViewController implements ContributedView
                     // Another review, or another commit of it, came while git was asked: the line is not one of its.
                     [$review?->label(), $review?->headSha] !== [$this->addressed()?->label(), $this->addressed()?->headSha] => $this->retarget($target),
                     null === $line => $this->refuse($why),
-                    default => $this->sendsTo(ReplyTarget::line(new Anchor($anchor->path, $line, lineText: $anchor->lineText), $this->destination(), onDisk: false)),
+                    default => $this->sendsTo(self::lineOf(new Anchor($anchor->path, $line, lineText: $anchor->lineText), $review)),
                 };
             }),
             default => $this->refuse($this->api->trans('Another review is shown now, and this line is not one of its lines')),
@@ -642,7 +664,7 @@ final class ReviewViewController implements ContributedView
         $onFile = false;
         $sent = function (?string $error) use ($body, $target, &$onFile): void {
             if (null !== $error) {
-                $this->api->notify($error, ToastSeverity::Error, seconds: 6.0);
+                $target === $this->target ? $this->refuse($error) : $this->api->notify($error, ToastSeverity::Error, seconds: 6.0);
 
                 return;
             }
@@ -666,7 +688,7 @@ final class ReviewViewController implements ContributedView
         $this->store->act(static function (ReviewSource $source, Review $review, \Closure $done) use ($target, $body, &$onFile): void {
             match (true) {
                 null !== $target->thread => $source->reply($review, $target->thread, $body, $done),
-                null !== $target->anchor => $source->comment($review, $target->anchor, $body, static function (?string $error, bool $wholeFile = false) use ($done, &$onFile): void {
+                null !== $target->anchor => $source->comment($target->read ?? $review, $target->anchor, $body, static function (?string $error, bool $wholeFile = false) use ($done, &$onFile): void {
                     $onFile = $wholeFile;
                     $done($error);
                 }),

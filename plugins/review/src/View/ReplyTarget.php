@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\ReviewPlugin\View;
 
 use Porta\ReviewPlugin\Model\Anchor;
+use Porta\ReviewPlugin\Model\Review;
 use Porta\ReviewPlugin\Model\Thread;
 
 /**
@@ -24,6 +25,8 @@ final readonly class ReplyTarget
         public string $review,
         /** its line is one of the file on disk, not of a commit under review */
         public bool $onDisk = true,
+        /** the review whose commit the line is in, as it was then: a push since moves the line, and the forge follows it */
+        public ?Review $read = null,
     ) {}
 
     public static function thread(Thread $thread, string $review, bool $onDisk): self
@@ -31,9 +34,10 @@ final readonly class ReplyTarget
         return new self($thread, null, $review, $onDisk);
     }
 
-    public static function line(Anchor $anchor, string $review, bool $onDisk): self
+    /** A line of the file on disk, or of the commit of $read. */
+    public static function line(Anchor $anchor, string $review, bool $onDisk, ?Review $read = null): self
     {
-        return new self(null, $anchor, $review, $onDisk);
+        return new self(null, $anchor, $review, $onDisk, $read);
     }
 
     public static function review(string $review): self

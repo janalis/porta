@@ -64,10 +64,11 @@ final readonly class ReviewCommands
         }
         $lines = \explode("\n", (string) $this->api->documentText());
         $text = $lines[$caret['line']] ?? null;
-        $this->publisher->reviewedLine(($this->view)()?->addressed(), $relative, $caret['line'] + 1, function (?int $line, string $why) use ($relative, $text): void {
+        $review = ($this->view)()?->addressed();
+        $this->publisher->reviewedLine($review, $relative, $caret['line'] + 1, function (?int $line, string $why) use ($relative, $text, $review): void {
             null === $line
                 ? $this->api->notify($why, ToastSeverity::Warn, seconds: 6.0)
-                : ($this->view)()?->commentAt(new Anchor($relative, $line, Side::New, $text));
+                : ($this->view)()?->commentAt(new Anchor($relative, $line, Side::New, $text), $review);
         });
     }
 

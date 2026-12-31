@@ -670,6 +670,17 @@ final class GitHubReviewE2eTest extends TestCase
                     Probe::invoke($view, 'aim', ReplyTarget::line(new Anchor('src/A.php', 3), review: 'PR #12', onDisk: false), 'elsewhere');
                     $this->assertSame('', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text(), 'once');
 
+                    // Taken out by hand, and others written: those were refused nowhere.
+                    $tui->handleInput('Three?');
+                    $tui->handleInput("\x1b[13;5u");
+                    $tui->handleInput("\x7f\x7f\x7f\x7f\x7f\x7f");
+                    for ($left = \strlen(Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text()); $left > 0; --$left) {
+                        $tui->handleInput("\x7f");
+                    }
+                    $tui->handleInput('Four?');
+                    Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 2), null);
+                    $this->assertSame('', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text());
+
                     // The pull request has loaded and its files have not: what is on the pane is still the file on disk.
                     $view->follow();
                     Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 5), null);
@@ -780,6 +791,47 @@ final class GitHubReviewE2eTest extends TestCase
                     $this->awaitToast($ide, message: 'Sent on the whole file: this line takes no comment');
                     $sent = \array_find($this->forge->calls(), static fn (array $call): bool => \str_contains($call['stdin'], '"subject_type":"file"'));
                     $this->assertStringContainsString('`L4` Three?', $sent['stdin'] ?? '');
+                },
+            ],
+        );
+    }
+
+    /** Of the commit it was read in: the forge knows that one too, and where its lines are now. */
+    public function testACommentIsOnTheCommitItWasWrittenOnWhateverIsPushedMeanwhile(): void
+    {
+        $project = $this->project();
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
+                    $this->writeOnTheFourthLine($tui, $terminal, $ide);
+                    $read = $this->head;
+                    $this->head = \trim($project->git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'pushed meanwhile'));
+                    $this->assertNotSame($read, $this->head);
+                    $this->forge->route('query(', $this->pullRequest([['PRRT_1', 3, false, [['bob', 'Why bee?']]]]));
+                    Services::resolve($ide, CommandRegistry::class)->run('review:refresh');
+                    $this->awaitReloaded($ide);
+                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
+                    $this->assertInstanceOf(ReviewViewController::class, $view);
+                    $this->await(fn (): bool => $this->head === Probe::get($view, property: 'read')?->headSha, what: 'the files as pushed');
+
+                    // Rewritten, the pull request may not hold that commit any more.
+                    $this->forge->route('"commit_id":"'.$read, ['message' => 'Validation Failed', 'errors' => [['field' => 'commit_id', 'message' => 'is not part of the pull request']]]);
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->await(static fn (): bool => true === Probe::get($view, property: 'homeless'), what: 'the refusal');
+                    $on = fn (string $commit, int $line): array => \array_filter(
+                        $this->forge->calls(),
+                        static fn (array $call): bool => \str_contains($call['stdin'], '"commit_id":"'.$commit) && \str_contains($call['stdin'], '"line":'.$line),
+                    );
+                    $this->assertCount(1, $on($read, line: 4));
+
+                    Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 3), null);
+                    $this->assertSame('Three?', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text(), 'for the line it is on now');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'Sent');
+                    $this->assertCount(1, $on($this->head, line: 3));
                 },
             ],
         );

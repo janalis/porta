@@ -189,6 +189,9 @@ final class GitLabSourceTest extends TestCase
         $this->assertSame(['POST', $mr.'/notes'], \array_slice($this->forge->calls()[5]['argv'], offset: 2, length: 2));
     }
 
+    /** The newest first: the fixture's head, and one before it. */
+    private const array VERSIONS = [['id' => 9, 'head_commit_sha' => '315028906e2a7ad27ce6bce3b4d72f4f5c142633'], ['id' => 8, 'head_commit_sha' => 'earlier']];
+
     private const array FILES = [
         ['old_path' => 'src/B.php', 'new_path' => 'src/B.php', 'diff' => "@@ -1 +1 @@\n-x\n+y\n"],
         [
@@ -227,13 +230,13 @@ final class GitLabSourceTest extends TestCase
     {
         $source = $this->source();
         $review = $this->loaded($source);
-        $this->forge->answerJson(self::FILES)->answerJson([]);
+        $this->forge->answerJson(self::VERSIONS)->answerJson(self::FILES)->answerJson([]);
 
         $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, $anchor, body: 'Why?', onDone: $done)));
 
         $mr = 'projects/acme%2Ftools%2Fapp/merge_requests/7';
-        $this->assertSame($mr.'/diffs?per_page=100&page=1', $this->forge->calls()[3]['argv'][3]);
-        $this->assertSame(['POST', $mr.'/discussions'], \array_slice($this->forge->calls()[4]['argv'], offset: 2, length: 2));
+        $this->assertSame($mr.'/diffs?per_page=100&page=1', $this->forge->calls()[4]['argv'][3]);
+        $this->assertSame(['POST', $mr.'/discussions'], \array_slice($this->forge->calls()[5]['argv'], offset: 2, length: 2));
         $this->assertSame(
             [
                 'body' => 'Why?',
@@ -247,7 +250,7 @@ final class GitLabSourceTest extends TestCase
                     ...$lines,
                 ],
             ],
-            $this->forge->body(4),
+            $this->forge->body(5),
         );
     }
 
@@ -273,7 +276,7 @@ final class GitLabSourceTest extends TestCase
             '1. One' => "`L9`\n\n1. One",
             'Été' => '`L9` Été',
         ] as $body => $said) {
-            $this->forge->answerJson(self::FILES)->answer($refusal, code: 1)->answerJson([]);
+            $this->forge->answerJson(self::VERSIONS)->answerJson(self::FILES)->answer($refusal, code: 1)->answerJson([]);
             $onFile = null;
             $this->assertNull($this->write(static function (\Closure $done) use ($source, $review, $path, $body, &$onFile): void {
                 $source->comment($review, new Anchor($path, 9), $body, static function (?string $error, bool $wholeFile = false) use ($done, &$onFile): void {
@@ -283,17 +286,17 @@ final class GitLabSourceTest extends TestCase
             }));
             $this->assertTrue($onFile, 'and says that is where it went');
 
-            $this->assertSame('text', $this->forge->body($calls + 1)['position']['position_type'] ?? null, 'the line is asked for first');
-            $sent = $this->forge->body($calls + 2);
+            $this->assertSame('text', $this->forge->body($calls + 2)['position']['position_type'] ?? null, 'the line is asked for first');
+            $sent = $this->forge->body($calls + 3);
             $this->assertSame($said, $sent['body'] ?? null);
             $this->assertSame(
                 ['position_type' => 'file', 'base_sha' => $review->baseSha, 'start_sha' => $review->startSha, 'head_sha' => $review->headSha, 'old_path' => $old, 'new_path' => $path],
                 $sent['position'] ?? null,
             );
-            $calls += 3;
+            $calls += 4;
         }
 
-        $this->forge->answerJson(self::FILES)->answer('{"message":"403 Forbidden"}', code: 1);
+        $this->forge->answerJson(self::VERSIONS)->answerJson(self::FILES)->answer('{"message":"403 Forbidden"}', code: 1);
         $this->assertSame('403 Forbidden', $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor($path, 9), body: 'Why?', onDone: $done)), 'any other refusal is the answer');
     }
 
@@ -304,12 +307,16 @@ final class GitLabSourceTest extends TestCase
         $source = $this->source();
         $review = $this->loaded($source);
         $this->forge
+            ->answerJson(self::VERSIONS)
             ->answer('{"error":"timeout"}', code: 1)
             ->answer($refusal, code: 1)
+            ->answerJson(self::VERSIONS)
             ->answer('')
             ->answer($refusal, code: 1)
+            ->answerJson(self::VERSIONS)
             ->answerJson(self::FILES)
             ->answer($refusal, code: 1)
+            ->answerJson(self::VERSIONS)
             ->answerJson(self::FILES)
             ->answer($refusal, code: 1);
         foreach ([
@@ -321,7 +328,7 @@ final class GitLabSourceTest extends TestCase
             $error = $this->write(static fn (\Closure $done) => $source->comment($review, $anchor, body: 'Why?', onDone: $done));
             $this->assertSame('400 Bad request - Note {:line_code=>[]}'.$why, $error);
         }
-        $this->assertCount(11, $this->forge->calls());
+        $this->assertCount(15, $this->forge->calls());
     }
 
     public function testEveryPageOfDiscussionsIsReadAndOneOnAFileIsAThreadOfIt(): void
@@ -361,18 +368,53 @@ final class GitLabSourceTest extends TestCase
         $page = \array_map(static fn (int $n): array => ['old_path' => 'f'.$n, 'new_path' => 'f'.$n, 'diff' => ''], \range(start: 1, end: 100));
         $source = $this->source();
         $review = $this->loaded($source);
-        $this->forge->answerJson($page)->answerJson(self::FILES)->answerJson([]);
+        $this->forge->answerJson(self::VERSIONS)->answerJson($page)->answerJson(self::FILES)->answerJson([]);
         $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 6), body: 'Why?', onDone: $done));
-        $this->assertStringEndsWith('page=2', $this->forge->calls()[4]['argv'][3]);
-        $this->assertSame('src/Was.php', $this->forge->body(5)['position']['old_path'] ?? null);
+        $this->assertStringEndsWith('page=2', $this->forge->calls()[5]['argv'][3]);
+        $this->assertSame('src/Was.php', $this->forge->body(6)['position']['old_path'] ?? null);
 
         $source = $this->source();
         $review = $this->loaded($source);
-        $this->forge->answer('{"error":"404 Not Found"}', code: 1)->answerJson([]);
+        $this->forge->answer('{"error":"404 Not Found"}', code: 1)->answer('{"error":"404 Not Found"}', code: 1)->answerJson([]);
         $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 6), body: 'Why?', onDone: $done)));
-        $position = $this->forge->body(4)['position'] ?? [];
+        $position = $this->forge->body(5)['position'] ?? [];
         \assert(\is_array($position), description: 'a comment on a line has one');
         $this->assertSame(['old_path' => 'src/A.php', 'new_path' => 'src/A.php', 'new_line' => 6], \array_slice($position, offset: 4));
+    }
+
+    /** The commits pushed since move its lines, and the newest diff would number them wrongly. */
+    public function testACommentOnAnEarlierVersionIsNumberedByThatVersionsDiff(): void
+    {
+        $source = $this->source();
+        $now = $this->loaded($source);
+        $review = new Review($now->kind, $now->id, $now->title, baseSha: 'base', headSha: 'earlier', startSha: 'start');
+        $this->forge
+            ->answerJson(self::VERSIONS)
+            ->answerJson(['id' => 8, 'diffs' => self::FILES])
+            ->answerJson([])
+            ->answerJson(self::VERSIONS)
+            ->answer('{"error":"timeout"}', code: 1)
+            ->answer('{"message":"400 line_code"}', code: 1);
+
+        $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 12), body: 'Why?', onDone: $done)));
+
+        $this->assertSame('projects/acme%2Ftools%2Fapp/merge_requests/7/versions/8', $this->forge->calls()[4]['argv'][3]);
+        $this->assertSame(
+            [
+                'position_type' => 'text',
+                'base_sha' => 'base',
+                'start_sha' => 'start',
+                'head_sha' => 'earlier',
+                'old_path' => 'src/Was.php',
+                'new_path' => 'src/A.php',
+                'old_line' => 11,
+                'new_line' => 12,
+            ],
+            $this->forge->body(5)['position'] ?? null,
+        );
+
+        $error = $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 12), body: 'Why?', onDone: $done));
+        $this->assertSame('400 line_code (/diffs: timeout)', $error, 'the numbers were a guess');
     }
 
     public function testAMergeRequestAskedForByNumberIsReadWithoutLookingItUp(): void

@@ -165,7 +165,25 @@ final readonly class GitLabSource implements ReviewSource
      *
      * @param \Closure(?Json, ?string): void $onDone the file, and why the list could not be read
      */
-    private function diffOf(Review $review, Anchor $anchor, \Closure $onDone, int $page = 1): void
+    private function diffOf(Review $review, Anchor $anchor, \Closure $onDone): void
+    {
+        $versions = $this->mr($review).'/versions';
+        $this->transport->request('GET', $versions.'?per_page='.self::PER_PAGE, body: null, onDone: function (?Json $answer) use ($review, $anchor, $onDone, $versions): void {
+            $all = $answer?->list() ?? [];
+            $nth = \array_find_key($all, static fn (Json $version): bool => $review->headSha === $version->at('head_commit_sha')->string()) ?? 0;
+            // The newest, which is first, is what /diffs is of. The numbers of a line in an earlier
+            // one are that one's: with others GitLab refuses the note, or answers 500 and keeps it.
+            0 === $nth
+                ? $this->listed($review, $anchor, $onDone)
+                : $this->transport->request('GET', $versions.'/'.(string) $all[$nth]->at('id')->int(), body: null, onDone: static fn (?Json $version, ?string $error) => $onDone(
+                    self::fileOf($version?->at('diffs')->list() ?? [], $anchor),
+                    $error,
+                ));
+        });
+    }
+
+    /** @param \Closure(?Json, ?string): void $onDone as {@see diffOf()}'s, from the list of what is changed now */
+    private function listed(Review $review, Anchor $anchor, \Closure $onDone, int $page = 1): void
     {
         $this->transport->request('GET', $this->mr($review).'/diffs?per_page='.self::PER_PAGE.'&page='.$page, body: null, onDone: function (?Json $answer, ?string $error) use (
             $review,
@@ -179,18 +197,23 @@ final readonly class GitLabSource implements ReviewSource
                 return;
             }
             $files = $answer->list();
-            $found = \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('new_path')->string());
-            if (Side::Old === $anchor->side) {
-                // Which may be named by the name the file had there.
-                $found ??= \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('old_path')->string());
-            }
+            $found = self::fileOf($files, $anchor);
             if (null !== $found || \count($files) < self::PER_PAGE) {
                 $onDone($found, $error);
 
                 return;
             }
-            $this->diffOf($review, $anchor, $onDone, $page + 1);
+            $this->listed($review, $anchor, $onDone, $page + 1);
         });
+    }
+
+    /** @param list<Json> $files */
+    private static function fileOf(array $files, Anchor $anchor): ?Json
+    {
+        $found = \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('new_path')->string());
+
+        // A removed line's file may be named by the name it had there.
+        return $found ?? (Side::Old === $anchor->side ? \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('old_path')->string()) : null);
     }
 
     /**
