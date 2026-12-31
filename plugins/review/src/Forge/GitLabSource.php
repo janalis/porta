@@ -147,8 +147,9 @@ final readonly class GitLabSource implements ReviewSource
             $onFile = ['body' => $anchor->onFile($body), 'position' => ['position_type' => 'file', ...$position]];
             $this->send('POST', $path, $onLine, fn (?string $error) => match (true) {
                 !\str_contains((string) $error, 'line_code') => $onDone($error),
-                // The numbers were a guess, then: the refusal, and why there was nothing better.
-                null !== $unread => $onDone((string) $error.' (/diffs: '.$unread.')'),
+                // The numbers were a guess, then: the refusal, and why there was nothing better. A file
+                // that has no diff has no numbers to guess.
+                null !== $unread && '' !== $file?->at('diff')->string() => $onDone((string) $error.' (/diffs: '.$unread.')'),
                 // The file no longer has a removed line, so its number would name another. And one with a
                 // diff has a place for each: refused, the review is older than the merge request.
                 Side::Old === $anchor->side, '' !== (string) $file?->at('diff')->string() => $onDone($error),

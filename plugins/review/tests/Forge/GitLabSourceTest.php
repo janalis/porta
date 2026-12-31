@@ -451,9 +451,15 @@ final class GitLabSourceTest extends TestCase
             [$gone,    'the merge request does not list the version you read'],
             [$earlier, 'The server left out part of the review'],
         ] as [$read, $why]) {
-            $error = $this->write(static fn (\Closure $done) => $source->comment($read, new Anchor('src/Moved.php', 9), body: 'Why?', onDone: $done));
+            $error = $this->write(static fn (\Closure $done) => $source->comment($read, new Anchor('src/A.php', 12), body: 'Why?', onDone: $done));
             $this->assertSame('400 line_code (/diffs: '.$why.')', $error);
         }
+
+        // Only renamed, it has no line to be wrong about.
+        $this->forge->answer('{"error":"timeout"}', code: 1)->answerJson(self::FILES)->answer($refusal, code: 1)->answerJson([]);
+        $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/Moved.php', 9), body: 'Why?', onDone: $done)));
+        $calls = $this->forge->calls();
+        $this->assertStringContainsString('`L9` Why?', $calls[\count($calls) - 1]['stdin']);
     }
 
     public function testAMergeRequestAskedForByNumberIsReadWithoutLookingItUp(): void
