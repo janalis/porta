@@ -49,6 +49,20 @@ final class ForgeTransportTest extends TestCase
         $this->assertNull($this->answer[1]);
     }
 
+    public function testAWebPageIsNotQuotedAsTheReason(): void
+    {
+        $page = "<!DOCTYPE html>\n<html>\nBlocked\n</html>\n";
+        $forge = new FakeForge()
+            ->answer($page, code: 22, stderr: "curl: (22) The requested URL returned error: 403\n")
+            ->answer($page);
+        $transport = $forge->transport();
+
+        $this->send($transport, method: 'GET', path: 'x');
+        $this->assertSame([null, 'curl: (22) The requested URL returned error: 403'], $this->answer);
+        $this->send($transport, method: 'GET', path: 'x');
+        $this->assertSame([null, 'The server answered with a web page'], $this->answer);
+    }
+
     public function testAFailureSaysTheApisOwnSentenceElseTheToolsLastLine(): void
     {
         $forge = new FakeForge()

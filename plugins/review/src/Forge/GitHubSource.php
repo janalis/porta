@@ -25,6 +25,8 @@ final readonly class GitHubSource implements ReviewSource
 {
     private const string AUTHOR = 'author { login }';
     private const string COMMENT = 'id author { login } body createdAt';
+    private const string PAGE = 'pageInfo { hasNextPage endCursor } nodes';
+    private const string THREAD = 'id isResolved isOutdated subjectType path line originalLine diffSide comments(first: 100) { '.self::PAGE.' { '.self::COMMENT.' } }';
 
     public function __construct(
         private RepoFacts $facts,
@@ -53,12 +55,15 @@ final readonly class GitHubSource implements ReviewSource
             .$open
             .' id number title url baseRefOid headRefOid '
             .self::AUTHOR
-            .' comments(first: 100) { nodes { '
+            .' comments(first: 100) { '
+            .self::PAGE
+            .' { '
             .self::COMMENT
-            .' } }'
-            .' reviewThreads(first: 100) { nodes { id isResolved isOutdated subjectType path line originalLine diffSide comments(first: 100) { nodes { '
-            .self::COMMENT
-            .' } } } } '
+            .' } } reviewThreads(first: 100) { '
+            .self::PAGE
+            .' { '
+            .self::THREAD
+            .' } } '
             .$close
             .' } }';
         $this->graphql(
@@ -69,7 +74,12 @@ final readonly class GitHubSource implements ReviewSource
                 ?string $error,
             ) use ($onDone): void {
                 $pr = null === $this->number ? $data?->at('repository', 'pullRequests', 'nodes', 0) : $data?->at('repository', 'pullRequest');
-                $onDone(null !== $pr && $pr->isArray() ? $this->review($pr) : null, $error);
+                if (null === $pr || !$pr->isArray()) {
+                    $onDone(null, $error);
+
+                    return;
+                }
+                $this->whole($pr, $onDone);
             },
         );
     }
@@ -137,11 +147,85 @@ final readonly class GitHubSource implements ReviewSource
         });
     }
 
-    private function review(Json $pr): Review
+    /**
+     * The pull request with every page of its lists: the first came with it.
+     *
+     * @param \Closure(?Review, ?string): void $onDone
+     */
+    private function whole(Json $pr, \Closure $onDone): void
+    {
+        $id = (string) $pr->at('id')->string();
+        $noError = null;
+        /** @param list<Json> $said */
+        $threads = fn (array $said) => $this->pages($id, 'PullRequest', 'reviewThreads', self::THREAD, $pr->at('reviewThreads'), $onDone, fn (array $found) => $this->replies(
+            $found,
+            $onDone,
+            /** @param array<string, list<Json>> $replies */
+            fn (array $replies) => $onDone($this->review($pr, $said, $found, $replies), $noError),
+        ));
+        $this->pages($id, 'PullRequest', 'comments', self::COMMENT, $pr->at('comments'), $onDone, $threads);
+    }
+
+    /**
+     * The comments of the threads that have more than came with them, by thread id.
+     *
+     * @param list<Json>                                 $threads
+     * @param \Closure(?Review, ?string): void           $onFail
+     * @param \Closure(array<string, list<Json>>): void $onDone
+     * @param array<string, list<Json>>                  $read
+     */
+    private function replies(array $threads, \Closure $onFail, \Closure $onDone, array $read = []): void
+    {
+        $thread = \array_find($threads, static fn (Json $t): bool => $t->at('comments', 'pageInfo', 'hasNextPage')->isTrue() && !\array_key_exists((string) $t->at('id')->string(), $read));
+        if (null === $thread) {
+            $onDone($read);
+
+            return;
+        }
+        $id = (string) $thread->at('id')->string();
+        $this->pages($id, 'PullRequestReviewThread', 'comments', self::COMMENT, $thread->at('comments'), $onFail, fn (array $all) => $this->replies($threads, $onFail, $onDone, [
+            ...$read,
+            $id => $all,
+        ]));
+    }
+
+    /**
+     * Every node of a list, whose first page is $page: the others are asked of the node it belongs to.
+     * One that cannot be read fails the load, as half a review looks like a whole one.
+     *
+     * @param \Closure(?Review, ?string): void $onFail
+     * @param \Closure(list<Json>): void       $onDone
+     * @param list<Json>                       $before
+     */
+    private function pages(string $id, string $type, string $field, string $of, Json $page, \Closure $onFail, \Closure $onDone, array $before = []): void
+    {
+        $all = [...$before, ...$page->at('nodes')->list()];
+        if (!$page->at('pageInfo', 'hasNextPage')->isTrue()) {
+            $onDone($all);
+
+            return;
+        }
+        $query = 'query($id: ID!, $after: String!) { node(id: $id) { ... on '.$type.' { '.$field.'(first: 100, after: $after) { '.self::PAGE.' { '.$of.' } } } } }';
+        $this->graphql(
+            $query,
+            ['id' => $id, 'after' => (string) $page->at('pageInfo', 'endCursor')->string()],
+            fn (?Json $data, ?string $error) => null === $error && null !== $data
+                ? $this->pages($id, $type, $field, $of, $data->at('node', $field), $onFail, $onDone, $all)
+                : $onFail(null, $error),
+        );
+    }
+
+    /**
+     * @param list<Json>                $said    the conversation
+     * @param list<Json>                $found   the threads
+     * @param array<string, list<Json>> $replies a thread's comments, where they were more than a page
+     */
+    private function review(Json $pr, array $said, array $found, array $replies): Review
     {
         $threads = [];
-        foreach ($pr->at('reviewThreads', 'nodes')->list() as $node) {
-            $comments = self::comments($node->at('comments', 'nodes'));
+        foreach ($found as $node) {
+            $id = (string) $node->at('id')->string();
+            $comments = self::comments($replies[$id] ?? $node->at('comments', 'nodes')->list());
             $wholeFile = 'FILE' === $node->at('subjectType')->string();
             $current = $wholeFile ? 1 : $node->at('line')->int();
             $line = $current ?? $node->at('originalLine')->int();
@@ -150,7 +234,7 @@ final readonly class GitHubSource implements ReviewSource
                 continue;
             }
             $threads[] = new Thread(
-                (string) $node->at('id')->string(),
+                $id,
                 new Anchor($path, $line, 'LEFT' === $node->at('diffSide')->string() ? Side::Old : Side::New, wholeFile: $wholeFile),
                 $comments,
                 $node->at('isResolved')->isTrue(),
@@ -164,7 +248,7 @@ final readonly class GitHubSource implements ReviewSource
             (string) $pr->at('number')->int(),
             (string) $pr->at('title')->string(),
             $threads,
-            self::comments($pr->at('comments', 'nodes')),
+            self::comments($said),
             baseSha: $pr->at('baseRefOid')->string(),
             headSha: $pr->at('headRefOid')->string(),
             url: $pr->at('url')->string(),
@@ -173,13 +257,17 @@ final readonly class GitHubSource implements ReviewSource
         );
     }
 
-    /** @return list<Comment> */
-    private static function comments(Json $nodes): array
+    /**
+     * @param list<Json> $nodes
+     *
+     * @return list<Comment>
+     */
+    private static function comments(array $nodes): array
     {
         // A deleted account answers `author: null`; GitHub itself shows "ghost".
         return \array_map(
             static fn (Json $node): Comment => new Comment($node->at('author', 'login')->string() ?? 'ghost', (string) $node->at('body')->string(), (string) $node->at('createdAt')->string()),
-            $nodes->list(),
+            $nodes,
         );
     }
 }

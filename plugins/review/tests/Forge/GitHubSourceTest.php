@@ -9,6 +9,7 @@ use Porta\ReviewPlugin\Forge\GitHubSource;
 use Porta\ReviewPlugin\Forge\RemoteUrl;
 use Porta\ReviewPlugin\Forge\RepoFacts;
 use Porta\ReviewPlugin\Model\Anchor;
+use Porta\ReviewPlugin\Model\Comment;
 use Porta\ReviewPlugin\Model\Review;
 use Porta\ReviewPlugin\Model\Side;
 use Porta\ReviewPlugin\Model\SourceKind;
@@ -132,6 +133,85 @@ final class GitHubSourceTest extends TestCase
             'one on the whole file is on its first line',
         );
         $this->assertSame([], $review?->conversation, 'no comments connection: no conversation');
+    }
+
+    /**
+     * @param list<array<string, mixed>> $nodes
+     *
+     * @return array<string, mixed>
+     */
+    private static function page(array $nodes, ?string $next = null): array
+    {
+        return ['pageInfo' => ['hasNextPage' => null !== $next, 'endCursor' => $next ?? 'last'], 'nodes' => $nodes];
+    }
+
+    /** @return array<string, mixed> */
+    private static function said(string $body): array
+    {
+        return ['author' => ['login' => 'a'], 'body' => $body, 'createdAt' => ''];
+    }
+
+    /**
+     * @param array<string, mixed> $comments
+     *
+     * @return array<string, mixed>
+     */
+    private static function thread(string $id, array $comments): array
+    {
+        return ['id' => $id, 'path' => 'a.php', 'line' => 1, 'diffSide' => 'RIGHT', 'comments' => $comments];
+    }
+
+    /** @return array<string, mixed> a pull request with more of everything than its first answer holds */
+    private static function long(): array
+    {
+        return [
+            'data' => [
+                'repository' => [
+                    'pullRequests' => [
+                        'nodes' => [[
+                            'id' => 'PR_1',
+                            'number' => 1,
+                            'title' => 't',
+                            'comments' => self::page([self::said('c1')], next: 'C1'),
+                            'reviewThreads' => self::page([self::thread('T1', self::page([self::said('r1')], next: 'R1'))], next: 'T1c'),
+                        ]],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    public function testEveryPageOfTheConversationTheThreadsAndTheirRepliesIsRead(): void
+    {
+        $source = $this->source();
+        $this->forge
+            ->answerJson(self::long())
+            ->answerJson(['data' => ['node' => ['comments' => self::page([self::said('c2')], next: 'C2')]]])
+            ->answerJson(['data' => ['node' => ['comments' => self::page([self::said('c3')])]]])
+            ->answerJson(['data' => ['node' => ['reviewThreads' => self::page([self::thread('T2', self::page([self::said('s1')])), self::thread('T3', self::page([self::said('u1')], next: 'U1'))])]]])
+            ->answerJson(['data' => ['node' => ['comments' => self::page([self::said('r2')])]]])
+            ->answerJson(['data' => ['node' => ['comments' => self::page([self::said('u2')])]]]);
+
+        $review = $this->load($source);
+
+        $bodies = static fn (array $comments): array => \array_map(static fn (Comment $c): string => $c->body, $comments);
+        $this->assertSame(['c1', 'c2', 'c3'], $bodies($review->conversation ?? []));
+        $this->assertSame(
+            [['T1', ['r1', 'r2']], ['T2', ['s1']], ['T3', ['u1', 'u2']]],
+            \array_map(static fn (Thread $t): array => [$t->id, $bodies($t->comments)], $review->threads ?? []),
+        );
+        $this->assertSame(
+            [['PR_1', 'C1'], ['PR_1', 'C2'], ['PR_1', 'T1c'], ['T1', 'R1'], ['T3', 'U1']],
+            \array_map(fn (int $i): array => \array_values($this->forge->body($i)['variables']), \range(1, end: 5)),
+        );
+    }
+
+    public function testAPageThatCannotBeReadFailsTheLoad(): void
+    {
+        $source = $this->source();
+        $this->forge->answerJson(self::long())->answer('{"message":"timeout"}', code: 1);
+
+        $this->assertSame('timeout', $this->write(static fn (\Closure $done) => $source->load(static fn (?Review $r, ?string $e) => $done(null === $r ? $e : 'half a review'))));
     }
 
     public function testNoPullRequestNoRemoteAndAFailureAreThreeAnswers(): void

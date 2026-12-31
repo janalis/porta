@@ -101,7 +101,9 @@ final readonly class ForgeTransport
 
                     return;
                 }
-                $onDone(null, self::message($answer) ?? self::lastLine($process->errorOutput()."\n".$out));
+                // A web page is not quoted: its last line is `</html>`.
+                $said = \str_starts_with(\ltrim($out), '<') ? "The server answered with a web page\n".$process->errorOutput() : $process->errorOutput()."\n".$out;
+                $onDone(null, self::message($answer) ?? self::lastLine($said));
             },
         );
         if (!$started) {
