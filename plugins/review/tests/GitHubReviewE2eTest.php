@@ -659,6 +659,15 @@ final class GitHubReviewE2eTest extends TestCase
                     Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 2), null);
                     $this->assertSame('Three?', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text());
                     Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 3), null);
+                    $this->assertSame('Three?', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text(), 'nor is this one the pull request\'s');
+
+                    // On a line of the review shown they have a place, and do not follow to another review's.
+                    $view->openOn(new Target(TargetKind::Local));
+                    $this->await(static fn (): bool => true === Probe::get($view, property: 'changeset')?->live, what: 'the local changes again');
+                    Probe::invoke($view, 'aim', ReplyTarget::line(new Anchor('src/A.php', 2), review: 'PR #12', onDisk: false), 'elsewhere');
+                    Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 2), null);
+                    $this->assertSame('Three?', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text());
+                    Probe::invoke($view, 'aim', ReplyTarget::line(new Anchor('src/A.php', 3), review: 'PR #12', onDisk: false), 'elsewhere');
                     $this->assertSame('', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text(), 'once');
 
                     // The pull request has loaded and its files have not: what is on the pane is still the file on disk.
