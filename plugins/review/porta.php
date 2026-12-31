@@ -29,6 +29,7 @@ use Porta\ReviewPlugin\View\ReviewViewController;
 use Porta\ReviewPlugin\Widget\ChangesetWidget;
 use Porta\ReviewPlugin\Widget\ReplyBoxWidget;
 use Porta\ReviewPlugin\Widget\ReviewListWidget;
+use Porta\Support\AsyncProcess;
 use Porta\Support\PathExecutables;
 use Porta\Workbench\Menu\MenuModel;
 use Porta\Workbench\Menu\MenuSurface;
@@ -82,7 +83,8 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
         $root = $api->projectRoot();
         $lane = new ProcessLane();
         $this->lane = $lane;
-        $git = new GitProcessRunner($root, lane: $lane);
+        // It only reads, and a read that hangs would leave the review loading for good.
+        $git = new GitProcessRunner($root, lane: $lane, timeout: AsyncProcess::INTERACTIVE_TOOL_TIMEOUT);
         $local = new LocalReviews($root);
         $author = get_current_user();
         $git->run(['config', 'user.name'], static function (string $name) use (&$author): void {

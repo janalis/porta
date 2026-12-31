@@ -49,6 +49,16 @@ final class ForgeTransportTest extends TestCase
         $this->assertNull($this->answer[1]);
     }
 
+    /** A branch may be named in Latin-1: it is asked for as well as it can be, and the load ends. */
+    public function testABodyThatIsNotUtf8IsStillSent(): void
+    {
+        $forge = new FakeForge()->answerJson(['ok' => true]);
+        $this->send($forge->transport(), method: 'POST', path: 'graphql', body: ['branch' => "caf\xE9"]);
+
+        $this->assertNull($this->answer[1]);
+        $this->assertSame(['branch' => "caf\u{FFFD}"], $forge->body(0));
+    }
+
     public function testAWebPageIsNotQuotedAsTheReason(): void
     {
         $page = "<!DOCTYPE html>\n<html>\nBlocked\n</html>\n";

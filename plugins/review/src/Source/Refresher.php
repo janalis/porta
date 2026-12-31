@@ -27,16 +27,10 @@ final class Refresher
 {
     public const float LOCAL_POLL = 2.0;
 
-    /** Seconds the forge poll waits for a running load; hundreds of threads take under ten. */
-    private const float PATIENCE = 60.0;
-
     private ?string $localTimer = null;
     private ?string $forgeTimer = null;
     private ?string $fingerprint = null;
     private ?string $branch = null;
-
-    /** When the forge poll first found the load it is waiting for. */
-    private ?float $heldSince = null;
 
     /** @param \Closure(): int $seconds the forge interval, 0 for never */
     public function __construct(
@@ -91,20 +85,12 @@ final class Refresher
         });
     }
 
-    /**
-     * Not over a load still running: that would drop it, and one longer than the interval would never
-     * end. But only for so long, as one that hangs would otherwise be the last.
-     */
+    /** Not over a load still running: that would drop it, and one longer than the interval would never end. */
     private function pollForge(): void
     {
-        if ($this->store->loading) {
-            $this->heldSince ??= \microtime(as_float: true);
-            if ((\microtime(as_float: true) - $this->heldSince) < self::PATIENCE) {
-                return;
-            }
+        if (!$this->store->loading) {
+            $this->store->refresh();
         }
-        $this->heldSince = null;
-        $this->store->refresh();
     }
 
     private function pollLocal(): void

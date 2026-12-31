@@ -98,14 +98,6 @@ final class RefresherTest extends TestCase
         $this->assertFalse($store->loading);
         Probe::invoke($refresher, method: 'pollForge');
         $this->assertCount(2, $answers);
-
-        Probe::invoke($refresher, method: 'pollForge');
-        $this->assertCount(2, $answers);
-        Probe::set($refresher, property: 'heldSince', value: \microtime(as_float: true) - 61.0);
-        Probe::invoke($refresher, method: 'pollForge');
-        $this->assertCount(3, $answers, 'the second never will answer');
-        Probe::invoke($refresher, method: 'pollForge');
-        $this->assertCount(3, $answers, 'and the third has its own minute');
     }
 
     public function testOnlyAnotherBranchReloads(): void
