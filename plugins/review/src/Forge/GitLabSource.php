@@ -140,8 +140,8 @@ final readonly class GitLabSource implements ReviewSource
             $onFile = ['body' => self::saying($anchor->line, $body), 'position' => ['position_type' => 'file', ...$position]];
             $this->send('POST', $path, $onLine, fn (?string $error) => match (true) {
                 !\str_contains((string) $error, 'line_code') => $onDone($error),
-                // The numbers were a guess, then: why there was nothing better is what to say.
-                null !== $unread => $onDone($unread),
+                // The numbers were a guess, then: the refusal, and why there was nothing better.
+                null !== $unread => $onDone((string) $error.' (/diffs: '.$unread.')'),
                 // The file no longer has a removed line, so its number would name another.
                 Side::Old === $anchor->side => $onDone($error),
                 default => $this->send('POST', $path, $onFile, $onDone),

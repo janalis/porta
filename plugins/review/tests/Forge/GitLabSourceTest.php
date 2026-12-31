@@ -301,9 +301,12 @@ final class GitLabSourceTest extends TestCase
             ->answer($refusal, code: 1)
             ->answerJson(self::FILES)
             ->answer($refusal, code: 1);
-        foreach (['timeout' => new Anchor('src/A.php', 12), 'line_code' => new Anchor('src/A.php', 40, Side::Old)] as $said => $anchor) {
+        foreach ([
+            '400 Bad request - Note {:line_code=>[]} (/diffs: timeout)' => new Anchor('src/A.php', 12),
+            '400 Bad request - Note {:line_code=>[]}' => new Anchor('src/A.php', 40, Side::Old),
+        ] as $said => $anchor) {
             $error = $this->write(static fn (\Closure $done) => $source->comment($review, $anchor, body: 'Why?', onDone: $done));
-            $this->assertStringContainsString($said, (string) $error);
+            $this->assertSame($said, $error);
         }
         $this->assertCount(7, $this->forge->calls());
     }
