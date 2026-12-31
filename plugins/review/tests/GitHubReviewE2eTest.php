@@ -14,6 +14,7 @@ use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Model\TargetKind;
 use Porta\ReviewPlugin\Tests\Support\FakeForge;
 use Porta\ReviewPlugin\Tests\Support\UsesFakeForge;
+use Porta\ReviewPlugin\View\ReplyTarget;
 use Porta\ReviewPlugin\View\ReviewViewController;
 use Porta\ReviewPlugin\Widget\ChangesetWidget;
 use Porta\ReviewPlugin\Widget\ReplyBoxWidget;
@@ -579,6 +580,12 @@ final class GitHubReviewE2eTest extends TestCase
                     $this->awaitToast($ide, message: 'You have changed this line since PR #12, which has no line to comment on');
                     $this->assertSame([[], 'Mine'], [$this->writes(), $reply->text()]);
 
+                    // Another line of the file on disk: the words were refused for want of a line, and are kept for this one.
+                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
+                    $this->assertInstanceOf(ReviewViewController::class, $view);
+                    Probe::invoke($view, 'aim', ReplyTarget::line(new Anchor('src/A.php', 5), review: '', onDisk: true), 'another line');
+                    $this->assertSame('Mine', $reply->text());
+
                     $reply->clear();
                     $tui->handleInput("\x1b");
                     $run('review:choose');
@@ -588,8 +595,6 @@ final class GitHubReviewE2eTest extends TestCase
                     $this->awaitPainted($tui, $terminal, needle: '+// added');
                     $write(5);
                     $tui->handleInput('Three?');
-                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
-                    $this->assertInstanceOf(ReviewViewController::class, $view);
                     $view->follow();
                     $reload();
                     $target = static fn (): array => [
