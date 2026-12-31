@@ -92,6 +92,10 @@ the repository tracks it, or `.porta/` is a link, or a branch could show its own
 [local review](#local-reviews-the-format-an-agent-writes) under your name. A
 commit or a branch comparison has nowhere to keep a comment, and says so.
 
+GitLab takes a comment on a line only in a file with changed lines. On a
+file only renamed, or not in the merge request, yours goes on the whole file and
+starts with the line (`L7`). A comment on a whole file is shown on its first line.
+
 A reply, a resolve and a new comment go to the forge, or to the local review's
 files. The review is then read again, so what you see is what the forge
 recorded.

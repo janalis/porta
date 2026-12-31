@@ -27,8 +27,8 @@ use Porta\ReviewPlugin\Source\ReviewSource;
  */
 final readonly class GitLabSource implements ReviewSource
 {
-    /** The most GitLab answers in one page. */
-    private const int DIFFS_PER_PAGE = 100;
+    /** The most GitLab answers in one page, of files as of discussions. */
+    private const int PER_PAGE = 100;
 
     public function __construct(
         private RepoFacts $facts,
@@ -77,9 +77,36 @@ final readonly class GitLabSource implements ReviewSource
 
                 return;
             }
-            $this->transport->request('GET', $project.'/merge_requests/'.$iid.'/discussions?per_page=100', body: null, onDone: function (?Json $discussions, ?string $error) use ($mr, $onDone): void {
-                $onDone(null === $discussions ? null : $this->review($mr, $discussions), $error);
-            });
+            /** @param ?list<Json> $all */
+            $read = function (?array $all, ?string $error) use ($mr, $onDone): void {
+                $onDone(null === $all ? null : $this->review($mr, $all), $error);
+            };
+            $this->discussions($project.'/merge_requests/'.$iid, $read);
+        });
+    }
+
+    /**
+     * Every discussion of the merge request at $mr, all its pages: null and why when one failed.
+     *
+     * @param \Closure(?list<Json>, ?string): void $onDone
+     * @param list<Json>                          $before the pages already read
+     */
+    private function discussions(string $mr, \Closure $onDone, array $before = [], int $page = 1): void
+    {
+        $this->transport->request('GET', $mr.'/discussions?per_page='.self::PER_PAGE.'&page='.$page, body: null, onDone: function (?Json $answer, ?string $error) use (
+            $mr,
+            $onDone,
+            $before,
+            $page,
+        ): void {
+            if (null === $answer) {
+                $onDone(null, $error);
+
+                return;
+            }
+            $found = $answer->list();
+            $all = [...$before, ...$found];
+            \count($found) < self::PER_PAGE ? $onDone($all, $error) : $this->discussions($mr, $onDone, $all, $page + 1);
         });
     }
 
@@ -98,18 +125,27 @@ final readonly class GitLabSource implements ReviewSource
     #[\Override]
     public function comment(Review $review, Anchor $anchor, string $body, \Closure $onDone): void
     {
-        $this->diffOf($review, $anchor, function (?Json $file) use ($review, $anchor, $body, $onDone): void {
+        $this->diffOf($review, $anchor, function (?Json $file, bool $listed) use ($review, $anchor, $body, $onDone): void {
+            // A line GitLab has in no diff, of a file only renamed or not in the merge request, it
+            // refuses, whatever its numbers. It takes the file, and the line is then said in words.
+            $whole = $listed && (null === $file || self::hasNoDiff($file));
             $position = [
-                'position_type' => 'text',
+                'position_type' => $whole ? 'file' : 'text',
                 'base_sha' => (string) $review->baseSha,
                 'start_sha' => (string) $review->startSha,
                 'head_sha' => (string) $review->headSha,
                 'old_path' => $file?->at('old_path')->string() ?? $anchor->path,
                 'new_path' => $file?->at('new_path')->string() ?? $anchor->path,
-                ...self::lines($anchor, $file),
+                ...($whole ? [] : self::lines($anchor, $file)),
             ];
-            $this->send('POST', $this->mr($review).'/discussions', ['body' => $body, 'position' => $position], $onDone);
+            $this->send('POST', $this->mr($review).'/discussions', ['body' => $whole ? '`L'.$anchor->line."`\n\n".$body : $body, 'position' => $position], $onDone);
         });
+    }
+
+    /** Whether $file has no line that changed — and not that GitLab left them out, the file being large. */
+    private static function hasNoDiff(Json $file): bool
+    {
+        return '' === $file->at('diff')->string() && !$file->at('too_large')->isTrue() && !$file->at('collapsed')->isTrue();
     }
 
     /**
@@ -118,11 +154,11 @@ final readonly class GitLabSource implements ReviewSource
      * the changed ones, or GitLab would not say — before 15.7 it has no such
      * list. Whether the note will do without is then GitLab's to say.
      *
-     * @param \Closure(?Json): void $onDone
+     * @param \Closure(?Json, bool): void $onDone the file, and whether there was a list to look in
      */
     private function diffOf(Review $review, Anchor $anchor, \Closure $onDone, int $page = 1): void
     {
-        $this->transport->request('GET', $this->mr($review).'/diffs?per_page='.self::DIFFS_PER_PAGE.'&page='.$page, body: null, onDone: function (?Json $answer) use (
+        $this->transport->request('GET', $this->mr($review).'/diffs?per_page='.self::PER_PAGE.'&page='.$page, body: null, onDone: function (?Json $answer) use (
             $review,
             $anchor,
             $onDone,
@@ -134,8 +170,8 @@ final readonly class GitLabSource implements ReviewSource
                 // Which may be named by the name the file had there.
                 $found ??= \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('old_path')->string());
             }
-            if (null !== $found || \count($files) < self::DIFFS_PER_PAGE) {
-                $onDone($found);
+            if (null !== $found || \count($files) < self::PER_PAGE) {
+                $onDone($found, null !== $answer);
 
                 return;
             }
@@ -155,15 +191,13 @@ final readonly class GitLabSource implements ReviewSource
             return ['old_line' => $anchor->line];
         }
         $diff = DiffDocument::parse((string) $file?->at('diff')->string());
-        // Renamed and nothing else: no diff either, and every line where it was.
-        $moved = $file?->at('old_path')->string() !== $file?->at('new_path')->string() && !$file?->at('too_large')->isTrue() && !$file?->at('collapsed')->isTrue();
         $lines = \array_merge(...\array_map(static fn (DiffHunk $hunk): array => $hunk->lines, $diff->hunks));
         $here = \array_find($lines, static fn (DiffLine $line): bool => $anchor->line === $line->newNo);
         $above = \array_filter($diff->hunks, static fn (DiffHunk $hunk): bool => $hunk->newStart < $anchor->line);
         $old = match (true) {
             null !== $here => $here->oldNo,
             // GitLab left the diff out — the file is too large: nothing is known.
-            $diff->isEmpty() && !$moved => null,
+            $diff->isEmpty() => null,
             default => $anchor->line + \array_sum(\array_map(static fn (DiffHunk $hunk): int => $hunk->oldCount - $hunk->newCount, $above)),
         };
 
@@ -193,12 +227,13 @@ final readonly class GitLabSource implements ReviewSource
         $this->transport->request($method, $path, $body, static fn (?Json $answer, ?string $error) => $onDone($error));
     }
 
-    private function review(Json $mr, Json $discussions): Review
+    /** @param list<Json> $discussions */
+    private function review(Json $mr, array $discussions): Review
     {
         $head = $mr->at('diff_refs', 'head_sha')->string();
         $threads = [];
         $conversation = [];
-        foreach ($discussions->list() as $discussion) {
+        foreach ($discussions as $discussion) {
             $notes = \array_values(\array_filter($discussion->at('notes')->list(), static fn (Json $n): bool => $n->isArray() && !$n->at('system')->isTrue()));
             if ([] === $notes) {
                 continue;
@@ -238,7 +273,8 @@ final readonly class GitLabSource implements ReviewSource
 
     private static function anchor(Json $position): ?Anchor
     {
-        $new = $position->at('new_line')->int();
+        // One on the whole file has no line: the first, which is where a reader starts.
+        $new = 'file' === $position->at('position_type')->string() ? 1 : $position->at('new_line')->int();
         $line = $new ?? $position->at('old_line')->int();
         $path = null !== $new ? $position->at('new_path')->string() : $position->at('old_path')->string();
 

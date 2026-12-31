@@ -106,7 +106,7 @@ final class GitLabSourceTest extends TestCase
             [
                 'projects/acme%2Ftools%2Fapp/merge_requests?state=opened&per_page=1&source_branch=feature%2Fx%20y',
                 'projects/acme%2Ftools%2Fapp/merge_requests/7',
-                'projects/acme%2Ftools%2Fapp/merge_requests/7/discussions?per_page=100',
+                'projects/acme%2Ftools%2Fapp/merge_requests/7/discussions?per_page=100&page=1',
             ],
             $argv,
         );
@@ -216,8 +216,6 @@ final class GitLabSourceTest extends TestCase
         yield 'of a file too large nothing more is known' => [new Anchor('src/Large.php', 9), ['src/Large.php', 'src/Large.php'], ['new_line' => 9]];
         yield 'nor of one renamed as well' => [new Anchor('src/Huge.php', 9), ['src/Old3.php', 'src/Huge.php'], ['new_line' => 9]];
         yield 'or left out until asked for' => [new Anchor('src/Collapsed.php', 9), ['src/Old2.php', 'src/Collapsed.php'], ['new_line' => 9]];
-        yield 'one only renamed has every line where it was' => [new Anchor('src/Moved.php', 9), ['src/Old.php', 'src/Moved.php'], ['old_line' => 9, 'new_line' => 9]];
-        yield 'nor of one that did not change' => [new Anchor('src/Was.php', 9), ['src/Was.php', 'src/Was.php'], ['new_line' => 9]];
     }
 
     /**
@@ -253,6 +251,53 @@ final class GitLabSourceTest extends TestCase
         );
     }
 
+    /** @return iterable<string, array{string, string}> the file commented on, and its old name */
+    public static function filesWithoutLines(): iterable
+    {
+        yield 'only renamed' => ['src/Moved.php', 'src/Old.php'];
+        yield 'not in the merge request' => ['src/Else.php', 'src/Else.php'];
+    }
+
+    /** GitLab answers 400 to a line of these, whichever numbers it is given. */
+    #[DataProvider('filesWithoutLines')]
+    public function testWhereGitLabHasNoLinesTheCommentIsOnTheFileAndSaysTheLine(string $path, string $old): void
+    {
+        $source = $this->source();
+        $review = $this->loaded($source);
+        $this->forge->answerJson(self::FILES)->answerJson([]);
+        $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor($path, 9), body: 'Why?', onDone: $done));
+
+        $sent = $this->forge->body(4);
+        $this->assertSame("`L9`\n\nWhy?", $sent['body'] ?? null);
+        $this->assertSame(
+            ['position_type' => 'file', 'base_sha' => $review->baseSha, 'start_sha' => $review->startSha, 'head_sha' => $review->headSha, 'old_path' => $old, 'new_path' => $path],
+            $sent['position'] ?? null,
+        );
+    }
+
+    public function testEveryPageOfDiscussionsIsReadAndOneOnAFileIsAThreadOfIt(): void
+    {
+        $note = static fn (int $n): array => ['id' => 'd'.$n, 'notes' => [['body' => 'n'.$n, 'created_at' => (string) $n]]];
+        $source = $this->source();
+        $this->forge
+            ->answerJson([['iid' => 7]])
+            ->answerFixture('gitlab-merge-request.json')
+            ->answerJson(\array_map($note, \range(start: 1, end: 100)))
+            ->answerJson([['id' => 'file', 'notes' => [['body' => 'Why move it?', 'position' => ['position_type' => 'file', 'old_path' => 'a.php', 'new_path' => 'b.php']]]]]);
+        [$review] = $this->load($source);
+        $this->assertCount(100, $review->conversation ?? []);
+        $anchor = $review?->threads[0]->anchor;
+        $this->assertSame(['b.php', 1, Side::New], [$anchor?->path, $anchor?->line, $anchor?->side]);
+
+        $source = $this->source();
+        $this->forge
+            ->answerJson([['iid' => 7]])
+            ->answerFixture('gitlab-merge-request.json')
+            ->answerJson(\array_map($note, \range(start: 1, end: 100)))
+            ->answer('{"error":"timeout"}', code: 1);
+        $this->assertSame([null, 'timeout'], $this->load($source), 'half of them would pass for all');
+    }
+
     public function testTheFileIsLookedForOnEveryPageAndAServerWithoutTheListIsStillSentTheComment(): void
     {
         $page = \array_map(static fn (int $n): array => ['old_path' => 'f'.$n, 'new_path' => 'f'.$n, 'diff' => ''], \range(start: 1, end: 100));
@@ -282,7 +327,7 @@ final class GitLabSourceTest extends TestCase
 
         $this->assertSame(['MR !7', 'upstream'], [$review?->label(), $review?->remote]);
         $this->assertSame(
-            ['projects/acme%2Fapp/merge_requests/7', 'projects/acme%2Fapp/merge_requests/7/discussions?per_page=100'],
+            ['projects/acme%2Fapp/merge_requests/7', 'projects/acme%2Fapp/merge_requests/7/discussions?per_page=100&page=1'],
             \array_map(static fn (array $c): string => $c['argv'][3], $this->forge->calls()),
         );
     }

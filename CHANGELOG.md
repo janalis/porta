@@ -38,6 +38,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 - A notice no longer covers the controls at the top of an open window.
 - **Review:** a comment on a GitLab merge request reaches a line nobody changed,
   and a removed line of a renamed file.
+- **Review:** on GitLab, a comment on a file that was only renamed, or that the
+  merge request does not touch, is sent as one on the file, starting with the
+  line. GitLab refused it. More than 100 discussions are all read.
+- **Review:** a comment on a whole file, on GitHub or GitLab, is shown on that
+  file. GitHub's were left out, GitLab's were in the conversation.
 - **Review:** **Comment on This Line** on a pull request with edits of yours not
   committed goes to the line you mean, not the one with its number. So does an
   agent's `review_comment`.

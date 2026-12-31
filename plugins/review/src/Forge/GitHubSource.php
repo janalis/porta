@@ -56,7 +56,7 @@ final readonly class GitHubSource implements ReviewSource
             .' comments(first: 100) { nodes { '
             .self::COMMENT
             .' } }'
-            .' reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine diffSide comments(first: 100) { nodes { '
+            .' reviewThreads(first: 100) { nodes { id isResolved isOutdated subjectType path line originalLine diffSide comments(first: 100) { nodes { '
             .self::COMMENT
             .' } } } } '
             .$close
@@ -142,7 +142,8 @@ final readonly class GitHubSource implements ReviewSource
         $threads = [];
         foreach ($pr->at('reviewThreads', 'nodes')->list() as $node) {
             $comments = self::comments($node->at('comments', 'nodes'));
-            $current = $node->at('line')->int();
+            // One on the whole file has no line: the first, which is where a reader starts.
+            $current = 'FILE' === $node->at('subjectType')->string() ? 1 : $node->at('line')->int();
             $line = $current ?? $node->at('originalLine')->int();
             $path = $node->at('path')->string();
             if ([] === $comments || null === $path || null === $line) {
