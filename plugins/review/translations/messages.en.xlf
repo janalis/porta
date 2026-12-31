@@ -266,6 +266,14 @@
         <source>Sent on the whole file: this line takes no comment</source>
         <target>Sent on the whole file: this line takes no comment</target>
       </trans-unit>
+      <trans-unit id="69">
+        <source>Another review is shown now, and this line is not one of its lines</source>
+        <target>Another review is shown now, and this line is not one of its lines</target>
+      </trans-unit>
+      <trans-unit id="70">
+        <source>The lines of this file are not here</source>
+        <target>The lines of this file are not here</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

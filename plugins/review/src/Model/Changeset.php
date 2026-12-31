@@ -21,12 +21,16 @@ final readonly class Changeset
      * @param string            $title what it is, in words
      * @param list<ChangedFile> $files in any order
      * @param bool              $live  it shows the working copy, so an edit changes it — and a line of it can start a local review
+     * @param ?string           $commit whose lines the new side's are, when they are not the working copy's
+     * @param array<array-key, list<string>> $texts that commit's files a review talks about and $files does not hold, by path
      */
     public function __construct(
         public string $key,
         public string $title,
         array $files,
         public bool $live = false,
+        public ?string $commit = null,
+        public array $texts = [],
     ) {
         \usort($files, static fn (ChangedFile $a, ChangedFile $b): int => [$a->group->value, $a->folder(), $a->path] <=> [$b->group->value, $b->folder(), $b->path]);
         $this->files = $files;
@@ -70,7 +74,7 @@ final readonly class Changeset
      */
     public function with(array $files): self
     {
-        return [] === $files ? $this : new self($this->key, $this->title, [...$this->files, ...$files], $this->live);
+        return [] === $files ? $this : new self($this->key, $this->title, [...$this->files, ...$files], $this->live, $this->commit, $this->texts);
     }
 
     /** @return array{int, int} lines added and deleted, over one group or all of them */

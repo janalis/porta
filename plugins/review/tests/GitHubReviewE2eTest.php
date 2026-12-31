@@ -9,6 +9,7 @@ use Porta\Config\CommandRegistry;
 use Porta\Editor\BufferService;
 use Porta\Editor\OpenFocus;
 use Porta\Ide;
+use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Model\TargetKind;
 use Porta\ReviewPlugin\Tests\Support\FakeForge;
@@ -174,6 +175,16 @@ final class GitHubReviewE2eTest extends TestCase
         $this->awaitGitIdle($ide);
     }
 
+    /** `Three?`, in the box, on the head's line 4: the working copy's 5th. */
+    private function writeOnTheFourthLine(Tui $tui, VirtualTerminal $terminal, Ide $ide): void
+    {
+        $this->await(static fn (): bool => [] !== Widgets::editor($tui)->decorations->commentMarks, what: 'the review loaded');
+        Widgets::editor($tui)->jumpTo(4, utf16Col: 0);
+        Services::resolve($ide, CommandRegistry::class)->run('review:comment_line');
+        $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:4');
+        $tui->handleInput('Three?');
+    }
+
     private function awaitToast(Ide $ide, string $message): void
     {
         $this->await(static fn (): bool => \in_array($message, Toasts::all($ide), strict: true), what: $message);
@@ -205,7 +216,7 @@ final class GitHubReviewE2eTest extends TestCase
                     $tui->setFocus($tui->getById('review-diff'));
                     $tui->handleInput("\r");
                     $this->await(static fn (): bool => true !== Services::resolve($ide, ViewRegistry::class)->find('review')?->isOpen(), what: 'the view to close');
-                    $this->assertSame(2, Widgets::editor($tui)->getDocument()->cursorLine, 'the head\'s line 3, as the thread names it');
+                    $this->assertSame(3, Widgets::editor($tui)->getDocument()->cursorLine, 'the head\'s line 3 is the 4th of the file on disk');
 
                     Widgets::editor($tui)->jumpTo(0, utf16Col: 0);
                     Services::resolve($ide, CommandRegistry::class)->run('review:show_conversation');
@@ -527,7 +538,156 @@ final class GitHubReviewE2eTest extends TestCase
                         return !$store->loading;
                     }, what: 'the forge');
                     $this->assertSame([null], \array_values(\array_unique($said)));
-                    $this->awaitPainted($tui, $terminal, needle: 'Pull or merge request 12 could not be read');
+                    $this->await(static fn (): bool => null !== Probe::get($view, property: 'error'), what: 'the reason');
+                    $this->assertSame('The network is down', Probe::get($view, property: 'error'), 'not just that it could not be read');
+                },
+            ],
+        );
+    }
+
+    /** A line of the file on disk is another of the commit's: it is looked for there before anything is sent. */
+    public function testACommentMeantForTheLocalChangesFindsItsLineInThePullRequestThatLoaded(): void
+    {
+        $project = $this->project();
+        $loaded = $this->pullRequest([['PRRT_1', 3, false, [['bob', 'Why bee?']]]]);
+        $down = ['errors' => [['message' => 'The network is down']]];
+        $this->forge->route('query(', $down);
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($loaded): void {
+                    $run = static fn (string $command) => Services::resolve($ide, CommandRegistry::class)->run($command);
+                    $reload = function () use ($run, $ide): void {
+                        $run('review:refresh');
+                        $this->awaitReloaded($ide);
+                    };
+                    $write = function (int $line) use ($run, $tui, $terminal): void {
+                        Widgets::editor($tui)->jumpTo($line - 1, utf16Col: 0);
+                        $run('review:comment_line');
+                        $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:'.$line);
+                    };
+                    $this->awaitReloaded($ide);
+
+                    $write(2); // only the working copy has it
+                    $reply = Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class);
+                    $tui->handleInput('Mine');
+                    $this->forge->route('query(', $loaded);
+                    $reload();
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'You have changed this line since PR #12, which has no line to comment on');
+                    $this->assertSame([[], 'Mine'], [$this->writes(), $reply->text()]);
+
+                    $reply->clear();
+                    $tui->handleInput("\x1b");
+                    $run('review:choose');
+                    $this->awaitPainted($tui, $terminal, needle: 'Show which review?');
+                    $tui->handleInput("\x1b[B");
+                    $tui->handleInput("\r");
+                    $this->awaitPainted($tui, $terminal, needle: '+// added');
+                    $write(5);
+                    $tui->handleInput('Three?');
+                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
+                    $this->assertInstanceOf(ReviewViewController::class, $view);
+                    $view->follow();
+                    $reload();
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'This would go to PR #12 now — send it again to do that');
+                    $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:4');
+                    $this->assertSame([[], 'Three?'], [$this->writes(), $reply->text()], 'nothing sent, and nothing lost');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'Sent');
+                    $sent = \array_find($this->forge->calls(), static fn (array $call): bool => \str_contains($call['stdin'], 'Three?'));
+                    $this->assertStringContainsString('"line":4', $sent['stdin'] ?? '', 'line 5 on disk');
+                },
+            ],
+        );
+    }
+
+    /** A line of a pull request is nowhere in the file on disk, and one of its own changes is not in another. */
+    public function testACommentOnAPullRequestsLineIsNotMovedToAnotherReview(): void
+    {
+        $project = $this->project();
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    $this->writeOnTheFourthLine($tui, $terminal, $ide);
+                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
+                    $this->assertInstanceOf(ReviewViewController::class, $view);
+                    $view->openOn(new Target(TargetKind::Local));
+                    $this->awaitPainted($tui, $terminal, needle: '+// added');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'Another review is shown now, and this line is not one of its lines');
+                    $this->assertSame([], $this->writes());
+
+                    // The pull request has loaded and its files have not: what is on the pane is still the file on disk.
+                    $view->follow();
+                    Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 5), null);
+                    $this->assertSame(['', true], [Probe::get($view, property: 'target')->review, Probe::get($view, property: 'target')->onDisk]);
+                },
+            ],
+        );
+    }
+
+    /** One refresh that fails takes nothing off the screen, and nothing written then starts a review of its own. */
+    public function testAFailedRefreshLeavesThePullRequestOnScreen(): void
+    {
+        $project = $this->project();
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide) use ($project): void {
+                    Services::resolve($ide, CommandRegistry::class)->run('review:open');
+                    $this->awaitPainted($tui, $terminal, needle: 'Why bee?');
+                    $this->forge->route('query(', ['errors' => [['message' => 'The network is down']]]);
+                    Services::resolve($ide, CommandRegistry::class)->run('review:refresh');
+                    $this->awaitReloaded($ide);
+                    $this->awaitPainted($tui, $terminal, needle: 'The network is down');
+                    $screen = AnsiUtils::stripAnsiCodes($terminal->getOutput());
+                    $this->assertStringContainsString('Tidy the names', $screen);
+                    $this->assertStringContainsString('Why bee?', $screen);
+                    $this->assertStringNotContainsString('+// added', $screen, 'not the local changes');
+
+                    $tui->handleInput('c');
+                    $this->awaitPainted($tui, $terminal, needle: 'Comment on PR #12');
+                    $tui->handleInput('Later');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'The network is down');
+                    $this->assertSame([[], []], [$this->writes(), (array) \glob($project->path('.porta/reviews/*'))]);
+                },
+            ],
+        );
+    }
+
+    public function testAReviewClosedBeforeTheLineIsFoundOpensNothing(): void
+    {
+        $project = $this->project();
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    $editor = Widgets::editor($tui);
+                    $this->await(static fn (): bool => [] !== $editor->decorations->commentMarks, what: 'the review loaded');
+                    $editor->jumpTo(3, utf16Col: 0);
+                    Services::resolve($ide, CommandRegistry::class)->run('review:show_conversation');
+                    $this->awaitPainted($tui, $terminal, needle: '+$bee = 2;');
+                    $editor->jumpTo(0, utf16Col: 0);
+                    $view = Services::resolve($ide, ViewRegistry::class)->find('review');
+                    $this->assertInstanceOf(ReviewViewController::class, $view);
+                    $tui->setFocus($tui->getById('review-diff'));
+                    $tui->handleInput("\r");
+                    $this->assertTrue($view->isOpen(), 'git is asked first');
+                    $view->close();
+                    $this->awaitGitIdle($ide);
+                    $this->assertSame(0, $editor->getDocument()->cursorLine);
                 },
             ],
         );
@@ -568,11 +728,7 @@ final class GitHubReviewE2eTest extends TestCase
             $project->path('src/A.php'),
             [
                 200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
-                    $this->await(static fn (): bool => [] !== Widgets::editor($tui)->decorations->commentMarks, what: 'the review loaded');
-                    Widgets::editor($tui)->jumpTo(4, utf16Col: 0);
-                    Services::resolve($ide, CommandRegistry::class)->run('review:comment_line');
-                    $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:4');
-                    $tui->handleInput('Three?');
+                    $this->writeOnTheFourthLine($tui, $terminal, $ide);
                     $tui->handleInput("\x1b[13;5u");
                     $this->awaitToast($ide, message: 'Sent on the whole file: this line takes no comment');
                     $sent = \array_find($this->forge->calls(), static fn (array $call): bool => \str_contains($call['stdin'], '"subject_type":"file"'));

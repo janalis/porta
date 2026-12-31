@@ -266,6 +266,14 @@
         <source>Sent on the whole file: this line takes no comment</source>
         <target>Envoyé sur le fichier entier : cette ligne n’accepte pas de commentaire</target>
       </trans-unit>
+      <trans-unit id="69">
+        <source>Another review is shown now, and this line is not one of its lines</source>
+        <target>Une autre revue est affichée, et cette ligne n’en fait pas partie</target>
+      </trans-unit>
+      <trans-unit id="70">
+        <source>The lines of this file are not here</source>
+        <target>Les lignes de ce fichier ne sont pas disponibles ici</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

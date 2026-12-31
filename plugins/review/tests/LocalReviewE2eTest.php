@@ -646,7 +646,7 @@ final class LocalReviewE2eTest extends TestCase
                     $this->awaitToast($ide, message: 'A comment needs a review, or changes that are not committed');
                     $this->assertSame('', Probe::get(Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class), property: 'target'));
                     $tui->handleInput('o');
-                    $this->assertFalse(Services::resolve($ide, ViewRegistry::class)->isOpen('review'), 'a file with no line under the caret opens too');
+                    $this->await(static fn (): bool => !Services::resolve($ide, ViewRegistry::class)->isOpen('review'), what: 'a file with no line under the caret to open too');
                 },
             ],
         );

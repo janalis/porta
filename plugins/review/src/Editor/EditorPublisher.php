@@ -36,7 +36,7 @@ final class EditorPublisher
      * from: the commit's blob, not the commit — by path git answers from the
      * index, and a file not tracked any more reads as deleted.
      */
-    private const array ONLY_CHANGES = ['--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--inter-hunk-context=0', '--end-of-options'];
+    public const array ONLY_CHANGES = ['--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--inter-hunk-context=0', '--end-of-options'];
 
     /** The file the last publish decorated, to clear when the next one starts. */
     private ?string $decorated = null;

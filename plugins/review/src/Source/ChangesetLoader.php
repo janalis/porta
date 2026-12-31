@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace Porta\ReviewPlugin\Source;
 
+use Porta\DiffPlugin\DiffDocument;
+use Porta\DiffPlugin\DiffLine;
 use Porta\GitPlugin\Process\GitProcessRunner;
 use Porta\GitPlugin\Process\GitRemote;
 use Porta\GitPlugin\Process\UntrustedConfig;
 use Porta\Plugin\Api\PluginApi;
+use Porta\ReviewPlugin\Editor\EditorPublisher;
 use Porta\ReviewPlugin\Model\Changeset;
 use Porta\ReviewPlugin\Model\Review;
 use Porta\ReviewPlugin\Model\SourceKind;
 use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Model\TargetKind;
+use Porta\ReviewPlugin\Model\Thread;
 use Porta\Support\Outcome;
 
 /**
@@ -103,7 +107,10 @@ final class ChangesetLoader
         $key = 'review:'.$review->label();
         $title = $review->label() === $review->title ? $review->title : $review->label().' · '.$review->title;
         // With its files out of reach a review still has conversations to show.
-        $settle = static fn (?Changeset $changeset, ?string $error) => $settle($changeset ?? new Changeset($key, $title, []), $error);
+        $settle = static fn (?Changeset $changeset, ?string $error) => $settle(
+            $changeset ?? new Changeset($key, $title, [], live: SourceKind::Local === $review->kind, commit: $review->headSha),
+            $error,
+        );
         if (SourceKind::Local === $review->kind || null === $review->headSha) {
             // Outside a repository a local review still has its conversations to show.
             $this->git->isAvailable()
@@ -113,6 +120,7 @@ final class ChangesetLoader
             return;
         }
         $head = $review->headSha;
+        $settle = fn (?Changeset $changeset, ?string $error) => null === $changeset ? $settle(null, $error) : $this->withTexts($changeset, $review, $settle);
         $range = (string) $review->baseSha.'...'.$head;
         $this->range($range, $key, $title, function (?Changeset $changeset, ?string $error) use ($review, $head, $range, $key, $title, $settle): void {
             if (null !== $changeset || '' === $review->remote || \array_key_exists($head, $this->refused)) {
@@ -134,6 +142,55 @@ final class ChangesetLoader
                 });
             });
         });
+    }
+
+    /**
+     * $changeset with the files its conversations are on and it does not
+     * hold, as they are in the commit under review.
+     *
+     * @param \Closure(?Changeset, ?string): void $settle
+     */
+    private function withTexts(Changeset $changeset, Review $review, \Closure $settle): void
+    {
+        $elsewhere = \array_filter($review->threads, static fn (Thread $thread): bool => null === $changeset->fileOf($thread->anchor));
+        $paths = \array_values(\array_unique(\array_map(static fn (Thread $thread): string => $thread->anchor->path, $elsewhere)));
+        $head = (string) $review->headSha;
+        /** @param array<array-key, list<string>> $texts */
+        $with = static fn (array $texts): Changeset => new Changeset($changeset->key, $changeset->title, $changeset->files, commit: $head, texts: $texts);
+        if ([] === $paths) {
+            self::found($settle, $with([]));
+
+            return;
+        }
+        // Against nothing, every line of them is there, and one git call reads them all.
+        $this->git->runStatus(['diff', ...DiffParser::OPTIONS, '--end-of-options', UntrustedConfig::EMPTY_TREE, $head, '--', ...$paths], static function (int $code, string $raw) use (
+            $settle,
+            $with,
+        ): void {
+            $texts = [];
+            foreach (0 === $code ? DiffParser::parse($raw) : [] as $file) {
+                $texts[$file->path] = \array_map(static fn (DiffLine $line): string => $line->text, $file->diff->hunks[0]->lines ?? []);
+            }
+            self::found($settle, $with($texts));
+        });
+    }
+
+    /**
+     * The line of the file on disk that $line of $changeset's is; a line that
+     * is gone is the start of what replaced it, and one git cannot follow itself.
+     *
+     * @param \Closure(int): void $then
+     */
+    public function lineNow(Changeset $changeset, string $path, int $line, \Closure $then): void
+    {
+        if (null === $changeset->commit) {
+            $then($line);
+
+            return;
+        }
+        $this->git->runStatus(['diff', ...EditorPublisher::ONLY_CHANGES, $changeset->commit.':./'.$path, '--', './'.$path], static fn (int $code, string $diff) => $then(
+            0 === $code ? DiffDocument::parse($diff)->nearestLineNow($line) : $line,
+        ));
     }
 
     /**
@@ -181,7 +238,7 @@ final class ChangesetLoader
     {
         $this->git->runStatus(['diff', ...DiffParser::OPTIONS, '--end-of-options', $range, '--'], function (int $code, string $raw) use ($range, $key, $title, $settle): void {
             0 === $code
-                ? self::found($settle, new Changeset($key, $title, DiffParser::parse($raw)))
+                ? self::found($settle, new Changeset($key, $title, DiffParser::parse($raw), commit: 'HEAD'))
                 : $settle(null, $this->unreadable($range));
         });
     }
@@ -200,7 +257,7 @@ final class ChangesetLoader
         ): void {
             $parts = \explode("\0", $out, limit: 4);
             0 === $code && 4 === \count($parts)
-                ? self::found($settle, new Changeset('commit:'.$parts[0], $parts[1].' '.$parts[2], DiffParser::parse($parts[3])))
+                ? self::found($settle, new Changeset('commit:'.$parts[0], $parts[1].' '.$parts[2], DiffParser::parse($parts[3]), commit: $parts[0]))
                 : $settle(null, $this->unreadable($ref));
         });
     }

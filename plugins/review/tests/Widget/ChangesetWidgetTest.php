@@ -209,7 +209,7 @@ final class ChangesetWidgetTest extends TestCase
         $none = DiffDocument::parse('');
         $files = [
             'Too large to show here' => new ChangedFile('a', 'A', $none, omitted: true),
-            'This file is not in the project' => new ChangedFile('b', ChangedFile::UNCHANGED, $none),
+            'The lines of this file are not here' => new ChangedFile('b', ChangedFile::UNCHANGED, $none),
             'Moved, not edited' => new ChangedFile('c', 'R', $none, oldPath: 'was'),
             'Only its mode changed' => new ChangedFile('d', 'M', $none),
             'Empty file' => new ChangedFile('e', 'A', $none),

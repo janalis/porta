@@ -22,16 +22,18 @@ final readonly class ReplyTarget
         public ?Anchor $anchor,
         /** the review's label; '' for one this comment would start */
         public string $review,
+        /** its line is one of the file on disk, not of a commit under review */
+        public bool $onDisk = true,
     ) {}
 
-    public static function thread(Thread $thread, string $review): self
+    public static function thread(Thread $thread, string $review, bool $onDisk): self
     {
-        return new self($thread, null, $review);
+        return new self($thread, null, $review, $onDisk);
     }
 
-    public static function line(Anchor $anchor, string $review): self
+    public static function line(Anchor $anchor, string $review, bool $onDisk): self
     {
-        return new self(null, $anchor, $review);
+        return new self(null, $anchor, $review, $onDisk);
     }
 
     public static function review(string $review): self
@@ -42,6 +44,6 @@ final readonly class ReplyTarget
     /** The same words for another review: onto the line, for the thread is not one of its own. */
     public function of(string $review): self
     {
-        return new self(null, $this->anchor ?? $this->thread?->anchor, $review);
+        return new self(null, $this->anchor ?? $this->thread?->anchor, $review, $this->onDisk);
     }
 }

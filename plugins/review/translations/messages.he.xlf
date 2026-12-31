@@ -266,6 +266,14 @@
         <source>Sent on the whole file: this line takes no comment</source>
         <target>נשלח על הקובץ כולו: לא ניתן להגיב על שורה זו</target>
       </trans-unit>
+      <trans-unit id="69">
+        <source>Another review is shown now, and this line is not one of its lines</source>
+        <target>מוצגת כעת סקירה אחרת, והשורה הזו אינה שלה</target>
+      </trans-unit>
+      <trans-unit id="70">
+        <source>The lines of this file are not here</source>
+        <target>השורות של הקובץ הזה אינן כאן</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

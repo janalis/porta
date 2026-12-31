@@ -16,7 +16,10 @@ use Porta\Support\Files;
 /**
  * The files a review talks about and the changeset does not hold — a local
  * review of code that is committed already, a comment on a file nobody
- * touched — each as the lines around its conversations, from the working copy.
+ * touched — each as the lines around its conversations: from the working copy
+ * when that is what the changeset shows, else from the commit under review. The
+ * working copy may have other code on those lines, and a comment on one of them
+ * would go to the commit's.
  */
 final class ThreadContext
 {
@@ -41,7 +44,7 @@ final class ThreadContext
         $files = [];
         foreach ($byPath as $path => $on) {
             $path = (string) $path;
-            $patch = self::patch(self::linesOf($root, $path), $on);
+            $patch = self::patch($changeset->live ? self::linesOf($root, $path) : $changeset->texts[$path] ?? [], $on);
             $files[] = new ChangedFile($path, ChangedFile::UNCHANGED, DiffDocument::parse($patch), \hash('sha256', $patch));
         }
 

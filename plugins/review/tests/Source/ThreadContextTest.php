@@ -31,7 +31,7 @@ final class ThreadContextTest extends TestCase
         $elsewhere = new TempProject(['notes' => "s\n"]);
         $outside = '../'.\basename($elsewhere->dir).'/notes';
         $this->assertFileExists($project->dir.'/'.$outside);
-        $changeset = new Changeset('local', 'x', [new ChangedFile('changed.php', 'M', DiffDocument::parse(''))]);
+        $changeset = new Changeset('local', 'x', [new ChangedFile('changed.php', 'M', DiffDocument::parse(''))], live: true);
 
         $files = ThreadContext::files($project->dir, $changeset, [
             self::thread('a.php', line: 3),

@@ -197,7 +197,7 @@ final readonly class SectionLayout
         return match (true) {
             $file->omitted => $this->translator->trans('Too large to show here'),
             $file->diff->isBinary() => $this->translator->trans('Binary file'),
-            ChangedFile::UNCHANGED === $file->status => $this->translator->trans('This file is not in the project'),
+            ChangedFile::UNCHANGED === $file->status => $this->translator->trans('The lines of this file are not here'),
             'R' === $file->status || 'C' === $file->status => $this->translator->trans('Moved, not edited'),
             'M' === $file->status => $this->translator->trans('Only its mode changed'),
             default => $this->translator->trans('Empty file'),

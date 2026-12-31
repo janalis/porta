@@ -192,6 +192,7 @@ return new class('review') extends AbstractPlugin implements DisposablePlugin {
                 $reply,
                 $content,
                 static fn (string $key): bool => (bool) $api->setting($key),
+                $publisher,
             );
         });
 

@@ -266,6 +266,14 @@
         <source>Sent on the whole file: this line takes no comment</source>
         <target>ファイル全体へのコメントとして送信しました：この行にはコメントできません</target>
       </trans-unit>
+      <trans-unit id="69">
+        <source>Another review is shown now, and this line is not one of its lines</source>
+        <target>別のレビューが表示されていて、この行はそのレビューの行ではありません</target>
+      </trans-unit>
+      <trans-unit id="70">
+        <source>The lines of this file are not here</source>
+        <target>このファイルの行はここにはありません</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

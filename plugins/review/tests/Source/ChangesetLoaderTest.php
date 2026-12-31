@@ -5,17 +5,22 @@ declare(strict_types=1);
 namespace Porta\ReviewPlugin\Tests\Source;
 
 use PHPUnit\Framework\TestCase;
+use Porta\DiffPlugin\DiffLine;
 use Porta\GitPlugin\Process\GitProcessRunner;
 use Porta\GitPlugin\Process\GitRemote;
 use Porta\Plugin\Runtime\PluginManager;
 use Porta\Plugin\Runtime\PluginSettings;
+use Porta\ReviewPlugin\Model\Anchor;
 use Porta\ReviewPlugin\Model\ChangedFile;
 use Porta\ReviewPlugin\Model\Changeset;
+use Porta\ReviewPlugin\Model\Comment;
 use Porta\ReviewPlugin\Model\Review;
 use Porta\ReviewPlugin\Model\SourceKind;
 use Porta\ReviewPlugin\Model\Target;
 use Porta\ReviewPlugin\Model\TargetKind;
+use Porta\ReviewPlugin\Model\Thread;
 use Porta\ReviewPlugin\Source\ChangesetLoader;
+use Porta\ReviewPlugin\Source\ThreadContext;
 use Porta\Tests\Support\GitBinary;
 use Porta\Tests\Support\Probe;
 use Porta\Tests\Support\PumpsLoop;
@@ -208,6 +213,59 @@ final class ChangesetLoaderTest extends TestCase
         // Commits the remote has not got either: said, and not fetched for ever.
         $gone = new Review(SourceKind::GitHub, '43', 'Gone', baseSha: $base, headSha: \str_repeat('1', times: 40), remote: 'origin');
         $this->assertStringStartsWith('The commits under review are not here', (string) $this->load($this->loader($second), review: $gone)[1]);
+    }
+
+    /** Not the working copy's: it may have other code on those lines. */
+    public function testTheFilesAForgeReviewTalksAboutAreReadFromItsCommit(): void
+    {
+        $project = $this->repository();
+        $project->write('told.php', content: "<?php\nreviewed();\n");
+        $project->commitAll('base');
+        $base = \trim($project->git('rev-parse', 'HEAD'));
+        $project->write('a.php', content: "<?php\n2;\n");
+        $project->commitAll('head');
+        $head = \trim($project->git('rev-parse', 'HEAD'));
+        $project->write('told.php', content: "<?php\n// mine\nother();\n");
+        $on = static fn (string $path): Thread => new Thread($path, new Anchor($path, 2), [new Comment('a', 'b')]);
+        $review = static fn (string $head): Review => new Review(SourceKind::GitHub, '42', 'Theirs', [$on('a.php'), $on('told.php'), $on('gone.php')], baseSha: $base, headSha: $head);
+
+        [$changeset] = $this->load($this->loader($project), review: $review($head));
+        $this->assertSame(['told.php' => ['<?php', 'reviewed();']], $changeset?->texts);
+        \assert(null !== $changeset, description: 'just read');
+        $files = ThreadContext::files($project->dir, $changeset, [$on('told.php'), $on('gone.php')]);
+        $this->assertSame(['<?php', 'reviewed();'], \array_map(static fn (DiffLine $line): string => $line->text, $files[0]->diff->hunks[0]->lines));
+        $this->assertSame([], $files[1]->diff->hunks);
+
+        // With the commit out of reach there are no lines, rather than wrong ones.
+        [$missing] = $this->load($this->loader($project), review: $review(\str_repeat('1', times: 40)));
+        \assert(null !== $missing, description: 'its conversations are still shown');
+        $this->assertSame([], ThreadContext::files($project->dir, $missing, [$on('told.php')])[0]->diff->hunks);
+    }
+
+    public function testALineIsFollowedToTheFileOnDisk(): void
+    {
+        $project = $this->repository();
+        $project->commitAll('first');
+        $loader = $this->loader($project);
+        [$commit] = $this->load($loader, new Target(TargetKind::Commit, 'HEAD'));
+        $project->write('a.php', content: "<?php\n// added\n1;\n");
+        [$local] = $this->load($loader);
+        $now = function (?Changeset $changeset, string $path) use ($loader): ?int {
+            \assert(null !== $changeset, description: 'just read');
+            $line = null;
+            $loader->lineNow($changeset, $path, 2, static function (int $there) use (&$line): void {
+                $line = $there;
+            });
+            $this->await(static function () use (&$line): bool {
+                return null !== $line;
+            }, what: 'the line');
+
+            return $line;
+        };
+
+        $this->assertSame(3, $now($commit, path: 'a.php'));
+        $this->assertSame(2, $now($local, path: 'a.php'), 'it is the file on disk');
+        $this->assertSame(2, $now($commit, path: 'nowhere.php'), 'git cannot say');
     }
 
     public function testAnOvertakenAnswerIsDropped(): void

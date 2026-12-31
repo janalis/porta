@@ -41,6 +41,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **Review:** on GitLab, a comment on a file that was only renamed, or that the
   merge request does not touch, is sent as one on the file, starting with the
   line. GitLab refused it. More than 100 discussions are all read.
+- **Review:** a comment begun on the local changes, when a pull request loads
+  meanwhile, is sent on the line that code has there, or not at all. Its number in
+  your file was used, which could be another line.
+- **Review:** a refresh that fails leaves the pull request on screen, with the
+  reason; what you write waits until it can be read again.
+- **Review:** opening a file from a pull request, a commit or a branch comparison
+  goes to where that line is now in your copy.
+- **Review:** a conversation on a file outside the diff is shown among the lines of
+  the commit under review, not those of your copy.
+- **Review:** `porta review 42` says why the pull request could not be read.
 - **Review:** on GitHub, a comment on a line outside the diff is sent as one on
   the file, starting with the line. GitHub refused it. When it refuses a comment,
   the message says what was wrong.

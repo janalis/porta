@@ -127,6 +127,13 @@ final class ReplyBoxWidget extends AbstractWidget implements FocusableInterface,
         $this->invalidate();
     }
 
+    /** The same words, for another place: what is written stays. */
+    public function retarget(string $label): void
+    {
+        $this->target = $label;
+        $this->invalidate();
+    }
+
     public function clear(): void
     {
         $this->input->clear();
