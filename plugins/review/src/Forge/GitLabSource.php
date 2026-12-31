@@ -168,17 +168,27 @@ final readonly class GitLabSource implements ReviewSource
     private function diffOf(Review $review, Anchor $anchor, \Closure $onDone): void
     {
         $versions = $this->mr($review).'/versions';
-        $this->transport->request('GET', $versions.'?per_page='.self::PER_PAGE, body: null, onDone: function (?Json $answer) use ($review, $anchor, $onDone, $versions): void {
+        $this->transport->request('GET', $versions.'?per_page='.self::PER_PAGE, body: null, onDone: function (?Json $answer, ?string $error) use ($review, $anchor, $onDone, $versions): void {
             $all = $answer?->list() ?? [];
-            $nth = \array_find_key($all, static fn (Json $version): bool => $review->headSha === $version->at('head_commit_sha')->string()) ?? 0;
+            // One head has several when the target branch moved or was changed.
+            $read = [$review->headSha, $review->baseSha, $review->startSha];
+            $nth = \array_find_key(
+                $all,
+                static fn (Json $version): bool => [$version->at('head_commit_sha')->string(), $version->at('base_commit_sha')->string(), $version->at('start_commit_sha')->string()] === $read,
+            );
+            $why = $error ?? 'the merge request does not list the version you read';
             // The newest, which is first, is what /diffs is of. The numbers of a line in an earlier
             // one are that one's: with others GitLab refuses the note, or answers 500 and keeps it.
-            0 === $nth
-                ? $this->listed($review, $anchor, $onDone)
-                : $this->transport->request('GET', $versions.'/'.(string) $all[$nth]->at('id')->int(), body: null, onDone: static fn (?Json $version, ?string $error) => $onDone(
-                    self::fileOf($version?->at('diffs')->list() ?? [], $anchor),
-                    $error,
-                ));
+            match ($nth) {
+                0 => $this->listed($review, $anchor, $onDone),
+                null => $this->listed($review, $anchor, static fn (?Json $file, ?string $unread) => $onDone($file, $unread ?? $why)),
+                default => $this->transport->request('GET', $versions.'/'.(string) $all[$nth]->at('id')->int(), body: null, onDone: static fn (
+                    ?Json $version,
+                    ?string $error,
+                ) => true === $version?->at('diffs')->isArray()
+                    ? $onDone(self::fileOf($version->at('diffs')->list(), $anchor), $error)
+                    : $onDone(null, $error ?? ForgeTransport::INCOMPLETE)),
+            };
         });
     }
 

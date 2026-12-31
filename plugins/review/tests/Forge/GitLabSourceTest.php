@@ -190,7 +190,17 @@ final class GitLabSourceTest extends TestCase
     }
 
     /** The newest first: the fixture's head, and one before it. */
-    private const array VERSIONS = [['id' => 9, 'head_commit_sha' => '315028906e2a7ad27ce6bce3b4d72f4f5c142633'], ['id' => 8, 'head_commit_sha' => 'earlier']];
+    private const array VERSIONS = [
+        [
+            'id' => 9,
+            'head_commit_sha' => '315028906e2a7ad27ce6bce3b4d72f4f5c142633',
+            'base_commit_sha' => 'c1c0a9f1f0fd33d96b9aa47c690734e8628c6847',
+            'start_commit_sha' => 'c1c0a9f1f0fd33d96b9aa47c690734e8628c6847',
+        ],
+        ['id' => 7, 'head_commit_sha' => 'earlier', 'base_commit_sha' => 'other', 'start_commit_sha' => 'start'],
+        ['id' => 6, 'head_commit_sha' => 'earlier', 'base_commit_sha' => 'base', 'start_commit_sha' => 'other'],
+        ['id' => 8, 'head_commit_sha' => 'earlier', 'base_commit_sha' => 'base', 'start_commit_sha' => 'start'],
+    ];
 
     private const array FILES = [
         ['old_path' => 'src/B.php', 'new_path' => 'src/B.php', 'diff' => "@@ -1 +1 @@\n-x\n+y\n"],
@@ -415,6 +425,35 @@ final class GitLabSourceTest extends TestCase
 
         $error = $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 12), body: 'Why?', onDone: $done));
         $this->assertSame('400 line_code (/diffs: timeout)', $error, 'the numbers were a guess');
+    }
+
+    /** Whichever it was that could not be read, the numbers were a guess, and the refusal says so. */
+    public function testAVersionThatCannotBeReadIsSaidWithTheRefusal(): void
+    {
+        $refusal = '{"message":"400 line_code"}';
+        $source = $this->source();
+        $review = $this->loaded($source);
+        $earlier = new Review($review->kind, $review->id, $review->title, baseSha: 'base', headSha: 'earlier', startSha: 'start');
+        $gone = new Review($review->kind, $review->id, $review->title, baseSha: 'base', headSha: 'gone', startSha: 'start');
+        $this->forge
+            ->answer('{"error":"timeout"}', code: 1)
+            ->answerJson(self::FILES)
+            ->answer($refusal, code: 1)
+            ->answerJson(self::VERSIONS)
+            ->answerJson(self::FILES)
+            ->answer($refusal, code: 1)
+            ->answerJson(self::VERSIONS)
+            ->answer('')
+            ->answer($refusal, code: 1);
+
+        foreach ([
+            [$review,  'timeout'],
+            [$gone,    'the merge request does not list the version you read'],
+            [$earlier, 'The server left out part of the review'],
+        ] as [$read, $why]) {
+            $error = $this->write(static fn (\Closure $done) => $source->comment($read, new Anchor('src/Moved.php', 9), body: 'Why?', onDone: $done));
+            $this->assertSame('400 line_code (/diffs: '.$why.')', $error);
+        }
     }
 
     public function testAMergeRequestAskedForByNumberIsReadWithoutLookingItUp(): void
