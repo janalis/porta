@@ -221,6 +221,7 @@ final class ChangesetLoaderTest extends TestCase
         $project = $this->repository();
         $project->write('told.php', content: "<?php\nreviewed();"); // no newline at the end, which git has a line about
         $project->write('.gitattributes', content: "told.php -diff\n");
+        $project->write('logo.png', content: "PNG\n\0\x1b[2J\n");
         $project->commitAll('base');
         $base = \trim($project->git('rev-parse', 'HEAD'));
         $project->write('a.php', content: "<?php\n2;\n");
@@ -228,10 +229,10 @@ final class ChangesetLoaderTest extends TestCase
         $head = \trim($project->git('rev-parse', 'HEAD'));
         $project->write('told.php', content: "<?php\n// mine\nother();\n");
         $on = static fn (string $path): Thread => new Thread($path, new Anchor($path, 2), [new Comment('a', 'b')]);
-        $review = static fn (string $head): Review => new Review(SourceKind::GitHub, '42', 'Theirs', [$on('a.php'), $on('told.php'), $on('gone.php')], baseSha: $base, headSha: $head);
+        $review = static fn (string $head): Review => new Review(SourceKind::GitHub, '42', 'Theirs', [$on('a.php'), $on('told.php'), $on('gone.php'), $on('logo.png')], baseSha: $base, headSha: $head);
 
         [$changeset] = $this->load($this->loader($project), review: $review($head));
-        $this->assertSame(['told.php' => ['<?php', 'reviewed();']], $changeset?->texts);
+        $this->assertSame(['logo.png' => [], 'told.php' => ['<?php', 'reviewed();']], $changeset?->texts);
         \assert(null !== $changeset, description: 'just read');
         $files = ThreadContext::files($project->dir, $changeset, [$on('told.php'), $on('gone.php')]);
         $this->assertSame(['<?php', 'reviewed();'], \array_map(static fn (DiffLine $line): string => $line->text, $files[0]->diff->hunks[0]->lines));

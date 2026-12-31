@@ -637,6 +637,16 @@ final class GitHubReviewE2eTest extends TestCase
                     $this->awaitToast($ide, message: 'Another review is shown now, and this line is not one of its lines');
                     $this->assertSame([], $this->writes());
 
+                    // Refused, and back where they were meant for: a place chosen there begins another comment.
+                    $view->follow();
+                    Probe::invoke($view, 'comment', 'src/A.php', null, Probe::get($view, property: 'store')->review->threads[0]);
+                    $this->assertSame('', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text());
+                    $tui->handleInput('Three?');
+                    $view->openOn(new Target(TargetKind::Local));
+                    $this->await(static fn (): bool => true === Probe::get($view, property: 'changeset')?->live, what: 'the local changes');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->assertSame('Three?', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text());
+
                     // Refused, the words are still there for the place chosen next.
                     Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 2), null);
                     $this->assertSame('Three?', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text());

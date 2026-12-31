@@ -92,11 +92,11 @@ final class SourcesTest extends TestCase
     /** By which a review that fails to load is told from another one's. */
     public function testEachSourceNamesTheReviewItReads(): void
     {
-        foreach (['gitlab.com', 'github.com'] as $host) {
+        foreach (['gitlab gitlab.com' => 'gitlab.com', 'github github.com' => 'github.com'] as $named => $host) {
             $sources = $this->sources('git@'.$host.':g/app.git');
-            $this->assertStringStartsWith($host.' g/app ', (string) $this->resolve($sources)?->key());
+            $this->assertStringStartsWith($named.' g/app ', (string) $this->resolve($sources)?->key());
             $sources->pull = 42;
-            $this->assertSame($host.' g/app #42', $this->resolve($sources)?->key());
+            $this->assertSame($named.' g/app #42', $this->resolve($sources)?->key());
         }
         $this->settings['provider'] = 'local';
         $this->assertSame('local', $this->resolve($this->sources())?->key());

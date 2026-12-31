@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Porta\GitPlugin\Process\GitProcessRunner;
 use Porta\ReviewPlugin\Forge\RemoteUrl;
 use Porta\ReviewPlugin\Forge\RepoFacts;
+use Porta\ReviewPlugin\Model\SourceKind;
 use Porta\Tests\Support\GitBinary;
 use Porta\Tests\Support\PumpsLoop;
 use Porta\Tests\Support\TempProject;
@@ -84,6 +85,9 @@ final class RepoFactsTest extends TestCase
     {
         $facts = new RepoFacts('topic', RemoteUrl::parse('git@github.com:acme/app.git'));
 
-        $this->assertSame(['github.com acme/app topic', 'github.com acme/app #42'], [$facts->reviewKey(null), $facts->reviewKey(42)]);
+        $this->assertSame(['github github.com acme/app topic', 'gitlab github.com acme/app #42'], [
+            $facts->reviewKey(SourceKind::GitHub, number: null),
+            $facts->reviewKey(SourceKind::GitLab, number: 42),
+        ]);
     }
 }

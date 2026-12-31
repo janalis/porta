@@ -172,7 +172,9 @@ final class ChangesetLoader
             foreach (0 === $code ? DiffParser::parse($raw) : [] as $file) {
                 // All but git's word on a last line that does not end.
                 $lines = \array_filter($file->diff->hunks[0]->lines ?? [], static fn (DiffLine $line): bool => '+' === $line->origin);
-                $texts[$file->path] = \array_values(\array_map(static fn (DiffLine $line): string => $line->text, $lines));
+                $text = \array_values(\array_map(static fn (DiffLine $line): string => $line->text, $lines));
+                // A picture has no lines to show, and its bytes would be the terminal's to obey.
+                $texts[$file->path] = \array_any($text, static fn (string $line): bool => \str_contains($line, "\0")) ? [] : $text;
             }
             self::found($settle, $with($texts));
         });

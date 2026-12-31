@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Porta\ReviewPlugin\Forge;
 
 use Porta\GitPlugin\Process\GitProcessRunner;
+use Porta\ReviewPlugin\Model\SourceKind;
 
 /**
  * What finding the branch's review takes from git: the branch the review was
@@ -23,9 +24,9 @@ final readonly class RepoFacts
     ) {}
 
     /** Names the pull or merge request asked for by number, or else the branch's own. */
-    public function reviewKey(?int $number): string
+    public function reviewKey(SourceKind $forge, ?int $number): string
     {
-        return \implode(' ', [(string) $this->remote?->host, (string) $this->remote?->path, null === $number ? $this->branch : '#'.$number]);
+        return \implode(' ', [$forge->value, (string) $this->remote?->host, (string) $this->remote?->path, null === $number ? $this->branch : '#'.$number]);
     }
 
     /** @param \Closure(?self): void $onDone null outside a repository, or in one with no commit */
