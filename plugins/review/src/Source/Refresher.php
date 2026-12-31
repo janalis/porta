@@ -85,7 +85,11 @@ final class Refresher
         });
     }
 
-    /** Not over a load still running: that would drop it, and one longer than the interval would never end. */
+    /**
+     * Not over a load still running: that would drop it, and one longer than the interval would never
+     * end. A request to the forge has its own timeout. A git that hangs has none, and holds this until
+     * the review is asked for again: another beside it would hang too, and a limit cuts slow ones short.
+     */
     private function pollForge(): void
     {
         if (!$this->store->loading) {

@@ -53,15 +53,11 @@ final class GitProcessRunner
      *
      * @param null|(\Closure(): ?string)|string $gitPath the configured `git` path, or a CLOSURE read per
      *                                                   call so a Settings edit applies without a restart
-     * @param null|float                        $timeout seconds before a git that hangs is ended, and answers as a
-     *                                                   failed run: for a caller that only reads. A fetch may take
-     *                                                   its time, so there is none unless asked for
      */
     public function __construct(
         private readonly string $rootDir,
         private readonly \Closure|string|null $gitPath = null,
         ?ProcessLane $lane = null,
-        private readonly ?float $timeout = null,
     ) {
         $this->lane = $lane ?? new ProcessLane();
         // file_exists, not is_dir: a linked worktree's and a submodule's .git is a
@@ -233,7 +229,7 @@ final class GitProcessRunner
         $command = $this->command($git, $args);
         $this->inTurn($args, function (\Closure $done) use ($command, $stdin, $onDone): void {
             $started = $this->lane->start(
-                new AsyncProcess($command, $this->rootDir, $stdin, env: $this->environment(), timeout: $this->timeout),
+                new AsyncProcess($command, $this->rootDir, $stdin, env: $this->environment()),
                 static function (int $code, string $out) use ($onDone, $done): void {
                     try {
                         $onDone($code, $out);
@@ -311,7 +307,7 @@ final class GitProcessRunner
         $command = $this->command($git, $args);
         $this->inTurn($args, function (\Closure $done) use ($command, $env, $onDone): void {
             $started = $this->lane->start(
-                new AsyncProcess($command, $this->rootDir, captureStderr: true, env: $this->environment($env), timeout: $this->timeout),
+                new AsyncProcess($command, $this->rootDir, captureStderr: true, env: $this->environment($env)),
                 static function (int $code, string $out, AsyncProcess $process) use ($onDone, $done): void {
                     try {
                         $onDone(Outcome::of(0 === $code), $out, $process->errorOutput());
