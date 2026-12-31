@@ -99,8 +99,8 @@ final readonly class GitLabSource implements ReviewSource
             $before,
             $page,
         ): void {
-            if (null === $answer) {
-                $onDone(null, $error);
+            if (null === $answer || !$answer->isArray()) {
+                $onDone(null, $error ?? ForgeTransport::INCOMPLETE);
 
                 return;
             }

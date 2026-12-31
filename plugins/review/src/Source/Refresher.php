@@ -60,7 +60,7 @@ final class Refresher
         }
         $seconds = ($this->seconds)();
         if ($seconds > 0) {
-            $this->forgeTimer = EventLoop::unreference(EventLoop::repeat((float) $seconds, $this->store->refresh(...)));
+            $this->forgeTimer = EventLoop::unreference(EventLoop::repeat((float) $seconds, $this->pollForge(...)));
         }
     }
 
@@ -83,6 +83,14 @@ final class Refresher
                 $this->store->refresh();
             }
         });
+    }
+
+    /** Not over a load still running: that would drop it, and one longer than the interval would never end. */
+    private function pollForge(): void
+    {
+        if (!$this->store->loading) {
+            $this->store->refresh();
+        }
     }
 
     private function pollLocal(): void

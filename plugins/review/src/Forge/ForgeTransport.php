@@ -20,6 +20,9 @@ use Porta\Support\AsyncProcess;
  */
 final readonly class ForgeTransport
 {
+    /** Why a list is not shown when one of its pages came back without it. */
+    public const string INCOMPLETE = 'The server left out part of the review';
+
     /**
      * @param \Closure(): ?string     $cli       the CLI binary, resolved per call so a Settings edit applies live; null when absent
      * @param list<string>            $tokenEnv  the environment variables a token may sit in, first found wins

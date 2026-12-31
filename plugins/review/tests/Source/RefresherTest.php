@@ -81,6 +81,25 @@ final class RefresherTest extends TestCase
         }
     }
 
+    public function testTheForgePollLeavesALoadThatIsRunningAlone(): void
+    {
+        $project = new TempProject(['a' => "x\n"]);
+        $answers = [];
+        $store = new ReviewStore(static function (\Closure $onDone) use (&$answers): void {
+            $answers[] = $onDone;
+        });
+        $refresher = new Refresher($store, new LocalReviews($project->dir), new GitProcessRunner($project->dir), static fn (): int => 1);
+
+        Probe::invoke($refresher, method: 'pollForge');
+        Probe::invoke($refresher, method: 'pollForge');
+        $this->assertCount(1, $answers, 'the first has not answered');
+
+        $answers[0](null);
+        $this->assertFalse($store->loading);
+        Probe::invoke($refresher, method: 'pollForge');
+        $this->assertCount(2, $answers);
+    }
+
     public function testOnlyAnotherBranchReloads(): void
     {
         $refresher = $this->refresher();

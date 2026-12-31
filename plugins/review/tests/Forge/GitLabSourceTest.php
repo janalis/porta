@@ -333,6 +333,14 @@ final class GitLabSourceTest extends TestCase
             ->answerJson(\array_map($note, \range(start: 1, end: 100)))
             ->answer('{"error":"timeout"}', code: 1);
         $this->assertSame([null, 'timeout'], $this->load($source), 'half of them would pass for all');
+
+        $source = $this->source();
+        $this->forge
+            ->answerJson([['iid' => 7]])
+            ->answerFixture('gitlab-merge-request.json')
+            ->answerJson(\array_map($note, \range(start: 1, end: 100)))
+            ->answer('');
+        $this->assertSame([null, 'The server left out part of the review'], $this->load($source), 'nothing is not an empty page');
     }
 
     public function testTheFileIsLookedForOnEveryPageAndAServerWithoutTheListIsStillSentTheComment(): void

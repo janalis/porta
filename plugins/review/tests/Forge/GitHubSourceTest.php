@@ -206,6 +206,20 @@ final class GitHubSourceTest extends TestCase
         );
     }
 
+    /** Not the last page: the threads after it would be missing, and nothing would say so. */
+    public function testAPageThatComesBackEmptyFailsTheLoad(): void
+    {
+        foreach (['', '{"data":{"node":null}}'] as $empty) {
+            $source = $this->source();
+            $this->forge->answerJson(self::long())->answer($empty);
+
+            $this->assertSame(
+                'The server left out part of the review',
+                $this->write(static fn (\Closure $done) => $source->load(static fn (?Review $r, ?string $e) => $done(null === $r ? $e : 'half a review'))),
+            );
+        }
+    }
+
     public function testAPageThatCannotBeReadFailsTheLoad(): void
     {
         $source = $this->source();

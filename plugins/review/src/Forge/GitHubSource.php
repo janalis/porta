@@ -209,9 +209,10 @@ final readonly class GitHubSource implements ReviewSource
         $this->graphql(
             $query,
             ['id' => $id, 'after' => (string) $page->at('pageInfo', 'endCursor')->string()],
-            fn (?Json $data, ?string $error) => null === $error && null !== $data
-                ? $this->pages($id, $type, $field, $of, $data->at('node', $field), $onFail, $onDone, $all)
-                : $onFail(null, $error),
+            function (?Json $data, ?string $error) use ($id, $type, $field, $of, $onFail, $onDone, $all): void {
+                $next = $data?->at('node', $field);
+                null !== $next && $next->isArray() ? $this->pages($id, $type, $field, $of, $next, $onFail, $onDone, $all) : $onFail(null, $error ?? ForgeTransport::INCOMPLETE);
+            },
         );
     }
 
