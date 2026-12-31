@@ -258,21 +258,30 @@ final class GitLabSourceTest extends TestCase
         yield 'not in the merge request' => ['src/Else.php', 'src/Else.php'];
     }
 
-    /** GitLab answers 400 to a line of these, whichever numbers it is given. */
+    /** GitLab answers 400 to a line of these, whichever numbers it is given: its answer is quoted here. */
     #[DataProvider('filesWithoutLines')]
     public function testWhereGitLabHasNoLinesTheCommentIsOnTheFileAndSaysTheLine(string $path, string $old): void
     {
+        $refusal = '{"message":"400 Bad request - Note {:line_code=>[\\"can\'t be blank\\", \\"must be a valid line code\\"]}"}';
         $source = $this->source();
         $review = $this->loaded($source);
-        $this->forge->answerJson(self::FILES)->answerJson([]);
-        $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor($path, 9), body: 'Why?', onDone: $done));
+        $calls = 3;
+        foreach (['Why?' => '`L9` Why?', "```php\nfoo();\n```" => "`L9`\n\n```php\nfoo();\n```"] as $body => $said) {
+            $this->forge->answerJson(self::FILES)->answer($refusal, code: 1)->answerJson([]);
+            $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, new Anchor($path, 9), $body, $done)));
 
-        $sent = $this->forge->body(4);
-        $this->assertSame("`L9`\n\nWhy?", $sent['body'] ?? null);
-        $this->assertSame(
-            ['position_type' => 'file', 'base_sha' => $review->baseSha, 'start_sha' => $review->startSha, 'head_sha' => $review->headSha, 'old_path' => $old, 'new_path' => $path],
-            $sent['position'] ?? null,
-        );
+            $this->assertSame('text', $this->forge->body($calls + 1)['position']['position_type'] ?? null, 'the line is asked for first');
+            $sent = $this->forge->body($calls + 2);
+            $this->assertSame($said, $sent['body'] ?? null);
+            $this->assertSame(
+                ['position_type' => 'file', 'base_sha' => $review->baseSha, 'start_sha' => $review->startSha, 'head_sha' => $review->headSha, 'old_path' => $old, 'new_path' => $path],
+                $sent['position'] ?? null,
+            );
+            $calls += 3;
+        }
+
+        $this->forge->answerJson(self::FILES)->answer('{"message":"403 Forbidden"}', code: 1);
+        $this->assertSame('403 Forbidden', $this->write(static fn (\Closure $done) => $source->comment($review, new Anchor($path, 9), body: 'Why?', onDone: $done)), 'any other refusal is the answer');
     }
 
     public function testEveryPageOfDiscussionsIsReadAndOneOnAFileIsAThreadOfIt(): void
@@ -283,11 +292,12 @@ final class GitLabSourceTest extends TestCase
             ->answerJson([['iid' => 7]])
             ->answerFixture('gitlab-merge-request.json')
             ->answerJson(\array_map($note, \range(start: 1, end: 100)))
-            ->answerJson([['id' => 'file', 'notes' => [['body' => 'Why move it?', 'position' => ['position_type' => 'file', 'old_path' => 'a.php', 'new_path' => 'b.php']]]]]);
+            ->answerJson([['id' => 'file', 'notes' => [['body' => 'Why move it?', 'position' => ['position_type' => 'file', 'old_path' => 'a.php', 'new_path' => 'b.php', 'head_sha' => 'earlier']]]]]);
         [$review] = $this->load($source);
         $this->assertCount(100, $review->conversation ?? []);
         $anchor = $review?->threads[0]->anchor;
-        $this->assertSame(['b.php', 1, Side::New], [$anchor?->path, $anchor?->line, $anchor?->side]);
+        $this->assertSame(['b.php', 1, Side::New, true], [$anchor?->path, $anchor?->line, $anchor?->side, $anchor?->wholeFile]);
+        $this->assertFalse($review?->threads[0]->outdated, 'it has no line to have lost');
 
         $source = $this->source();
         $this->forge

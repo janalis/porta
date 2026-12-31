@@ -99,7 +99,11 @@ final class EditorPublisher
             $document = DiffDocument::parse($diff);
             $placed = [];
             foreach ($threads as $thread) {
-                $line = $thread->outdated ? null : $document->lineNow($thread->anchor->line);
+                $line = match (true) {
+                    $thread->anchor->wholeFile => 1,
+                    $thread->outdated => null,
+                    default => $document->lineNow($thread->anchor->line),
+                };
                 if (null !== $line) {
                     $placed[$line - 1][] = $thread;
                 }

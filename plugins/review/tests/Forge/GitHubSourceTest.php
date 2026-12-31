@@ -126,7 +126,11 @@ final class GitHubSourceTest extends TestCase
         $review = $this->load($source);
 
         $this->assertSame(['kept', 'file'], \array_map(static fn (Thread $t): string => $t->id, $review->threads ?? []));
-        $this->assertSame([1, false], [$review?->threads[1]->anchor->line, $review?->threads[1]->outdated], 'one on the whole file is on its first line');
+        $this->assertSame(
+            [true, 1, false],
+            [$review?->threads[1]->anchor->wholeFile, $review?->threads[1]->anchor->line, $review?->threads[1]->outdated],
+            'one on the whole file is on its first line',
+        );
         $this->assertSame([], $review?->conversation, 'no comments connection: no conversation');
     }
 

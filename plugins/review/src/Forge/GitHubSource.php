@@ -142,8 +142,8 @@ final readonly class GitHubSource implements ReviewSource
         $threads = [];
         foreach ($pr->at('reviewThreads', 'nodes')->list() as $node) {
             $comments = self::comments($node->at('comments', 'nodes'));
-            // One on the whole file has no line: the first, which is where a reader starts.
-            $current = 'FILE' === $node->at('subjectType')->string() ? 1 : $node->at('line')->int();
+            $wholeFile = 'FILE' === $node->at('subjectType')->string();
+            $current = $wholeFile ? 1 : $node->at('line')->int();
             $line = $current ?? $node->at('originalLine')->int();
             $path = $node->at('path')->string();
             if ([] === $comments || null === $path || null === $line) {
@@ -151,7 +151,7 @@ final readonly class GitHubSource implements ReviewSource
             }
             $threads[] = new Thread(
                 (string) $node->at('id')->string(),
-                new Anchor($path, $line, 'LEFT' === $node->at('diffSide')->string() ? Side::Old : Side::New),
+                new Anchor($path, $line, 'LEFT' === $node->at('diffSide')->string() ? Side::Old : Side::New, wholeFile: $wholeFile),
                 $comments,
                 $node->at('isResolved')->isTrue(),
                 // An outdated thread has no line in the current diff: GitHub answers `line: null`.

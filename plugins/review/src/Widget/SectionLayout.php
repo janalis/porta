@@ -218,7 +218,7 @@ final readonly class SectionLayout
                 $thread->outdated => $this->translator->trans('outdated'),
                 default => '',
             };
-            $head = Glyphs::COMMENT.' L'.$thread->anchor->line.('' === $state ? '' : '  '.$state);
+            $head = Glyphs::COMMENT.' '.($thread->anchor->wholeFile ? $this->translator->trans('File') : 'L'.$thread->anchor->line).('' === $state ? '' : '  '.$state);
             $rows[] = new ReviewRow(RowKind::Talk, '    <hunk>'.MarkupParser::escape($head).'</>', $thread);
             foreach ($thread->comments as $comment) {
                 \array_push($rows, ...$this->comment($comment, $thread, '    '.Glyphs::MD_ALERT_BAR.' '));

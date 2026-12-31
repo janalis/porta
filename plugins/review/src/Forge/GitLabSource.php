@@ -125,27 +125,29 @@ final readonly class GitLabSource implements ReviewSource
     #[\Override]
     public function comment(Review $review, Anchor $anchor, string $body, \Closure $onDone): void
     {
-        $this->diffOf($review, $anchor, function (?Json $file, bool $listed) use ($review, $anchor, $body, $onDone): void {
-            // A line GitLab has in no diff, of a file only renamed or not in the merge request, it
-            // refuses, whatever its numbers. It takes the file, and the line is then said in words.
-            $whole = $listed && (null === $file || self::hasNoDiff($file));
+        $this->diffOf($review, $anchor, function (?Json $file) use ($review, $anchor, $body, $onDone): void {
             $position = [
-                'position_type' => $whole ? 'file' : 'text',
                 'base_sha' => (string) $review->baseSha,
                 'start_sha' => (string) $review->startSha,
                 'head_sha' => (string) $review->headSha,
                 'old_path' => $file?->at('old_path')->string() ?? $anchor->path,
                 'new_path' => $file?->at('new_path')->string() ?? $anchor->path,
-                ...($whole ? [] : self::lines($anchor, $file)),
             ];
-            $this->send('POST', $this->mr($review).'/discussions', ['body' => $whole ? '`L'.$anchor->line."`\n\n".$body : $body, 'position' => $position], $onDone);
+            $path = $this->mr($review).'/discussions';
+            $onLine = ['body' => $body, 'position' => ['position_type' => 'text', ...$position, ...self::lines($anchor, $file)]];
+            // A line it has in no diff — of a file only renamed, or not in the merge request — GitLab
+            // refuses, whatever its numbers. It takes the file, and the line is then said in words.
+            $onFile = ['body' => self::saying($anchor->line, $body), 'position' => ['position_type' => 'file', ...$position]];
+            $this->send('POST', $path, $onLine, fn (?string $error) => \str_contains((string) $error, 'line_code') ? $this->send('POST', $path, $onFile, $onDone) : $onDone($error));
         });
     }
 
-    /** Whether $file has no line that changed — and not that GitLab left them out, the file being large. */
-    private static function hasNoDiff(Json $file): bool
+    /** $body, after the line it is about: before its first words, or above what Markdown wants at a line's start. */
+    private static function saying(int $line, string $body): string
     {
-        return '' === $file->at('diff')->string() && !$file->at('too_large')->isTrue() && !$file->at('collapsed')->isTrue();
+        $block = 1 === \preg_match('/^(\s|```|~~~|[>#|*+-]|\d+[.)])/', $body);
+
+        return '`L'.$line.'`'.($block ? "\n\n" : ' ').$body;
     }
 
     /**
@@ -154,7 +156,7 @@ final readonly class GitLabSource implements ReviewSource
      * the changed ones, or GitLab would not say — before 15.7 it has no such
      * list. Whether the note will do without is then GitLab's to say.
      *
-     * @param \Closure(?Json, bool): void $onDone the file, and whether there was a list to look in
+     * @param \Closure(?Json): void $onDone
      */
     private function diffOf(Review $review, Anchor $anchor, \Closure $onDone, int $page = 1): void
     {
@@ -171,7 +173,7 @@ final readonly class GitLabSource implements ReviewSource
                 $found ??= \array_find($files, static fn (Json $file): bool => $anchor->path === $file->at('old_path')->string());
             }
             if (null !== $found || \count($files) < self::PER_PAGE) {
-                $onDone($found, null !== $answer);
+                $onDone($found);
 
                 return;
             }
@@ -251,8 +253,8 @@ final readonly class GitLabSource implements ReviewSource
                 $anchor,
                 $comments,
                 $notes[0]->at('resolved')->isTrue(),
-                // Written against an earlier head: the line it names is the old diff's.
-                null !== $head && ($position->at('head_sha')->string() ?? $head) !== $head,
+                // Written against an earlier head: the line it names is the old diff's. The file is still the file.
+                !$anchor->wholeFile && null !== $head && ($position->at('head_sha')->string() ?? $head) !== $head,
             );
         }
         \usort($conversation, static fn (Comment $a, Comment $b): int => $a->createdAt <=> $b->createdAt);
@@ -273,12 +275,12 @@ final readonly class GitLabSource implements ReviewSource
 
     private static function anchor(Json $position): ?Anchor
     {
-        // One on the whole file has no line: the first, which is where a reader starts.
-        $new = 'file' === $position->at('position_type')->string() ? 1 : $position->at('new_line')->int();
+        $wholeFile = 'file' === $position->at('position_type')->string();
+        $new = $wholeFile ? 1 : $position->at('new_line')->int();
         $line = $new ?? $position->at('old_line')->int();
         $path = null !== $new ? $position->at('new_path')->string() : $position->at('old_path')->string();
 
-        return null !== $path && null !== $line ? new Anchor($path, $line, null !== $new ? Side::New : Side::Old) : null;
+        return null !== $path && null !== $line ? new Anchor($path, $line, null !== $new ? Side::New : Side::Old, wholeFile: $wholeFile) : null;
     }
 
     private static function note(Json $note): Comment

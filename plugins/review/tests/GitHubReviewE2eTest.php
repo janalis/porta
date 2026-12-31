@@ -218,6 +218,35 @@ final class GitHubReviewE2eTest extends TestCase
         );
     }
 
+    /** A comment on the whole file is on its first line, though that line is not the reviewed one any more. */
+    public function testTheEditorKeepsACommentOnTheWholeFile(): void
+    {
+        $project = $this->project();
+        $review = $this->pullRequest([['PRRT_file', 1, false, [['bob', 'Split this file?']]]]);
+        $review['data']['repository']['pullRequests']['nodes'][0]['reviewThreads']['nodes'][0] = [
+            ...$review['data']['repository']['pullRequests']['nodes'][0]['reviewThreads']['nodes'][0],
+            'subjectType' => 'FILE',
+            'line' => null,
+            'originalLine' => null,
+        ];
+        $this->forge->route('query(', $review);
+        $project->write('src/A.php', content: "<?php // mine\n");
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    $marks = static fn (): array => Widgets::editor($tui)->decorations->commentMarks;
+                    $this->await(static fn (): bool => [] !== $marks(), what: 'the gutter mark');
+                    $this->assertSame([0 => 'bob: Split this file?'], $marks());
+                    Services::resolve($ide, CommandRegistry::class)->run('review:open');
+                    $this->awaitPainted($tui, $terminal, needle: '✎ File');
+                },
+            ],
+        );
+    }
+
     public function testRepliesResolvesCommentsAndTheConversationGoToGitHub(): void
     {
         $project = $this->project();
