@@ -107,6 +107,16 @@ final class ReviewToolsTest extends TestCase
         }
     }
 
+    public function testAReviewThatCouldNotBeReadAgainIsNotPassedOffAsFresh(): void
+    {
+        $this->load(self::review());
+        $this->store->refresh();
+        $this->source->answer(null, error: 'The network is down');
+
+        $this->assertInstanceOf(Review::class, $this->store->review, 'the screen keeps it');
+        $this->refused('threads', [], says: 'The network is down');
+    }
+
     public function testAThreadOnTheWholeFileHasNoLine(): void
     {
         $this->load(new Review(SourceKind::GitHub, '1', 't', [new Thread('f', new Anchor('a.php', 1, wholeFile: true), [new Comment('a', 'Split it?', '')])], []));
@@ -335,6 +345,11 @@ final class ReviewToolsTest extends TestCase
         $slow = new class implements ReviewSource {
             /** @var list<\Closure(?string): void> */
             public array $waiting = [];
+
+            public function key(): string
+            {
+                return 'slow';
+            }
 
             public function load(\Closure $onDone): void
             {

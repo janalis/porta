@@ -592,6 +592,19 @@ final class GitHubReviewE2eTest extends TestCase
                     $this->assertInstanceOf(ReviewViewController::class, $view);
                     $view->follow();
                     $reload();
+                    $target = static fn (): array => [
+                        Probe::get($view, property: 'target')->review,
+                        Probe::get($view, property: 'target')->anchor->line,
+                        Probe::get($view, property: 'target')->onDisk,
+                    ];
+
+                    // Another shown while git looks for the line: what it finds is not a line of that one.
+                    $tui->handleInput("\x1b[13;5u");
+                    $view->openOn(new Target(TargetKind::Local));
+                    $this->awaitToast($ide, message: 'This would go to a new local review now — send it again to do that');
+                    $this->assertSame(['', 5, true], $target());
+                    $view->follow();
+
                     $tui->handleInput("\x1b[13;5u");
                     $this->awaitToast($ide, message: 'This would go to PR #12 now — send it again to do that');
                     $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:4');
@@ -623,6 +636,12 @@ final class GitHubReviewE2eTest extends TestCase
                     $tui->handleInput("\x1b[13;5u");
                     $this->awaitToast($ide, message: 'Another review is shown now, and this line is not one of its lines');
                     $this->assertSame([], $this->writes());
+
+                    // Refused, the words are still there for the place chosen next.
+                    Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 2), null);
+                    $this->assertSame('Three?', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text());
+                    Probe::invoke($view, 'comment', 'src/A.php', new Anchor('src/A.php', 3), null);
+                    $this->assertSame('', Widgets::byId($tui, id: 'review-reply', class: ReplyBoxWidget::class)->text(), 'once');
 
                     // The pull request has loaded and its files have not: what is on the pane is still the file on disk.
                     $view->follow();
@@ -660,6 +679,7 @@ final class GitHubReviewE2eTest extends TestCase
                     $tui->handleInput("\x1b[13;5u");
                     $this->awaitToast($ide, message: 'The network is down');
                     $this->assertSame([[], []], [$this->writes(), (array) \glob($project->path('.porta/reviews/*'))]);
+                    $this->assertNotSame([], Widgets::editor($tui)->decorations->commentMarks, 'nor out of the editor');
                 },
             ],
         );

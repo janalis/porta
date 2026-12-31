@@ -6,6 +6,7 @@ namespace Porta\ReviewPlugin\Tests\Forge;
 
 use PHPUnit\Framework\TestCase;
 use Porta\GitPlugin\Process\GitProcessRunner;
+use Porta\ReviewPlugin\Forge\RemoteUrl;
 use Porta\ReviewPlugin\Forge\RepoFacts;
 use Porta\Tests\Support\GitBinary;
 use Porta\Tests\Support\PumpsLoop;
@@ -77,5 +78,12 @@ final class RepoFactsTest extends TestCase
 
         $this->assertSame(['', 'acme/app', 'origin'], [$facts?->branch, $facts?->remote?->path, $facts?->remoteName]);
         $this->assertNull($this->facts(new TempProject()), 'outside a repository there is nothing to ask');
+    }
+
+    public function testAReviewIsNamedByItsNumberOrElseItsBranch(): void
+    {
+        $facts = new RepoFacts('topic', RemoteUrl::parse('git@github.com:acme/app.git'));
+
+        $this->assertSame(['github.com acme/app topic', 'github.com acme/app #42'], [$facts->reviewKey(null), $facts->reviewKey(42)]);
     }
 }

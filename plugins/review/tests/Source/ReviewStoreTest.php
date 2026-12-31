@@ -70,6 +70,28 @@ final class ReviewStoreTest extends TestCase
         $this->assertSame([null, 'Bad credentials'], [$store->review, $store->error]);
     }
 
+    public function testAReviewThatFailsToLoadAgainIsKeptAndAnotherIsNot(): void
+    {
+        $store = $this->store();
+        $store->refresh();
+        \array_shift($this->resolving)($this->source);
+        $this->source->answer(self::review());
+
+        $again = new StubSource();
+        $store->refresh();
+        \array_shift($this->resolving)($again);
+        $again->answer(null, error: 'The network is down');
+        $this->assertSame(['r', 'The network is down'], [$store->review?->title, $store->error]);
+        $store->act(static fn (ReviewSource $s, Review $r, \Closure $done) => $s->converse($r, body: 'hi', onDone: $done), static function (): void {});
+        $this->assertSame(['converse: hi'], $again->writes, 'it can still be written to');
+
+        $other = new StubSource();
+        $other->key = 'another branch';
+        \array_shift($this->resolving)($other);
+        $other->answer(null, error: 'The network is down');
+        $this->assertNull($store->review, 'the review of the branch before is not this one\'s');
+    }
+
     public function testAnOvertakenLoadIsDroppedWhenItAnswers(): void
     {
         $store = $this->store();

@@ -65,8 +65,8 @@ final class ReviewViewController implements ContributedView
 
     private ?Changeset $changeset = null;
 
-    /** The review last read, which stays on screen while a refresh fails. */
-    private ?Review $kept = null;
+    /** What is written in the box was refused where it was meant for: it stays for the next place chosen. */
+    private bool $homeless = false;
 
     /** Why the files are missing, once reading them failed. */
     private ?string $error = null;
@@ -330,18 +330,11 @@ final class ReviewViewController implements ContributedView
     /** The review shown: none beside a range that was asked for, which no review is of. */
     private function review(): ?Review
     {
-        return $this->asked->isRange() ? null : $this->current();
-    }
-
-    /** The branch's review; the one last read while it cannot be read again. */
-    private function current(): ?Review
-    {
-        return $this->store->review ?? (null === $this->store->error ? null : $this->kept);
+        return $this->asked->isRange() ? null : $this->store->review;
     }
 
     private function storeChanged(): void
     {
-        $this->kept = $this->current();
         // A reply to a thread the reload took away has nowhere to go any more —
         // unless the reload failed, or the reply is being typed: the keys would
         // land on the files mid-word. Sending it then says what is wrong.
@@ -522,7 +515,8 @@ final class ReviewViewController implements ContributedView
             $this->back = $from;
         }
         $this->target = $target;
-        $this->reply->target($label);
+        $this->homeless ? $this->reply->retarget($label) : $this->reply->target($label);
+        $this->homeless = false;
         $this->services->host->focus($this->reply);
     }
 
@@ -544,13 +538,14 @@ final class ReviewViewController implements ContributedView
             $this->services->host->focus($this->back);
         }
         $this->target = null;
+        $this->homeless = false;
         $this->reply->target('');
     }
 
     /** The review a comment goes to as things are; null when it would start one, as it does beside local changes asked for by name. */
     public function addressed(): ?Review
     {
-        return TargetKind::Local === $this->asked->kind ? null : $this->current();
+        return TargetKind::Local === $this->asked->kind ? null : $this->store->review;
     }
 
     /** Whether a line there is one of the file on disk: of a local review, or of one still to start. */
@@ -574,7 +569,7 @@ final class ReviewViewController implements ContributedView
     private function heldBack(ReplyTarget $target): bool
     {
         // The review could not be read just now: what is written waits for it.
-        $why = '' !== $target->review && null === $this->store->review ? $this->store->error : null;
+        $why = '' === $target->review ? null : $this->store->error;
         $moved = $this->destination() !== $target->review;
         match (true) {
             null !== $why => $this->api->notify($why, ToastSeverity::Error, seconds: 6.0),
@@ -593,20 +588,30 @@ final class ReviewViewController implements ContributedView
     private function retarget(ReplyTarget $target): void
     {
         $anchor = $target->anchor ?? $target->thread?->anchor;
+        $review = $this->addressed();
         match (true) {
             null === $anchor, $target->onDisk && $this->onDisk() => $this->sendsTo($target->of($this->destination())),
-            $target->onDisk && Side::New === $anchor->side => $this->publisher->reviewedLine($this->addressed(), $anchor->path, $anchor->line, function (?int $line, string $why) use (
+            $target->onDisk && Side::New === $anchor->side => $this->publisher->reviewedLine($review, $anchor->path, $anchor->line, function (?int $line, string $why) use (
                 $target,
                 $anchor,
+                $review,
             ): void {
                 match (true) {
                     $target !== $this->target => null, // the box has moved on
-                    null === $line => $this->api->notify($why, ToastSeverity::Error, seconds: 6.0),
+                    // Another review, or another commit of it, came while git was asked: the line is not one of its.
+                    [$review?->label(), $review?->headSha] !== [$this->addressed()?->label(), $this->addressed()?->headSha] => $this->retarget($target),
+                    null === $line => $this->refuse($why),
                     default => $this->sendsTo(ReplyTarget::line(new Anchor($anchor->path, $line, lineText: $anchor->lineText), $this->destination(), onDisk: false)),
                 };
             }),
-            default => $this->api->notify($this->api->trans('Another review is shown now, and this line is not one of its lines'), ToastSeverity::Error, seconds: 6.0),
+            default => $this->refuse($this->api->trans('Another review is shown now, and this line is not one of its lines')),
         };
+    }
+
+    private function refuse(string $why): void
+    {
+        $this->homeless = true;
+        $this->api->notify($why, ToastSeverity::Error, seconds: 6.0);
     }
 
     /**
@@ -616,6 +621,7 @@ final class ReviewViewController implements ContributedView
     private function sendsTo(ReplyTarget $target): void
     {
         $this->target = $target;
+        $this->homeless = false;
         if (null !== $target->anchor) {
             $this->reply->retarget($this->onLine($target->anchor));
         }

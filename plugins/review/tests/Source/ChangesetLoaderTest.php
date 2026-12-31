@@ -219,7 +219,8 @@ final class ChangesetLoaderTest extends TestCase
     public function testTheFilesAForgeReviewTalksAboutAreReadFromItsCommit(): void
     {
         $project = $this->repository();
-        $project->write('told.php', content: "<?php\nreviewed();\n");
+        $project->write('told.php', content: "<?php\nreviewed();"); // no newline at the end, which git has a line about
+        $project->write('.gitattributes', content: "told.php -diff\n");
         $project->commitAll('base');
         $base = \trim($project->git('rev-parse', 'HEAD'));
         $project->write('a.php', content: "<?php\n2;\n");

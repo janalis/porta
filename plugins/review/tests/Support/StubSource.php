@@ -27,6 +27,14 @@ final class StubSource implements ReviewSource
     /** Whether a comment is said to have gone on the whole file. */
     public bool $onFile = false;
 
+    /** What {@see key()} answers. */
+    public string $key = 'stub';
+
+    public function key(): string
+    {
+        return $this->key;
+    }
+
     public function load(\Closure $onDone): void
     {
         $this->pending[] = $onDone;

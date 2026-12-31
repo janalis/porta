@@ -27,6 +27,12 @@ final readonly class LocalSource implements ReviewSource
     ) {}
 
     #[\Override]
+    public function key(): string
+    {
+        return 'local';
+    }
+
+    #[\Override]
     public function load(\Closure $onDone): void
     {
         $ids = $this->reviews->ids();

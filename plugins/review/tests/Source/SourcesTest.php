@@ -89,6 +89,19 @@ final class SourcesTest extends TestCase
         $this->assertNull($this->resolve($this->sources()), 'no remote at all');
     }
 
+    /** By which a review that fails to load is told from another one's. */
+    public function testEachSourceNamesTheReviewItReads(): void
+    {
+        foreach (['gitlab.com', 'github.com'] as $host) {
+            $sources = $this->sources('git@'.$host.':g/app.git');
+            $this->assertStringStartsWith($host.' g/app ', (string) $this->resolve($sources)?->key());
+            $sources->pull = 42;
+            $this->assertSame($host.' g/app #42', $this->resolve($sources)?->key());
+        }
+        $this->settings['provider'] = 'local';
+        $this->assertSame('local', $this->resolve($this->sources())?->key());
+    }
+
     public function testSelfHostedForgesAreNamedAndAProviderPinsOne(): void
     {
         $this->settings['hosts'] = ' ghe.corp.com = GitHub , =x, git.corp.com=gitlab';

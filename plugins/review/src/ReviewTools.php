@@ -204,7 +204,8 @@ final readonly class ReviewTools
                 throw new \RuntimeException(\sprintf('The review is still loading after %gs — ask again later', $this->loadTimeout));
             }
         }
-        if (null !== $this->store->review) {
+        // One that could not be read again is for the screen: an agent would take it for fresh.
+        if (null !== $this->store->review && null === $this->store->error) {
             return $this->store->review;
         }
 

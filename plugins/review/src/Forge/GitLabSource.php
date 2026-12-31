@@ -38,6 +38,12 @@ final readonly class GitLabSource implements ReviewSource
     ) {}
 
     #[\Override]
+    public function key(): string
+    {
+        return $this->facts->reviewKey($this->number);
+    }
+
+    #[\Override]
     public function load(\Closure $onDone): void
     {
         $remote = $this->facts->remote;

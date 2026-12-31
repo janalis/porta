@@ -22,6 +22,12 @@ final readonly class RepoFacts
         public string $remoteName = 'origin',
     ) {}
 
+    /** Names the pull or merge request asked for by number, or else the branch's own. */
+    public function reviewKey(?int $number): string
+    {
+        return \implode(' ', [(string) $this->remote?->host, (string) $this->remote?->path, null === $number ? $this->branch : '#'.$number]);
+    }
+
     /** @param \Closure(?self): void $onDone null outside a repository, or in one with no commit */
     public static function read(GitProcessRunner $git, \Closure $onDone): void
     {

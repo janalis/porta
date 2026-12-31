@@ -18,6 +18,9 @@ use Porta\ReviewPlugin\Model\Thread;
  */
 interface ReviewSource
 {
+    /** Names the review it reads, whatever became of it: one that fails to load is still the one shown before when this is the same. */
+    public function key(): string;
+
     /**
      * Find the current branch's review and read it whole.
      *

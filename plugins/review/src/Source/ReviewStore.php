@@ -20,6 +20,7 @@ use Porta\ReviewPlugin\Model\Review;
  */
 final class ReviewStore
 {
+    /** The review last read. It stays when reading the same one again fails: {@see $error} then says that it is not fresh. */
     public private(set) ?Review $review = null;
 
     /** Why the last load failed, for the view to say; null after a success. */
@@ -111,8 +112,10 @@ final class ReviewStore
 
     private function settle(?ReviewSource $source, ?Review $review, ?string $error): void
     {
+        // Another branch's, or another asked for by number, is not what failed to load.
+        $same = null !== $error && $source?->key() === $this->source?->key();
+        $this->review = $same ? $this->review : $review;
         $this->source = $source;
-        $this->review = $review;
         $this->error = $error;
         $this->loading = false;
         $this->changed();

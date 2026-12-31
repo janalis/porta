@@ -162,14 +162,17 @@ final class ChangesetLoader
 
             return;
         }
-        // Against nothing, every line of them is there, and one git call reads them all.
-        $this->git->runStatus(['diff', ...DiffParser::OPTIONS, '--end-of-options', UntrustedConfig::EMPTY_TREE, $head, '--', ...$paths], static function (int $code, string $raw) use (
+        // Against nothing, every line of them is there, and one git call reads them all: those too
+        // that .gitattributes says are not to be diffed.
+        $this->git->runStatus(['diff', '--text', ...DiffParser::OPTIONS, '--end-of-options', UntrustedConfig::EMPTY_TREE, $head, '--', ...$paths], static function (int $code, string $raw) use (
             $settle,
             $with,
         ): void {
             $texts = [];
             foreach (0 === $code ? DiffParser::parse($raw) : [] as $file) {
-                $texts[$file->path] = \array_map(static fn (DiffLine $line): string => $line->text, $file->diff->hunks[0]->lines ?? []);
+                // All but git's word on a last line that does not end.
+                $lines = \array_filter($file->diff->hunks[0]->lines ?? [], static fn (DiffLine $line): bool => '+' === $line->origin);
+                $texts[$file->path] = \array_values(\array_map(static fn (DiffLine $line): string => $line->text, $lines));
             }
             self::found($settle, $with($texts));
         });
