@@ -274,7 +274,14 @@ final class GitLabSourceTest extends TestCase
             'Été' => '`L9` Été',
         ] as $body => $said) {
             $this->forge->answerJson(self::FILES)->answer($refusal, code: 1)->answerJson([]);
-            $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, new Anchor($path, 9), $body, $done)));
+            $onFile = null;
+            $this->assertNull($this->write(static function (\Closure $done) use ($source, $review, $path, $body, &$onFile): void {
+                $source->comment($review, new Anchor($path, 9), $body, static function (?string $error, bool $wholeFile = false) use ($done, &$onFile): void {
+                    $onFile = $wholeFile;
+                    $done($error);
+                });
+            }));
+            $this->assertTrue($onFile, 'and says that is where it went');
 
             $this->assertSame('text', $this->forge->body($calls + 1)['position']['position_type'] ?? null, 'the line is asked for first');
             $sent = $this->forge->body($calls + 2);

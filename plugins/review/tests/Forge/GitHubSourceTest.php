@@ -307,7 +307,17 @@ final class GitHubSourceTest extends TestCase
         $review = $this->load($source);
         \assert(null !== $review, description: 'the fixture is a review');
 
-        $this->assertNull($this->write(static fn (\Closure $done) => $source->comment($review, new Anchor('src/A.php', 28), body: 'Why?', onDone: $done)));
+        $onFile = null;
+        $this->assertNull($this->write(static function (\Closure $done) use ($source, $review, &$onFile): void {
+            $source->comment($review, new Anchor('src/A.php', 28), body: 'Why?', onDone: static function (
+                ?string $error,
+                bool $wholeFile = false,
+            ) use ($done, &$onFile): void {
+                $onFile = $wholeFile;
+                $done($error);
+            });
+        }));
+        $this->assertTrue($onFile, 'and says that is where it went');
         $this->assertSame(28, $this->forge->body(1)['line'] ?? null, 'the line is asked for first');
         $this->assertSame(['body' => '`L28` Why?', 'commit_id' => $review->headSha, 'path' => 'src/A.php', 'subject_type' => 'file'], $this->forge->body(2));
     }

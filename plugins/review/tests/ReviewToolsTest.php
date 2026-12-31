@@ -241,6 +241,13 @@ final class ReviewToolsTest extends TestCase
         $this->assertSame('Commented on src/Cart.php:3', $this->callTool($this->api, id: 'comment', arguments: ['path' => 'src/Cart.php', 'line' => 3, 'body' => 'Why?']));
         $this->assertSame(['comment src/Cart.php:3: Why?'], $this->source->writes);
 
+        $this->source->answer(self::review());
+        $this->source->onFile = true;
+        $this->assertSame(
+            'Commented on the whole of src/Cart.php, naming line 3: '.self::review()->label().' takes no comment on that line',
+            $this->callTool($this->api, id: 'comment', arguments: ['path' => 'src/Cart.php', 'line' => 3, 'body' => 'Why?']),
+        );
+
         $this->refused('comment', ['path' => 'src/Cart.php', 'line' => 0, 'body' => 'x'], says: 'line is a positive integer');
         $this->refused('comment', ['path' => 'src/Cart.php', 'line' => '3', 'body' => 'x'], says: 'line is a positive integer');
     }

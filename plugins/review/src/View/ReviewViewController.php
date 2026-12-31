@@ -569,7 +569,9 @@ final class ReviewViewController implements ContributedView
         if ($this->heldBack($target)) {
             return;
         }
-        $sent = function (?string $error) use ($body, $target): void {
+        /** @var bool $onFile written by the answer, below */
+        $onFile = false;
+        $sent = function (?string $error) use ($body, $target, &$onFile): void {
             if (null !== $error) {
                 $this->api->notify($error, ToastSeverity::Error, seconds: 6.0);
 
@@ -580,7 +582,7 @@ final class ReviewViewController implements ContributedView
             if ($target === $this->target && '' === $this->reply->text()) {
                 $this->dropTarget();
             }
-            $this->api->notify($this->api->trans('Sent'), ToastSeverity::Success);
+            $this->api->notify($this->api->trans($onFile ? 'Sent on the whole file: this line takes no comment' : 'Sent'), ToastSeverity::Success);
         };
         if (null === $this->addressed()) {
             $error = $this->newReview->start($target->anchor, $body);
@@ -592,10 +594,13 @@ final class ReviewViewController implements ContributedView
 
             return;
         }
-        $this->store->act(static function (ReviewSource $source, Review $review, \Closure $done) use ($target, $body): void {
+        $this->store->act(static function (ReviewSource $source, Review $review, \Closure $done) use ($target, $body, &$onFile): void {
             match (true) {
                 null !== $target->thread => $source->reply($review, $target->thread, $body, $done),
-                null !== $target->anchor => $source->comment($review, $target->anchor, $body, $done),
+                null !== $target->anchor => $source->comment($review, $target->anchor, $body, static function (?string $error, bool $wholeFile = false) use ($done, &$onFile): void {
+                    $onFile = $wholeFile;
+                    $done($error);
+                }),
                 default => $source->converse($review, $body, $done),
             };
         }, $sent);

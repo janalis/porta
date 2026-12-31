@@ -262,6 +262,10 @@
         <source>Reply to %author% on %path%</source>
         <target>Responder a %author% en %path%</target>
       </trans-unit>
+      <trans-unit id="68">
+        <source>Sent on the whole file: this line takes no comment</source>
+        <target>Enviado sobre el archivo completo: esta línea no admite comentarios</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

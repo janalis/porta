@@ -32,7 +32,11 @@ interface ReviewSource
     // @mago-expect lint:no-boolean-flag-parameter -- the bool IS the request: resolved or not.
     public function setResolved(Review $review, Thread $thread, bool $resolved, \Closure $onDone): void;
 
-    /** @param \Closure(?string): void $onDone */
+    /**
+     * On the line, or on the whole file where the forge takes none on that line.
+     *
+     * @param \Closure(?string, bool=): void $onDone null on success, and whether it went on the whole file
+     */
     public function comment(Review $review, Anchor $anchor, string $body, \Closure $onDone): void;
 
     /** @param \Closure(?string): void $onDone */

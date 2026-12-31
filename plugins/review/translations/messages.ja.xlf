@@ -262,6 +262,10 @@
         <source>Reply to %author% on %path%</source>
         <target>%path% の %author% に返信</target>
       </trans-unit>
+      <trans-unit id="68">
+        <source>Sent on the whole file: this line takes no comment</source>
+        <target>ファイル全体へのコメントとして送信しました：この行にはコメントできません</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

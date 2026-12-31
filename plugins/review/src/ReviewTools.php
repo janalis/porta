@@ -66,7 +66,7 @@ final readonly class ReviewTools
         );
         $this->api->registerTool(
             'comment',
-            description: 'Start a conversation on a line of the current review: a project-relative path and a 1-based line of the file as it is now, matched to the reviewed commit\'s.',
+            description: 'Start a conversation on a line of the current review: a project-relative path and a 1-based line of the file as it is now, matched to the reviewed commit\'s. Where the forge takes none on that line it goes on the whole file, and the answer says so.',
             inputSchema: [
                 'type' => 'object',
                 'properties' => ['path' => ['type' => 'string'], 'line' => ['type' => 'integer', 'minimum' => 1], 'body' => ['type' => 'string']],
@@ -157,7 +157,8 @@ final readonly class ReviewTools
         }
         $review = $this->review();
         $reviewed = $this->reviewedLine($review, $path, $line);
-        $this->write(static function (ReviewSource $source, Review $now, \Closure $done) use ($review, $path, $reviewed, $body): void {
+        $onFile = false;
+        $this->write(static function (ReviewSource $source, Review $now, \Closure $done) use ($review, $path, $reviewed, $body, &$onFile): void {
             // Another review, or another commit of it, may have come while git was asked: the line is not one of its.
             if ([$review->label(), $review->headSha] !== [$now->label(), $now->headSha]) {
                 $changed = 'The review changed meanwhile — read the file and comment again';
@@ -165,8 +166,14 @@ final readonly class ReviewTools
 
                 return;
             }
-            $source->comment($now, new Anchor($path, $reviewed), $body, $done);
+            $source->comment($now, new Anchor($path, $reviewed), $body, static function (?string $error, bool $wholeFile = false) use ($done, &$onFile): void {
+                $onFile = $wholeFile;
+                $done($error);
+            });
         });
+        if ($onFile) {
+            return \sprintf('Commented on the whole of %s, naming line %d: %s takes no comment on that line', $path, $reviewed, $review->label());
+        }
 
         return $line === $reviewed
             ? \sprintf('Commented on %s:%d', $path, $line)

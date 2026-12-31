@@ -262,6 +262,10 @@
         <source>Reply to %author% on %path%</source>
         <target>השב ל־%author% על %path%</target>
       </trans-unit>
+      <trans-unit id="68">
+        <source>Sent on the whole file: this line takes no comment</source>
+        <target>נשלח על הקובץ כולו: לא ניתן להגיב על שורה זו</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

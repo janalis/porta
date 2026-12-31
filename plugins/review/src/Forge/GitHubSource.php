@@ -106,6 +106,7 @@ final readonly class GitHubSource implements ReviewSource
         $path = \sprintf('repos/%s/pulls/%s/comments', $remote->path, $review->id);
         $on = ['commit_id' => (string) $review->headSha, 'path' => $anchor->path];
         $onLine = ['body' => $body, ...$on, 'line' => $anchor->line, 'side' => Side::Old === $anchor->side ? 'LEFT' : 'RIGHT'];
+        $wholeFile = true;
         $onFile = ['body' => $anchor->onFile($body), ...$on, 'subject_type' => 'file'];
         $this->transport->request('POST', $path, $onLine, fn (?Json $answer, ?string $error) => match (true) {
             // It takes no comment at all there: the line is not what was wrong.
@@ -116,7 +117,7 @@ final readonly class GitHubSource implements ReviewSource
                 'POST',
                 $path,
                 $onFile,
-                static fn (?Json $answer, ?string $error) => $onDone($error),
+                static fn (?Json $answer, ?string $error) => $onDone($error, $wholeFile),
             ),
             default => $onDone($error),
         });

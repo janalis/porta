@@ -558,6 +558,30 @@ final class GitHubReviewE2eTest extends TestCase
         );
     }
 
+    public function testACommentThatGoesOnTheFileInsteadSaysSo(): void
+    {
+        $project = $this->project();
+        $this->forge->route('"line":4', ['message' => 'Validation Failed', 'errors' => [['field' => 'pull_request_review_thread.line', 'message' => 'could not be resolved']]]);
+
+        $this->runIde(
+            $project,
+            $project->path('src/A.php'),
+            [
+                200 => function (Tui $tui, VirtualTerminal $terminal, Ide $ide): void {
+                    $this->await(static fn (): bool => [] !== Widgets::editor($tui)->decorations->commentMarks, what: 'the review loaded');
+                    Widgets::editor($tui)->jumpTo(4, utf16Col: 0);
+                    Services::resolve($ide, CommandRegistry::class)->run('review:comment_line');
+                    $this->awaitPainted($tui, $terminal, needle: 'New comment on src/A.php:4');
+                    $tui->handleInput('Three?');
+                    $tui->handleInput("\x1b[13;5u");
+                    $this->awaitToast($ide, message: 'Sent on the whole file: this line takes no comment');
+                    $sent = \array_find($this->forge->calls(), static fn (array $call): bool => \str_contains($call['stdin'], '"subject_type":"file"'));
+                    $this->assertStringContainsString('`L4` Three?', $sent['stdin'] ?? '');
+                },
+            ],
+        );
+    }
+
     /** The forge numbers the lines of the commit under review, the editor those of the file on disk. */
     public function testACommentFromTheEditorNamesTheReviewedCommitsLine(): void
     {

@@ -137,6 +137,7 @@ final readonly class GitLabSource implements ReviewSource
             $onLine = ['body' => $body, 'position' => ['position_type' => 'text', ...$position, ...self::lines($anchor, $file)]];
             // A line it has in no diff — of a file only renamed, or not in the merge request — GitLab
             // refuses, whatever its numbers. It takes the file, and the line is then said in words.
+            $wholeFile = true;
             $onFile = ['body' => $anchor->onFile($body), 'position' => ['position_type' => 'file', ...$position]];
             $this->send('POST', $path, $onLine, fn (?string $error) => match (true) {
                 !\str_contains((string) $error, 'line_code') => $onDone($error),
@@ -145,7 +146,7 @@ final readonly class GitLabSource implements ReviewSource
                 // The file no longer has a removed line, so its number would name another. And one with a
                 // diff has a place for each: refused, the review is older than the merge request.
                 Side::Old === $anchor->side, '' !== (string) $file?->at('diff')->string() => $onDone($error),
-                default => $this->send('POST', $path, $onFile, $onDone),
+                default => $this->send('POST', $path, $onFile, static fn (?string $error) => $onDone($error, $wholeFile)),
             });
         });
     }

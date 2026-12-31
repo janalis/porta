@@ -24,6 +24,9 @@ final class StubSource implements ReviewSource
 
     public ?string $writeError = null;
 
+    /** Whether a comment is said to have gone on the whole file. */
+    public bool $onFile = false;
+
     public function load(\Closure $onDone): void
     {
         $this->pending[] = $onDone;
@@ -52,7 +55,7 @@ final class StubSource implements ReviewSource
     public function comment(Review $review, Anchor $anchor, string $body, \Closure $onDone): void
     {
         $this->writes[] = "comment {$anchor->path}:{$anchor->line}: {$body}";
-        $onDone($this->writeError);
+        $onDone($this->writeError, $this->onFile);
     }
 
     public function converse(Review $review, string $body, \Closure $onDone): void
