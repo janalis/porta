@@ -1,10 +1,12 @@
 # Every source the static PHP is built from, at one version: static-php-cli fetches each
 # project's latest release, or a branch's head, unless told otherwise, and FrankenPHP 1.13.6
 # coming out broke a build that php-sources.lock had pinned to 1.13.5. One source per line:
-# <static-php-cli source name> <URL>. Each file's name must differ: they share one folder.
+# <static-php-cli source name> <URL> [<the same file elsewhere>...]. Each source's file name must
+# differ: they share one folder. The first URL that answers is used, and the lock holds its bytes.
+# ftp.gnu.org did not answer a GitHub runner on 2027-01-01, and v0.2.6's packages were not built.
 # Changing one means recording the lock again (desktop/verify-sources.sh says how).
 micro https://github.com/static-php/phpmicro/archive/fb6d497b6f4cf138ee3851a30c905d64b7b19aed.tar.gz
-libiconv https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.1.tar.gz
+libiconv https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.1.tar.gz https://ftpmirror.gnu.org/libiconv/libiconv-1.19.1.tar.gz https://mirrors.kernel.org/gnu/libiconv/libiconv-1.19.1.tar.gz
 xz https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz
 zlib https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
 libxml2 https://github.com/GNOME/libxml2/archive/refs/tags/v2.15.4.tar.gz

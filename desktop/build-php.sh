@@ -33,11 +33,21 @@ chmod +x spc
 duplicates=$(awk '!/^#/ && NF { n = split($2, part, "/"); print part[n] }' "$here/php-sources.pins" | sort | uniq -d)
 [ -z "$duplicates" ] || { echo "build-php: two pinned sources share a file name: $duplicates" >&2; exit 2; }
 set --
-while read -r name url; do
+while read -r name url mirrors; do
     case $name in '' | '#'*) continue ;; esac
+    # static-php-cli takes one URL a source: of several, the first that answers.
+    if [ -n "$mirrors" ]; then
+        for candidate in $url $mirrors; do
+            if curl -fsSIL --connect-timeout 20 --max-time 60 -o /dev/null "$candidate"; then
+                url=$candidate
+                break
+            fi
+            echo "build-php: $candidate did not answer" >&2
+        done
+    fi
     set -- "$@" "--custom-url=$name:$url"
 done < "$here/php-sources.pins"
-./spc download --with-php="$version" --for-extensions="$extensions" "$@"
+./spc download --retry=3 --with-php="$version" --for-extensions="$extensions" "$@"
 "$here/verify-sources.sh" downloads "$here/php-sources.lock"
 # No phpmicro patches: they serve the micro SAPI, never built here, and static-php-cli 2.8.5's
 # fail to apply to PHP 8.6 (its 8.6 set is only on the unreleased v3 branch).
