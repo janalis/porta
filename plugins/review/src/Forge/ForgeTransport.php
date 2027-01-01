@@ -49,7 +49,9 @@ final readonly class ForgeTransport
         $json = null === $body ? null : \json_encode($body, \JSON_THROW_ON_ERROR | \JSON_INVALID_UTF8_SUBSTITUTE | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE);
         $cli = ($this->cli)();
         if (null !== $cli) {
-            $command = [$cli, 'api', '--method', $method, $path, '--hostname', $this->host];
+            // Both refuse a port in `--hostname` ("invalid hostname"), and take one from their environment.
+            $ported = \str_contains($this->host, ':');
+            $command = [$cli, 'api', '--method', $method, $path, ...($ported ? [] : ['--hostname', $this->host])];
             if (null !== $json) {
                 // The type named, because `glab api --input -` sends none and
                 // GitLab refuses the body ("content-type '' is not supported").
@@ -58,7 +60,7 @@ final readonly class ForgeTransport
                 $command[] = '--header';
                 $command[] = 'Content-Type: application/json';
             }
-            $this->run($command, $json, $onDone);
+            $this->run($command, $json, $onDone, $ported ? ['GH_HOST' => $this->host, 'GITLAB_HOST' => $this->host] : []);
 
             return;
         }
@@ -87,11 +89,12 @@ final readonly class ForgeTransport
     /**
      * @param list<string>                   $command
      * @param \Closure(?Json, ?string): void $onDone
+     * @param array<string, string>          $extra   what this command's environment has besides
      */
-    private function run(array $command, ?string $stdin, \Closure $onDone): void
+    private function run(array $command, ?string $stdin, \Closure $onDone, array $extra = []): void
     {
         /** @var array<string, string> $env */
-        $env = \array_merge(\getenv(), ['GH_PROMPT_DISABLED' => '1', 'GLAB_NO_PROMPT' => '1', 'NO_COLOR' => '1', 'CLICOLOR' => '0', 'GH_PAGER' => '', 'PAGER' => 'cat']);
+        $env = \array_merge(\getenv(), ['GH_PROMPT_DISABLED' => '1', 'GLAB_NO_PROMPT' => '1', 'NO_COLOR' => '1', 'CLICOLOR' => '0', 'GH_PAGER' => '', 'PAGER' => 'cat'], $extra);
         $started = $this->lane->start(
             new AsyncProcess($command, $this->root, $stdin, captureStderr: true, env: $env, timeout: AsyncProcess::INTERACTIVE_TOOL_TIMEOUT),
             static function (int $code, string $out, AsyncProcess $process) use ($onDone): void {

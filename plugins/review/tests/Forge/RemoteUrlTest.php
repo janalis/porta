@@ -30,6 +30,15 @@ final class RemoteUrlTest extends TestCase
         $this->assertSame([$host, $path, $owner, $name], [$remote->host, $remote->path, $remote->owner(), $remote->name()]);
     }
 
+    public function testOnlyAnHttpRemotesPortIsTheWebServers(): void
+    {
+        $web = static fn (string $url): ?string => RemoteUrl::parse($url)?->web;
+
+        $this->assertSame('git.corp.com:8443', $web('https://me:12@Git.corp.com:8443/g/app.git'));
+        $this->assertSame('git.corp.com', $web('https://me:12@git.corp.com/g/app.git'));
+        $this->assertSame('git.corp.com', $web('ssh://git@git.corp.com:2222/g/app.git'));
+    }
+
     /** @return iterable<string, array{string}> */
     public static function notForges(): iterable
     {

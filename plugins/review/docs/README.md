@@ -28,7 +28,10 @@ The plugin looks for the review of the **current branch**:
 `github.com` and `gitlab.com` are recognised on their own. For anything else,
 name the host in the `hosts` setting — the forge's token goes to that host, so
 Porta never guesses one from its name:
-`ghe.corp.com=github, git.corp.com=gitlab`. The `provider` setting pins one
+`ghe.corp.com=github, git.corp.com=gitlab`. A forge whose web address has a
+port is named with it, `git.corp.com:8443=gitlab`, whatever port an SSH remote
+uses. Of two on one host, an HTTPS remote's port tells which; an SSH remote takes
+the first named. The `provider` setting pins one
 source instead of choosing — the forge, not the host: a token still goes only
 to one of those.
 

@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Review:** a forge whose web address has a port can be reviewed: name it with
+  the port in `hosts`, `git.corp.com:8443=gitlab`. The port was dropped.
+
 ## [0.2.6] - 2027-01-01
 
 ### Added

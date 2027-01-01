@@ -22,7 +22,8 @@ use Porta\ReviewPlugin\Model\SourceKind;
  * agent writing one is the thing happening right now — and otherwise asks the
  * forge the branch's remote lives on. The host decides the forge: github.com
  * and gitlab.com are known, anything else is named in `hosts`
- * (`git.corp.com=gitlab, ghe.corp.com=github`).
+ * (`git.corp.com:8443=gitlab, ghe.corp.com=github`) — with its port when the
+ * web server has one of its own, which an SSH remote could not say.
  */
 final class Sources
 {
@@ -67,7 +68,7 @@ final class Sources
             // A pinned provider picks the forge, never the host: the token
             // still goes only to github.com, gitlab.com or a host named in
             // `hosts` — a global pin must not follow any repository's remote.
-            $forge = null === $remote ? null : $this->forgeOf($remote->host);
+            [$forge, $host] = null === $remote ? [null, ''] : $this->forgeOf($remote);
             $pinned = SourceKind::Local === $provider ? null : $provider;
             $kind = null === $forge ? null : $pinned ?? $forge;
             $onDone(match (true) {
@@ -76,45 +77,53 @@ final class Sources
                 '' === $facts->branch
                     && null === $this->pull, // a detached HEAD: no branch, no review of it
                     => null,
-                SourceKind::GitHub === $kind => new GitHubSource($facts, $this->github($remote), $this->pull),
-                SourceKind::GitLab === $kind => new GitLabSource($facts, $this->gitlab($remote), $this->pull),
+                SourceKind::GitHub === $kind => new GitHubSource($facts, $this->github($host), $this->pull),
+                SourceKind::GitLab === $kind => new GitLabSource($facts, $this->gitlab($host), $this->pull),
                 default => null,
             });
         });
     }
 
-    private function forgeOf(string $host): ?SourceKind
+    /** @return array{?SourceKind, string} the forge, and its web server as `hosts` names it: with its port, if it has one */
+    private function forgeOf(RemoteUrl $remote): array
     {
+        $host = $remote->host;
+        $named = [];
         foreach (\explode(',', (string) ($this->setting)('hosts')) as $pair) {
             $parts = \explode('=', $pair, limit: 2);
             $name = \strtolower(\trim($parts[0]));
-            if ('' !== $name && $name === $host) {
-                return SourceKind::tryFrom(\strtolower(\trim($parts[1] ?? '')));
+            if ('' !== $name && \preg_replace('/:\d+$/', replacement: '', subject: $name) === $host) {
+                $named[$name] ??= [SourceKind::tryFrom(\strtolower(\trim($parts[1] ?? ''))), $name];
             }
         }
 
-        return match (true) {
-            'github.com' === $host => SourceKind::GitHub,
-            // Never a substring match: the remote is the repository's to name,
-            // and `gitlab.attacker.tld` would be handed the user's GITLAB_TOKEN.
-            'gitlab.com' === $host => SourceKind::GitLab,
-            default => null,
-        };
+        // Two forges may share a host: the one on the remote's own port, else the first.
+        return (
+            $named[$remote->web]
+            ?? \array_first($named)
+            ?? match (true) {
+                'github.com' === $host => [SourceKind::GitHub, $host],
+                // Never a substring match: the remote is the repository's to name,
+                // and `gitlab.attacker.tld` would be handed the user's GITLAB_TOKEN.
+                'gitlab.com' === $host => [SourceKind::GitLab, $host],
+                default => [null, $host],
+            }
+        );
     }
 
-    private function github(RemoteUrl $remote): ForgeTransport
+    private function github(string $host): ForgeTransport
     {
-        $public = 'github.com' === $remote->host;
+        $public = 'github.com' === $host;
 
         return new ForgeTransport(
             $this->root,
-            $remote->host,
+            $host,
             fn (): ?string => $this->binary('ghBinary', name: 'gh'),
             $public ? ['GH_TOKEN', 'GITHUB_TOKEN'] : ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'],
             static fn (string $path): string => match (true) {
                 $public => 'https://api.github.com/'.$path,
-                'graphql' === $path => 'https://'.$remote->host.'/api/graphql',
-                default => 'https://'.$remote->host.'/api/v3/'.$path,
+                'graphql' === $path => 'https://'.$host.'/api/graphql',
+                default => 'https://'.$host.'/api/v3/'.$path,
             },
             static fn (#[\SensitiveParameter] string $token): string => 'Authorization: Bearer '.$token,
             $this->lane,
@@ -122,14 +131,14 @@ final class Sources
         );
     }
 
-    private function gitlab(RemoteUrl $remote): ForgeTransport
+    private function gitlab(string $host): ForgeTransport
     {
         return new ForgeTransport(
             $this->root,
-            $remote->host,
+            $host,
             fn (): ?string => $this->binary('glabBinary', name: 'glab'),
             ['GITLAB_TOKEN'],
-            static fn (string $path): string => 'https://'.$remote->host.'/api/v4/'.$path,
+            static fn (string $path): string => 'https://'.$host.'/api/v4/'.$path,
             static fn (#[\SensitiveParameter] string $token): string => 'PRIVATE-TOKEN: '.$token,
             $this->lane,
             'glab',

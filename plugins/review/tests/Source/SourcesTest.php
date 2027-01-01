@@ -151,6 +151,48 @@ final class SourcesTest extends TestCase
         $this->assertSame(['github.com', 'ghe.corp.com', 'gitlab.com'], $hosts, 'each forge asked on its own host');
     }
 
+    /** `gh` and `glab` refuse a port in `--hostname`; and an SSH remote has its own, or none. */
+    public function testAForgeNamedWithItsPortIsAskedOnIt(): void
+    {
+        $forge = new FakeForge();
+        $bin = $forge->dir->path('bin');
+        \mkdir($bin);
+        \symlink(FakeForge::SCRIPT, $bin.'/curl');
+        \putenv('PATH='.$bin.':'.\PORTA_TEST_PRISTINE_PATH);
+        \putenv('GITLAB_TOKEN=gl-token');
+        $forge->answerJson([])->answerJson([])->answerJson([])->answerJson([])->answerJson([]);
+        $this->settings['hosts'] = 'git.corp.com:8443=gitlab, git.corp.com:9443=gitlab, ghe.corp.com:8443=github';
+        $this->settings['ghBinary'] = FakeForge::SCRIPT;
+        $ask = function (string $remote, string $glab): void {
+            $this->settings['glabBinary'] = $glab;
+            $done = false;
+            $this->resolve($this->sources($remote))?->load(static function () use (&$done): void {
+                $done = true;
+            });
+            $this->await(static function () use (&$done): bool {
+                return $done;
+            }, what: 'the answer');
+        };
+
+        try {
+            $ask('https://git.corp.com:8443/g/app.git', FakeForge::SCRIPT);
+            $ask('ssh://git@git.corp.com:2222/g/app.git', FakeForge::SCRIPT);
+            $ask('git@git.corp.com:g/app.git', glab: '');
+            $ask('git@ghe.corp.com:g/app.git', glab: '');
+            $ask('https://git.corp.com:9443/g/app.git', FakeForge::SCRIPT);
+        } finally {
+            \putenv('GITLAB_TOKEN');
+        }
+
+        $calls = $forge->calls();
+        foreach ([0 => 'git.corp.com:8443', 1 => 'git.corp.com:8443', 3 => 'ghe.corp.com:8443', 4 => 'git.corp.com:9443'] as $i => $host) {
+            $this->assertSame($host.' '.$host, $calls[$i]['host']);
+            $this->assertNotContains('--hostname', $calls[$i]['argv']);
+        }
+        $this->assertStringContainsString('url = "https://git.corp.com:8443/api/v4/projects/', $calls[2]['stdin']);
+        $this->assertNull($this->resolve($this->sources('git@git.corp.com.evil.tld:g/app.git')), 'a longer name is another host');
+    }
+
     public function testWithNoCliTheTokenAndTheApiUrlFollowTheHost(): void
     {
         $forge = new FakeForge();

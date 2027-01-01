@@ -17,6 +17,8 @@ final readonly class RemoteUrl
     private function __construct(
         public string $host,
         public string $path,
+        /** The host, with the port an http(s) remote gives: the web server's own. Another scheme's port is not. */
+        public string $web,
     ) {}
 
     public static function parse(string $url): ?self
@@ -26,7 +28,11 @@ final readonly class RemoteUrl
         if (1 === \preg_match('#^(?:https?|ssh|git)://(?:[^@/]+@)?([^/:]+)(?::\d+)?/(.+)$#i', $url, $m) || 1 === \preg_match('#^(?:[^@/]+@)?([^/:]+):(?!/)(.+)$#', $url, $m)) {
             $path = \trim(\preg_replace('#\.git$#', replacement: '', subject: \trim($m[2], characters: '/')) ?? '', characters: '/');
 
-            return \str_contains($path, '/') ? new self(\strtolower($m[1]), $path) : null;
+            $host = \strtolower($m[1]);
+            $port = [];
+            $web = 1 === \preg_match('#^https?://[^/]*(:\d+)/#i', $url, $port) ? $host.$port[1] : $host;
+
+            return \str_contains($path, '/') ? new self($host, $path, $web) : null;
         }
 
         return null;

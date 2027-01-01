@@ -2,7 +2,8 @@
 <?php
 
 // A forge CLI (`gh`, `glab`) or `curl`, faked for the tests: every call is
-// logged to $FAKE_FORGE_DIR/calls.jsonl as {argv, stdin}, and answered from
+// logged to $FAKE_FORGE_DIR/calls.jsonl as {argv, stdin, name, host} — host being
+// $GH_HOST and $GITLAB_HOST — and answered from
 // the queue $FAKE_FORGE_DIR/<n>.out — stdout — with <n>.code as its exit code
 // (0 when absent) and <n>.err as its stderr. <n> counts the calls from 1.
 // With $FAKE_FORGE_DIR/routes.json — {"needle": "file"} — a call whose argv or
@@ -11,7 +12,7 @@
 
 $dir = (string) getenv('FAKE_FORGE_DIR');
 $stdin = stream_get_contents(STDIN);
-file_put_contents($dir.'/calls.jsonl', json_encode(['argv' => array_slice($argv, 1), 'stdin' => $stdin, 'name' => basename($argv[0])])."\n", FILE_APPEND);
+file_put_contents($dir.'/calls.jsonl', json_encode(['argv' => array_slice($argv, 1), 'stdin' => $stdin, 'name' => basename($argv[0]), 'host' => getenv('GH_HOST').' '.getenv('GITLAB_HOST')])."\n", FILE_APPEND);
 $n = count(file($dir.'/calls.jsonl'));
 $routes = is_file("$dir/routes.json") ? json_decode(file_get_contents("$dir/routes.json"), true) : [];
 foreach (array_reverse($routes) as $needle => $file) {

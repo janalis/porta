@@ -66,13 +66,13 @@ final class FakeForge
         return $this->answer((string) \file_get_contents(__DIR__.'/../fixtures/'.$name));
     }
 
-    /** @return list<array{argv: list<string>, stdin: string, name: string}> */
+    /** @return list<array{argv: list<string>, stdin: string, name: string, host: string}> */
     public function calls(): array
     {
         $log = $this->dir->path('calls.jsonl');
         $calls = [];
         foreach (\is_file($log) ? (array) \file($log, \FILE_IGNORE_NEW_LINES) : [] as $line) {
-            /** @var array{argv: list<string>, stdin: string, name: string} $call */
+            /** @var array{argv: list<string>, stdin: string, name: string, host: string} $call */
             $call = \json_decode((string) $line, associative: true, flags: \JSON_THROW_ON_ERROR);
             $calls[] = $call;
         }
