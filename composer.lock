@@ -6276,26 +6276,22 @@
         },
         {
             "name": "systemsdk/phpcpd",
-            "version": "v9.2.0",
+            "version": "v9.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/systemsdk/phpcpd.git",
-                "reference": "07634cef619cf0afa2ded185915ffa954b77c871"
+                "reference": "d4acd108f6c00296b966efae6366b8562726d024"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/systemsdk/phpcpd/zipball/07634cef619cf0afa2ded185915ffa954b77c871",
-                "reference": "07634cef619cf0afa2ded185915ffa954b77c871",
+                "url": "https://api.github.com/repos/systemsdk/phpcpd/zipball/d4acd108f6c00296b966efae6366b8562726d024",
+                "reference": "d4acd108f6c00296b966efae6366b8562726d024",
                 "shasum": ""
             },
             "require": {
                 "ext-dom": "*",
                 "ext-mbstring": "*",
-                "php": ">=8.4",
-                "phpunit/php-file-iterator": "^7.0",
-                "phpunit/php-timer": "^9.0",
-                "sebastian/cli-parser": "^5.0",
-                "sebastian/version": "^7.0"
+                "php": ">=8.4"
             },
             "require-dev": {
                 "bamarni/composer-bin-plugin": "^1.9",
@@ -6325,7 +6321,7 @@
             },
             "notification-url": "https://packagist.org/downloads/",
             "license": [
-                "BSD-3-Clause"
+                "(BSD-3-Clause AND Apache-2.0)"
             ],
             "authors": [
                 {
@@ -6350,7 +6346,7 @@
             ],
             "support": {
                 "issues": "https://github.com/systemsdk/phpcpd/issues",
-                "source": "https://github.com/systemsdk/phpcpd/tree/v9.2.0"
+                "source": "https://github.com/systemsdk/phpcpd/tree/v9.3.0"
             },
             "funding": [
                 {
@@ -6366,7 +6362,7 @@
                     "type": "wayforpay"
                 }
             ],
-            "time": "2026-10-18T23:32:13+00:00"
+            "time": "2026-12-13T20:58:22+00:00"
         },
         {
             "name": "thecodingmachine/safe",
