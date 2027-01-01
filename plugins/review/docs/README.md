@@ -30,8 +30,11 @@ name the host in the `hosts` setting — the forge's token goes to that host, so
 Porta never guesses one from its name:
 `ghe.corp.com=github, git.corp.com=gitlab`. A forge whose web address has a
 port is named with it, `git.corp.com:8443=gitlab`, whatever port an SSH remote
-uses. Of two on one host, an HTTPS remote's port tells which; an SSH remote takes
-the first named. The `provider` setting pins one
+uses. Of several on one host, an HTTPS remote's port tells which; an SSH remote takes
+the one named without a port, else the first. `glab` must be logged in with that
+port, `glab auth login --hostname git.corp.com:8443`; after a login with
+`--api-host`, name the host without it. `gh` has no login for a port: set
+`GH_ENTERPRISE_TOKEN`. The `provider` setting pins one
 source instead of choosing — the forge, not the host: a token still goes only
 to one of those.
 

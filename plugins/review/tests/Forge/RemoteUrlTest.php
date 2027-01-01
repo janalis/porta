@@ -36,7 +36,11 @@ final class RemoteUrlTest extends TestCase
 
         $this->assertSame('git.corp.com:8443', $web('https://me:12@Git.corp.com:8443/g/app.git'));
         $this->assertSame('git.corp.com', $web('https://me:12@git.corp.com/g/app.git'));
-        $this->assertSame('git.corp.com', $web('ssh://git@git.corp.com:2222/g/app.git'));
+        $this->assertSame('git.corp.com', $web('https://git.corp.com:443/g/app.git'));
+        $this->assertSame('git.corp.com', $web('http://git.corp.com:80/g/app.git'));
+        $this->assertSame('git.corp.com:80', $web('https://git.corp.com:80/g/app.git'));
+        $this->assertNull($web('ssh://git@git.corp.com:2222/g/app.git'));
+        $this->assertNull($web('git@git.corp.com:g/app.git'));
     }
 
     /** @return iterable<string, array{string}> */

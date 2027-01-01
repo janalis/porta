@@ -17,8 +17,8 @@ final readonly class RemoteUrl
     private function __construct(
         public string $host,
         public string $path,
-        /** The host, with the port an http(s) remote gives: the web server's own. Another scheme's port is not. */
-        public string $web,
+        /** The web server an http(s) remote names: the host, with its port unless that is the usual one. Null for another scheme, whose port says nothing of it. */
+        public ?string $web,
     ) {}
 
     public static function parse(string $url): ?self
@@ -30,7 +30,11 @@ final readonly class RemoteUrl
 
             $host = \strtolower($m[1]);
             $port = [];
-            $web = 1 === \preg_match('#^https?://[^/]*(:\d+)/#i', $url, $port) ? $host.$port[1] : $host;
+            $web = match (true) {
+                1 !== \preg_match('#^https?://#i', $url) => null,
+                1 === \preg_match('#^https?://[^/]*(:\d+)/#i', $url, $port) && 1 !== \preg_match('#^(?:https://[^/]*:443|http://[^/]*:80)/#i', $url) => $host.$port[1],
+                default => $host,
+            };
 
             return \str_contains($path, '/') ? new self($host, $path, $web) : null;
         }

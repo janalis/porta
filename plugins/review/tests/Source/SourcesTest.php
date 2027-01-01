@@ -193,6 +193,23 @@ final class SourcesTest extends TestCase
         $this->assertNull($this->resolve($this->sources('git@git.corp.com.evil.tld:g/app.git')), 'a longer name is another host');
     }
 
+    /** Each by its key, which names the server that is asked. */
+    public function testOfForgesOnOneHostTheRemoteSaysWhichWhenItCan(): void
+    {
+        $asked = fn (string $remote): ?string => \explode(' ', (string) $this->resolve($this->sources($remote))?->key())[1] ?? null;
+        $ssh = 'ssh://git@git.corp.com:2222/g/app.git';
+        $this->settings['hosts'] = 'git.corp.com:8443=gitlab, git.corp.com:9443=gitlab';
+        $this->assertSame('git.corp.com:9443', $asked('https://git.corp.com:9443/g/app.git'));
+        $this->assertNull($asked('https://git.corp.com/g/app.git'), 'a server nobody named');
+        $this->assertNull($asked('https://git.corp.com:7443/g/app.git'), 'nor this one');
+        $this->assertSame('git.corp.com:8443', $asked($ssh), 'the first, which an SSH remote cannot tell from the other');
+
+        $this->settings['hosts'] .= ', git.corp.com:443=github';
+        $this->assertSame('git.corp.com', $asked('https://git.corp.com:443/g/app.git'), 'the usual port is none');
+        $this->assertSame('git.corp.com', $asked($ssh), 'the one on the usual port');
+        $this->assertSame('git.corp.com', $asked('https://git.corp.com:7443/g/app.git'), 'named without a port: whatever the remote says');
+    }
+
     public function testWithNoCliTheTokenAndTheApiUrlFollowTheHost(): void
     {
         $forge = new FakeForge();

@@ -91,16 +91,18 @@ final class Sources
         $named = [];
         foreach (\explode(',', (string) ($this->setting)('hosts')) as $pair) {
             $parts = \explode('=', $pair, limit: 2);
-            $name = \strtolower(\trim($parts[0]));
+            $name = \preg_replace('/:443$/', replacement: '', subject: \strtolower(\trim($parts[0])));
             if ('' !== $name && \preg_replace('/:\d+$/', replacement: '', subject: $name) === $host) {
                 $named[$name] ??= [SourceKind::tryFrom(\strtolower(\trim($parts[1] ?? ''))), $name];
             }
         }
 
-        // Two forges may share a host: the one on the remote's own port, else the first.
+        // Forges may share a host. An http(s) remote says which one, and is never sent to another
+        // port's; any other remote cannot, and has the one named without a port, else the first.
         return (
-            $named[$remote->web]
-            ?? \array_first($named)
+            $named[$remote->web ?? $host]
+            ?? $named[$host]
+            ?? (null === $remote->web ? \array_first($named) : null)
             ?? match (true) {
                 'github.com' === $host => [SourceKind::GitHub, $host],
                 // Never a substring match: the remote is the repository's to name,

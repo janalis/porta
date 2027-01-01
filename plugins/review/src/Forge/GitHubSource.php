@@ -38,7 +38,7 @@ final readonly class GitHubSource implements ReviewSource
     #[\Override]
     public function key(): string
     {
-        return $this->facts->reviewKey(SourceKind::GitHub, $this->number);
+        return $this->facts->reviewKey(SourceKind::GitHub, $this->transport->host, $this->number);
     }
 
     #[\Override]

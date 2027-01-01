@@ -23,10 +23,10 @@ final readonly class RepoFacts
         public string $remoteName = 'origin',
     ) {}
 
-    /** Names the pull or merge request asked for by number, or else the branch's own. */
-    public function reviewKey(SourceKind $forge, ?int $number): string
+    /** Names the pull or merge request asked for by number, or else the branch's own, on the $host that is asked. */
+    public function reviewKey(SourceKind $forge, string $host, ?int $number): string
     {
-        return \implode(' ', [$forge->value, (string) $this->remote?->web, (string) $this->remote?->path, null === $number ? $this->branch : '#'.$number]);
+        return \implode(' ', [$forge->value, $host, (string) $this->remote?->path, null === $number ? $this->branch : '#'.$number]);
     }
 
     /** @param \Closure(?self): void $onDone null outside a repository, or in one with no commit */

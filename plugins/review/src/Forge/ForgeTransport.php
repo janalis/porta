@@ -31,7 +31,7 @@ final readonly class ForgeTransport
      */
     public function __construct(
         private string $root,
-        private string $host,
+        public string $host,
         private \Closure $cli,
         private array $tokenEnv,
         private \Closure $apiUrl,

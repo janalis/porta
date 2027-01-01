@@ -85,9 +85,9 @@ final class RepoFactsTest extends TestCase
     {
         $facts = new RepoFacts('topic', RemoteUrl::parse('git@github.com:acme/app.git'));
 
-        $this->assertSame(['github github.com acme/app topic', 'gitlab github.com acme/app #42'], [
-            $facts->reviewKey(SourceKind::GitHub, number: null),
-            $facts->reviewKey(SourceKind::GitLab, number: 42),
+        $this->assertSame(['github github.com acme/app topic', 'gitlab git.corp.com:8443 acme/app #42'], [
+            $facts->reviewKey(SourceKind::GitHub, 'github.com', number: null),
+            $facts->reviewKey(SourceKind::GitLab, 'git.corp.com:8443', number: 42),
         ]);
     }
 }

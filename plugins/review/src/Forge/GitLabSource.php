@@ -40,7 +40,7 @@ final readonly class GitLabSource implements ReviewSource
     #[\Override]
     public function key(): string
     {
-        return $this->facts->reviewKey(SourceKind::GitLab, $this->number);
+        return $this->facts->reviewKey(SourceKind::GitLab, $this->transport->host, $this->number);
     }
 
     #[\Override]
