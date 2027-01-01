@@ -7,8 +7,8 @@ namespace Porta\Markdown\Inline;
 /** A run of `*`, `_` or `~` on the delimiter stack, waiting to open or close emphasis. */
 final class Delimiter
 {
-    public ?Delimiter $previous = null;
-    public ?Delimiter $next = null;
+    public ?self $previous = null;
+    public ?self $next = null;
     public readonly int $original;
 
     public function __construct(
