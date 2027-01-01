@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.6] - 2027-01-01
+
 ### Added
 
 - **Review:** the Review view now starts from the changes. Every changed file is
