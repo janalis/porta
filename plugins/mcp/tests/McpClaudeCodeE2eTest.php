@@ -874,6 +874,7 @@ final class McpClaudeCodeE2eTest extends TestCase
                 \file_put_contents($a, data: "<?php\n// first\n"); // as the CLI then does
                 \clearstatcache();
                 $again = $this->propose($tui, $terminal, $a, text: "<?php\n// first, again\n", tab: 'again'); // the write not seen here yet
+                $this->assertStringStartsWith('Claude proposes changes to A.php', Toasts::last($ide), 'over the warnings, which would hide the keys that answer it');
                 $this->assertSame("<?php\n// first, again\n", $buffers->get($a)?->document->getText(), 'shown: the kept text, unsaved still, is not the user\'s edits');
                 $tui->handleInput("\x1b\x15");
                 $this->assertSame(['DIFF_REJECTED', 'again'], $this->verdict($again));

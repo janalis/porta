@@ -30,6 +30,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The notice of a change Claude proposes, with the keys that answer it, is on
+  top. It could wait out of sight under older warnings for seconds.
 - **Review:** the mouse wheel scrolls both panes, and the selected file is
   shaded.
 - **Review**, **Git:** on a narrow terminal the list or the diff takes the whole

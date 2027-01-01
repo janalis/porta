@@ -53,7 +53,8 @@ final class DiffReview
     public const string LIST = 'claude-proposal';
 
     /** Where the waiting proposal is announced, replaced by its outcome. */
-    private const string SLOT = 'mcp.proposal';
+    /** With {@see $turn}, the card of one proposal: its answer takes the question's place. */
+    private const string SLOT = 'mcp.proposal.';
 
     /** Unchanged lines shown before and after the change, for where it is. */
     private const int CONTEXT = 2;
@@ -68,6 +69,9 @@ final class DiffReview
 
     /** The last proposal's number: each is told apart by its own, a tab name being the session's to reuse. */
     private int $arrivals = 0;
+
+    /** Which of the proposals shown so far is, or was last; one is at a time. */
+    private int $turn = 0;
 
     /**
      * @var array<string, array{was: string|null, text: string, caller: string}> path => a kept change: the file before it, and
@@ -381,6 +385,8 @@ final class DiffReview
         $this->queue[$id]['shown'] = ['path' => $path, 'original' => $original, 'created' => $created, 'copy' => $copy];
         // Shown side by side, the question would sit over the comparison and
         // keep it from scrolling: it is asked by keys instead, from anywhere.
+        // A card of its own, so on top: in the last one's place, it waited under the warnings since.
+        ++$this->turn;
         null === $copy ? $this->ask($id) : $this->announce($id);
 
         return null;
@@ -458,7 +464,7 @@ final class DiffReview
             Verdict::Keep === $verdict ? $this->api->trans('Kept Claude\'s change to %file%', ['%file%' => $file]) : $this->api->trans('Put %file% back as it was', ['%file%' => $file]),
             Verdict::Keep === $verdict ? ToastSeverity::Success : ToastSeverity::Info,
             seconds: 3.0,
-            slot: self::SLOT,
+            slot: self::SLOT.$this->turn,
         );
         if (Verdict::Keep === $verdict) {
             $this->dropCopy($shown['copy']);
@@ -528,7 +534,7 @@ final class DiffReview
             $this->api->trans('Claude proposes changes to %file% — Ctrl+Alt+Y keep · Ctrl+Alt+U put back', ['%file%' => \basename($this->queue[$id]['asked'])]),
             ToastSeverity::Info,
             seconds: 3600.0,
-            slot: self::SLOT,
+            slot: self::SLOT.$this->turn,
         );
     }
 
