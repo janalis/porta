@@ -204,6 +204,12 @@ final class EditorRendererTest extends TestCase
         $this->assertTrue(self::backgroundOpenBefore($out, needle: ': string'), 'and the span resumes after it');
     }
 
+    /** @return list<CompletionItem> two more than the popup's window holds */
+    private static function tenItems(): array
+    {
+        return \array_map(static fn (int $i): CompletionItem => new CompletionItem("item{$i}", "item{$i}", 'var', ''), \range(start: 0, end: 9));
+    }
+
     /**
      * Whether the decoration's background (48;5;100 in these tests) is in
      * force where $needle starts in $ansi — a pill's own shade is not it.
@@ -620,7 +626,7 @@ final class EditorRendererTest extends TestCase
 
     public function testCompletionPopupWindowSlidesToKeepTheSelectedItemVisible(): void
     {
-        $items = \array_map(static fn (int $i): CompletionItem => new CompletionItem("item{$i}", "item{$i}", 'var', ''), \range(start: 0, end: 9));
+        $items = self::tenItems();
         $lines = \array_fill(start_index: 0, count: 20, value: \str_pad('', length: 40));
         $box = EditorRenderer::completionPopup($lines, columns: 40, rows: 20, cursorScreenRow: 0, anchorCol: 2, items: $items, selected: 9, hovered: null, styles: $this->styles());
         // 10 items, 8-item window, selected=9 (last): window must have
@@ -637,7 +643,7 @@ final class EditorRendererTest extends TestCase
         // role share a background in this theme, so the foreground color
         // (250, PopupRow-only) is what actually distinguishes "hovered" from
         // "plain unselected".
-        $items = \array_map(static fn (int $i): CompletionItem => new CompletionItem("item{$i}", "item{$i}", 'var', ''), \range(start: 0, end: 9));
+        $items = self::tenItems();
         $lines = \array_fill(start_index: 0, count: 20, value: \str_pad('', length: 40));
         $box = EditorRenderer::completionPopup($lines, columns: 40, rows: 20, cursorScreenRow: 0, anchorCol: 2, items: $items, selected: 9, hovered: 3, styles: $this->styles());
         $this->assertStringNotContainsString("\x1b[38;5;250m", $lines[$box->startRow + 1], 'row 1 (hovered) must not carry the plain-row foreground');
@@ -671,7 +677,7 @@ final class EditorRendererTest extends TestCase
 
     public function testCompletionPopupSelectedInWindowClampsAtTheLastVisibleRow(): void
     {
-        $items = \array_map(static fn (int $i): CompletionItem => new CompletionItem("item{$i}", "item{$i}", 'var', ''), \range(start: 0, end: 9));
+        $items = self::tenItems();
         $lines = \array_fill(start_index: 0, count: 20, value: \str_pad('', length: 40));
         $box = EditorRenderer::completionPopup($lines, columns: 40, rows: 20, cursorScreenRow: 0, anchorCol: 2, items: $items, selected: 9, hovered: null, styles: $this->styles());
         // selectedInWindow = min(9, 7) = 7: the LAST visible row (index 7)

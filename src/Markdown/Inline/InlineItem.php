@@ -12,11 +12,11 @@ namespace Porta\Markdown\Inline;
  */
 final class InlineItem
 {
-    public ?InlineItem $parent = null;
-    public ?InlineItem $first = null;
-    public ?InlineItem $last = null;
-    public ?InlineItem $prev = null;
-    public ?InlineItem $next = null;
+    public ?self $parent = null;
+    public ?self $first = null;
+    public ?self $last = null;
+    public ?self $prev = null;
+    public ?self $next = null;
     public string $destination = '';
     public string $title = '';
 
