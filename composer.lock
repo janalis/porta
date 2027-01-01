@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "6c6a064fa3b149ab4f60fd9af8829b67",
+    "content-hash": "1b652b7cb335ccdfe8b79f698b164731",
     "packages": [
         {
             "name": "composer/semver",
@@ -85,16 +85,16 @@
         },
         {
             "name": "janalis/viz",
-            "version": "v0.2.7",
+            "version": "v0.2.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/janalis/viz.git",
-                "reference": "cdfc9cf04ba44011e98a3fc6c4f8dd2fd81643a2"
+                "reference": "80bfbe5f22e86292fca447068312f12de1c009ad"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/janalis/viz/zipball/cdfc9cf04ba44011e98a3fc6c4f8dd2fd81643a2",
-                "reference": "cdfc9cf04ba44011e98a3fc6c4f8dd2fd81643a2",
+                "url": "https://api.github.com/repos/janalis/viz/zipball/80bfbe5f22e86292fca447068312f12de1c009ad",
+                "reference": "80bfbe5f22e86292fca447068312f12de1c009ad",
                 "shasum": ""
             },
             "require": {
@@ -141,7 +141,8 @@
                 "issues": "https://github.com/janalis/viz/issues",
                 "source": "https://github.com/janalis/viz"
             },
-            "time": "2026-11-23T16:08:59+00:00"
+            "time": "2027-01-01T21:55:40+00:00",
+            "published-time": "2027-01-01T21:55:45+00:00"
         },
         {
             "name": "psr/clock",
@@ -6592,5 +6593,5 @@
     "platform-overrides": {
         "php": "8.5.0"
     },
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
