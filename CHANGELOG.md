@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.7] - 2027-01-01
+
 ### Fixed
 
 - **Review:** a forge whose web address has a port can be reviewed: name it with

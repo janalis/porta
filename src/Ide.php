@@ -108,7 +108,7 @@ use Symfony\Component\Tui\Tui;
  */
 final class Ide
 {
-    public const string VERSION = '0.2.6';
+    public const string VERSION = '0.2.7';
 
     private readonly Tui $tui;
 
