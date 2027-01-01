@@ -57,6 +57,7 @@ final class GitContextMenuE2eTest extends TestCase
                     $this->await(static fn (): bool => 'git-changes' === $tui->getFocus()?->getId());
                     $tui->handleInput('2'); // switch to the History tab
                     $this->await(static fn (): bool => null !== Widgets::byId($tui, id: 'git-history', class: HistoryListWidget::class)->selectedCommit());
+                    $this->frame($tui); // the log can arrive before the list's first frame
 
                     $renderer = Services::resolve($ide, Renderer::class);
                     $rect = Widgets::rect($renderer, $tui->getById('git-history'));
