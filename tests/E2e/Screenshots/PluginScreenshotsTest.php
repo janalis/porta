@@ -66,7 +66,8 @@ final class PluginScreenshotsTest extends TestCase
     #[DataProvider('settingsPagePlugins')]
     public function testSettingsPage(string $plugin): void
     {
-        $project = ShopProject::create();
+        // On, for a page shows a plugin's settings only then.
+        $project = ShopProject::create(config: ['enabledPlugins' => \array_values(\array_unique([...IdeConfig::DEFAULT_ENABLED_PLUGINS, 'tempest', $plugin]))]);
         $this->runIde(
             $project,
             $project->path('src/Order/Order.php'),
