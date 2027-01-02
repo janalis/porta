@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **RHP:** Porta opens [RHP](https://github.com/vuenice/rhp) files: colours,
+  comments, indentation, and **Run current file**. The new `rhp` plugin, off by
+  default, lints and fixes the file you are editing.
+
 ## [0.2.7] - 2027-01-01
 
 ### Fixed

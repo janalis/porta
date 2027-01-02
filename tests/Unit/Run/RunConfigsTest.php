@@ -159,6 +159,20 @@ final class RunConfigsTest extends TestCase
         $this->assertSame(['/opt/my php/bin/php', '-d', 'memory_limit=1G', $current], $tasks[0]['command']);
     }
 
+    public function testAnRhpFileRunsOnTheRhpOfThePathOrTheConfiguredOne(): void
+    {
+        $this->assertSame(
+            ['label' => 'Run current file: a.rhp', 'command' => ['rhp', '/p/a.rhp']],
+            new RunConfigs('/nowhere')->discover('/p/a.rhp')[0],
+        );
+        $this->assertSame(
+            ['/opt/rhp', '--no-jit', '/p/a.rhp'],
+            new RunConfigs('/nowhere', ['php' => ['runCommand' => 'frankenphp'], 'rhp' => ['runCommand' => '/opt/rhp --no-jit']])->discover('/p/a.rhp')[0]['command'],
+        );
+        $this->assertSame([], new RunConfigs('/nowhere')->discover('/p/page.rade.rhp'), 'a template is no program');
+        $this->assertSame([], new RunConfigs('/nowhere')->discover('/p/notes.txt'));
+    }
+
     public function testTheDesktopApplicationRunsAProjectOnTheUsersPhpNotItsOwn(): void
     {
         $desktop = new DesktopSession(active: true, token: \str_repeat('a', times: 32));

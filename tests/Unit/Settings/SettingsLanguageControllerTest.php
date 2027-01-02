@@ -67,6 +67,8 @@ final class SettingsLanguageControllerTest extends TestCase
         $this->assertFalse($php[1]->restart, 'indent size applies live, no restart needed');
         $this->assertSame('frankenphp php-cli', $php[2]->value, 'the configured run command shows');
         $this->assertTrue($php[2]->restart, 'the run command applies on restart');
+        $this->assertStringContainsString('bundled php', (string) $php[2]->hint);
+        $this->assertSame('empty = rhp on the PATH', $controller->runRows('rhp')[0]->hint, 'an empty one means another program there');
 
         $css = $controller->indentRows('css'); // unconfigured → auto/auto
         $this->assertSame('auto', $css[0]->value);

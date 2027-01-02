@@ -2,20 +2,19 @@
 
 declare(strict_types=1);
 
-namespace Porta\Highlight\Json;
+namespace Porta\Highlight;
 
 use Tempest\Highlight\IsPattern;
 use Tempest\Highlight\Pattern;
 use Tempest\Highlight\Tokens\TokenType;
 
 /**
- * A regex/token-type pair for {@see JsonLanguage}.
- *
- * JSON's grammar is small enough that every rule is one flat pattern with no
- * per-rule behaviour, so the language declares them inline rather than as a
+ * A regex/token-type pair, for the house grammars whose every rule is one flat
+ * pattern with no behaviour of its own ({@see Json\JsonPatterns},
+ * {@see Rhp\RhpLanguage}): they declare their rules inline rather than as a
  * class apiece.
  */
-final readonly class JsonPattern implements Pattern
+final readonly class TokenPattern implements Pattern
 {
     use IsPattern;
 

@@ -126,6 +126,12 @@ final class StatementSyntaxTest extends TestCase
         $this->assertFalse($php->opensABlock('$ok = $x ? 1 : 2'), 'no keyword at the head');
         $this->assertFalse($php->opensABlock('return $this->if()'), 'a keyword later in the line is not the head');
         $this->assertFalse($php->opensABlock(''), 'nothing at all');
+        $this->assertFalse($php->opensABlock('fun add($id: int)'), "RHP's word, not PHP's");
+
+        $rhp = StatementSyntax::forGrammar('rhp');
+        $this->assertSame(';', $rhp?->terminator);
+        $this->assertTrue($rhp?->opensABlock('fun add($id: int) -> Todo'));
+        $this->assertTrue($rhp?->opensABlock('foreach ($a as $b)'), 'the words it shares with PHP');
     }
 
     /**

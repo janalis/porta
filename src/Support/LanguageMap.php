@@ -37,6 +37,8 @@ final class LanguageMap
     private const array EXTENSIONS = [
         'php' => ['php', 'php'],
         'phtml' => ['php', 'php'],
+        'rhp' => ['rhp', 'rhp'],
+        'rade' => ['html', 'rhp'], // RHP's templates: markup with directives, which its own tools check
         'js' => ['javascript', 'javascript'],
         'mjs' => ['javascript', 'javascript'],
         'jsx' => ['javascript', null],
@@ -132,6 +134,11 @@ final class LanguageMap
         $path = self::withoutDistSuffix($path);
         $name = \strtolower(\basename($path));
         $mapped = self::FILENAMES[$name] ?? self::EXTENSIONS[ProjectPaths::extension($path)][0] ?? null;
+
+        // A template compiled beside the code: `page.rade.rhp` is a `.rade`.
+        if (\str_ends_with($name, '.rade.rhp')) {
+            return self::EXTENSIONS['rade'][0];
+        }
 
         // The `.env*` basename fallback runs AFTER the lookups, same as the
         // LSP column: `.env.local.php` is real PHP, not a dotenv file.

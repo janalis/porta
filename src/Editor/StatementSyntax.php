@@ -82,6 +82,7 @@ final class StatementSyntax
         'ocaml' => [null, null, []],
         'php' => [';', [' {', '}'], self::PHP_KEYWORDS],
         'python' => [null, [':', null], ['if', 'elif', 'else', 'for', 'while', 'try', 'except', 'finally', 'with', 'def', 'class']],
+        'rhp' => [';', [' {', '}'], [...self::PHP_KEYWORDS, 'fun', 'struct', 'loop']],
         'ruby' => [null, null, []],
         'rust' => [';', [' {', '}'], ['if', 'for', 'while', 'loop', 'match', 'fn', 'impl', 'struct', 'enum', 'trait', 'mod', 'unsafe']],
         'scala' => [';', [' {', '}'], self::C_KEYWORDS],

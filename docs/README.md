@@ -53,6 +53,7 @@ plugin's guide also opens from its page under **Settings → Plugins**.
 | [Psalm](../plugins/psalm/docs/README.md) | Analyse the current file, or every file on save |
 | [Mago](../plugins/mago/docs/README.md) | Format and lint, on demand or on save |
 | [PHP CS Fixer](../plugins/php-cs-fixer/docs/README.md) | Fix the current file, or every file on save |
+| [RHP](../plugins/rhp/docs/README.md) | Lint and fix [RHP](https://github.com/vuenice/rhp) files, and its language server |
 | [Tempest](../plugins/tempest/docs/README.md) | The built-in syntax highlighting engine |
 | [Chroma](../plugins/chroma/docs/README.md) | Highlighting for the languages the built-in engine has no grammar for |
 

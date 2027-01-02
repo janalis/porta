@@ -49,6 +49,7 @@ final class Screenshots
         'phpantom',
         'phpstan',
         'psalm',
+        'rhp',
         'ssh',
         'symfony-lsp',
         'tempest',

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Porta\Highlight\Json;
 
+use Porta\Highlight\TokenPattern;
 use Tempest\Highlight\Languages\Base\Patterns\AdditionEndTokenPattern;
 use Tempest\Highlight\Languages\Base\Patterns\AdditionStartTokenPattern;
 use Tempest\Highlight\Languages\Base\Patterns\DeletionEndTokenPattern;
@@ -59,11 +60,11 @@ final class JsonPatterns
     {
         return [
             // Before the value rule: identical span on a quoted key, first wins.
-            new JsonPattern('(?<match>'.self::STRING.')(?=\s*:)', TokenTypeEnum::KEYWORD),
-            new JsonPattern('(?<match>'.self::STRING.')', TokenTypeEnum::VALUE),
-            new JsonPattern('(?<match>\b(?:true|false|null)\b)', TokenTypeEnum::LITERAL),
-            new JsonPattern('(?<match>-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)', TokenTypeEnum::NUMBER),
-            new JsonPattern('(?<match>[{}\[\]])', TokenTypeEnum::PROPERTY),
+            new TokenPattern('(?<match>'.self::STRING.')(?=\s*:)', TokenTypeEnum::KEYWORD),
+            new TokenPattern('(?<match>'.self::STRING.')', TokenTypeEnum::VALUE),
+            new TokenPattern('(?<match>\b(?:true|false|null)\b)', TokenTypeEnum::LITERAL),
+            new TokenPattern('(?<match>-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)', TokenTypeEnum::NUMBER),
+            new TokenPattern('(?<match>[{}\[\]])', TokenTypeEnum::PROPERTY),
         ];
     }
 
@@ -75,8 +76,8 @@ final class JsonPatterns
     public static function comments(): array
     {
         return [
-            new JsonPattern('(?<match>\/\/.*)', TokenTypeEnum::COMMENT),
-            new JsonPattern('(?<match>\/\*[\s\S]*?\*\/)', TokenTypeEnum::COMMENT),
+            new TokenPattern('(?<match>\/\/.*)', TokenTypeEnum::COMMENT),
+            new TokenPattern('(?<match>\/\*[\s\S]*?\*\/)', TokenTypeEnum::COMMENT),
         ];
     }
 }

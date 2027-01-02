@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" version="1.2">
+  <file source-language="en" target-language="fr" datatype="plaintext" original="messages">
+    <body>
+      <trans-unit id="1">
+        <source>%tool%: open an RHP file first</source>
+        <target>%tool% : ouvrez d'abord un fichier RHP</target>
+      </trans-unit>
+      <trans-unit id="2">
+        <source>%tool%: save %file% before fixing it</source>
+        <target>%tool% : enregistrez %file% avant de le corriger</target>
+      </trans-unit>
+      <trans-unit id="3">
+        <source>%tool%: %file% has a syntax error, so it was not fixed</source>
+        <target>%tool% : %file% contient une erreur de syntaxe et n'a pas été corrigé</target>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

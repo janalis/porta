@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" version="1.2">
+  <file source-language="en" target-language="ja" datatype="plaintext" original="messages">
+    <body>
+      <trans-unit id="1">
+        <source>%tool%: open an RHP file first</source>
+        <target>%tool%: 先に RHP ファイルを開いてください</target>
+      </trans-unit>
+      <trans-unit id="2">
+        <source>%tool%: save %file% before fixing it</source>
+        <target>%tool%: 修正する前に %file% を保存してください</target>
+      </trans-unit>
+      <trans-unit id="3">
+        <source>%tool%: %file% has a syntax error, so it was not fixed</source>
+        <target>%tool%: %file% に構文エラーがあるため修正しませんでした</target>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

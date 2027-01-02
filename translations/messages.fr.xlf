@@ -4106,6 +4106,10 @@
         <source>This file is not in the project</source>
         <target>Ce fichier n'est pas dans le projet</target>
       </trans-unit>
+      <trans-unit id="1367">
+        <source>empty = rhp on the PATH</source>
+        <target>vide = rhp du PATH</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

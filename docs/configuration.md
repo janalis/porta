@@ -258,7 +258,7 @@ per file, and a stale key is ignored, then dropped on the next write.
 
 ### `languages.<id>`
 
-Per-language overrides for: `php`, `javascript`, `typescript`, `python`,
+Per-language overrides for: `php`, `rhp`, `javascript`, `typescript`, `python`,
 `json`, `css`, `scss`, `html`, `markdown`, `yaml`, `twig`, `xml`, `dotenv`.
 
 `dotenv` is the one id matched by NAME rather than extension: any file whose

@@ -50,6 +50,8 @@ final class CommentSyntax
      *   CHANGES existing behaviour rather than adding to it.
      * - **`ini` keeps `#`** even though `;` is the classic spelling: the `ini`
      *   grammar is also what `.neon` resolves to, and NEON comments with `#`.
+     * - **`rhp` is not commented with `#`**, though PHP is: there it opens a
+     *   contract (`#param`), and any other word after it is a syntax error.
      * - **`ruby` is line-only.** `=begin`/`=end` must each sit alone in column
      *   zero, so they are not a pair that can wrap a range.
      * - **`zig` is line-only** by language design — it has no block form.
@@ -92,6 +94,7 @@ final class CommentSyntax
         'ocaml' => [null, ['(*', '*)']],
         'php' => ['//', ['/*', '*/']],
         'python' => ['#', null],
+        'rhp' => ['//', ['/*', '*/']],
         'ruby' => ['#', null],
         'rust' => ['//', ['/*', '*/']],
         'scala' => ['//', ['/*', '*/']],

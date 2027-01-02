@@ -6,6 +6,7 @@ namespace Porta\Highlight;
 
 use Porta\Highlight\Json\JsoncLanguage;
 use Porta\Highlight\Json\JsonLanguage;
+use Porta\Highlight\Rhp\RhpLanguage;
 use Tempest\Highlight\Highlighter;
 use Tempest\Highlight\Theme;
 
@@ -13,12 +14,12 @@ use Tempest\Highlight\Theme;
  * The one place a Tempest {@see Highlighter} is built with Porta's house
  * language overrides.
  *
- * Three grammars are registered over the built-ins by name:
+ * Four grammars are registered, over the built-in of their name where there is one:
  * {@see PlainDocPhpLanguage} (docblocks stay a single comment token — the
  * sub-tokenized default renders white mid-comment in a terminal theme),
  * {@see JsonLanguage} (the built-in string rule loses quote parity on `\"` and
- * leaves numbers and literals uncolored) and {@see JsoncLanguage} (Tempest has
- * no JSON-with-comments grammar at all).
+ * leaves numbers and literals uncolored), {@see JsoncLanguage} and
+ * {@see RhpLanguage} (Tempest has no grammar for either).
  *
  * This exists as a shared factory because the editor and project search each
  * used to build their own Highlighter, and only the editor's registered these
@@ -34,6 +35,7 @@ final class TempestBackend
         return new Highlighter($theme)
             ->addLanguage(new PlainDocPhpLanguage())
             ->addLanguage(new JsonLanguage())
-            ->addLanguage(new JsoncLanguage());
+            ->addLanguage(new JsoncLanguage())
+            ->addLanguage(new RhpLanguage());
     }
 }

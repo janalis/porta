@@ -4,8 +4,8 @@
 
 `Ctrl+Shift+R` opens the Run picker, which auto-discovers, in order:
 
-1. **The current PHP file** — "Run current file: `<name>`" (when a `.php`
-   buffer is active)
+1. **The current PHP or RHP file** — "Run current file: `<name>`" (when a
+   `.php` or `.rhp` buffer is active)
 2. **Composer scripts** — every entry under `scripts` in `composer.json`
 3. **Makefile targets** — every column-0 `target:` in the project Makefile
 

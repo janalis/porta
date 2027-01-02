@@ -27,6 +27,9 @@ final class LanguageMapTest extends TestCase
         // file, expected highlight grammar, expected LSP languageId
         yield 'php' => ['a.php', 'php', 'php'];
         yield 'phtml' => ['a.phtml', 'php', 'php'];
+        yield 'rhp' => ['a.rhp', 'rhp', 'rhp'];
+        yield 'rade' => ['a.rade', 'html', 'rhp'];
+        yield 'compiled rade' => ['views/Page.RADE.rhp', 'html', 'rhp'];
         yield 'js' => ['a.js', 'javascript', 'javascript'];
         yield 'mjs' => ['a.mjs', 'javascript', 'javascript'];
         yield 'ts' => ['a.ts', 'typescript', 'typescript'];

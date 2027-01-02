@@ -4106,6 +4106,10 @@
         <source>This file is not in the project</source>
         <target>הקובץ הזה אינו בפרויקט</target>
       </trans-unit>
+      <trans-unit id="1367">
+        <source>empty = rhp on the PATH</source>
+        <target>ריק = rhp מה-PATH</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

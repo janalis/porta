@@ -19,6 +19,8 @@ enum FileGroup: int
     private const array CODE = [
         'php',
         'phtml',
+        'rhp',
+        'rade',
         'inc',
         'twig',
         'js',

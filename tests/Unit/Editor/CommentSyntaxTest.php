@@ -82,6 +82,10 @@ final class CommentSyntaxTest extends TestCase
         $this->assertSame('//', $php?->line);
         $this->assertSame(['/*', '*/'], $php?->block);
 
+        $rhp = CommentSyntax::forGrammar('rhp');
+        $this->assertSame('//', $rhp?->line, 'a # opens a contract there');
+        $this->assertSame(['/*', '*/'], $rhp?->block);
+
         $bash = CommentSyntax::forGrammar('bash');
         $this->assertSame('#', $bash?->line);
         $this->assertNull($bash?->block);

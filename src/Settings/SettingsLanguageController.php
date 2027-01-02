@@ -115,7 +115,7 @@ final class SettingsLanguageController
                 kind: SettingsRowKind::Text,
                 value: $this->runCommand[$language] ?? '',
                 restart: true,
-                hint: $this->translator->trans('e.g. frankenphp php-cli — empty = bundled php'),
+                hint: $this->translator->trans('rhp' === $language ? 'empty = rhp on the PATH' : 'e.g. frankenphp php-cli — empty = bundled php'),
                 default: '',
                 origin: $this->provenance->originOf(['languages', $language, 'runCommand']),
                 shadowed: $this->provenance->shadowsGlobal(['languages', $language, 'runCommand']),

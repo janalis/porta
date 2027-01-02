@@ -1,0 +1,17 @@
+{
+    "name": "janalis/porta-rhp",
+    "description": "RHP: lint and fix the current file with the rhp command line, and its language server",
+    "type": "porta-plugin",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.5"
+    },
+    "extra": {
+        "porta": {
+            "store": {
+                "title": "RHP",
+                "category": "languages"
+            }
+        }
+    }
+}

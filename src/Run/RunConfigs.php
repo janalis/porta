@@ -7,11 +7,12 @@ namespace Porta\Run;
 use Porta\Desktop\DesktopSession;
 use Porta\Support\Argv;
 use Porta\Support\JsonFile;
+use Porta\Support\LanguageMap;
 use Porta\Support\ProjectPaths;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 /**
- * Discovers runnable tasks for the "Run" menu: the current PHP file, composer
+ * Discovers runnable tasks for the "Run" menu: the current PHP or RHP file, composer
  * scripts (from composer.json), and Makefile targets. Pure functions over the
  * filesystem — no process spawning here.
  */
@@ -34,14 +35,7 @@ final readonly class RunConfigs
      */
     public function discover(?string $currentFile): array
     {
-        $tasks = [];
-
-        if (null !== $currentFile && 'php' === ProjectPaths::extension($currentFile)) {
-            $tasks[] = [
-                'label' => 'Run current file: '.\basename($currentFile),
-                'command' => [...$this->phpArgv(), $currentFile],
-            ];
-        }
+        $tasks = null === $currentFile ? [] : $this->currentFileTask($currentFile);
 
         foreach ($this->composerScripts() as $name) {
             $tasks[] = [
@@ -61,23 +55,38 @@ final readonly class RunConfigs
     }
 
     /**
-     * The PHP interpreter argv for "Run current file": the configured
-     * `languages.php.runCommand` (e.g. `frankenphp php-cli`) split into argv, or
-     * the interpreter Porta itself runs under when unset.
+     * The task that runs $file, or none for a file that is no program. PHP
+     * runs on the interpreter Porta itself runs under, RHP on the `rhp` of the
+     * PATH (a `.rade.rhp` is a template, which only a program renders).
+     *
+     * @return list<array{label: string, command: list<string>}>
+     */
+    private function currentFileTask(string $file): array
+    {
+        $runner = match (true) {
+            'php' === ProjectPaths::extension($file) => $this->runner('php', $this->interpreter()),
+            'rhp' === LanguageMap::highlightForPath($file) => $this->runner('rhp', ['rhp']),
+            default => null,
+        };
+
+        return null === $runner ? [] : [['label' => 'Run current file: '.\basename($file), 'command' => [...$runner, $file]]];
+    }
+
+    /**
+     * The configured `languages.<id>.runCommand` (e.g. `frankenphp php-cli`)
+     * split into argv, or $default when unset.
+     *
+     * @param list<string> $default
      *
      * @return list<string>
      */
-    private function phpArgv(): array
+    private function runner(string $language, array $default): array
     {
-        $command = \trim($this->languages['php']['runCommand'] ?? '');
-        if ('' === $command) {
-            return $this->interpreter();
-        }
         // The shared quote-aware tokenizer: an interpreter under a path with
         // spaces survives, exactly as it does for the LSP and debug seams.
-        $parts = Argv::split($command);
+        $parts = Argv::split($this->languages[$language]['runCommand'] ?? '');
 
-        return [] === $parts ? $this->interpreter() : $parts;
+        return [] === $parts ? $default : $parts;
     }
 
     /**

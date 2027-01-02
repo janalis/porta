@@ -15,6 +15,7 @@ final class LanguageCatalog
     /** @var array<string, string> language id => human display name, in menu order */
     public const array LANGUAGES = [
         'php' => 'PHP',
+        'rhp' => 'RHP',
         'javascript' => 'JavaScript',
         'typescript' => 'TypeScript',
         'python' => 'Python',
@@ -43,6 +44,7 @@ final class LanguageCatalog
      */
     public const array EXTENSIONS = [
         'php' => 'php',
+        'rhp' => 'rhp',
         'javascript' => 'js',
         'typescript' => 'ts',
         'python' => 'py',
