@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.8] - 2027-01-02
+
 ### Added
 
 - **RHP:** Porta opens [RHP](https://github.com/vuenice/rhp) files: colours,
