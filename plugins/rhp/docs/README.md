@@ -7,9 +7,9 @@ file you are editing. Bundled with Porta and off by default — turn it on under
 
 ![The rhp page in Settings → Plugins](/screenshots/plugin-rhp.svg)
 
-Porta opens `.rhp` files without it: colours, comment toggling, statement
-completion and indentation, and **Run current file** in the Run menu
-(`Ctrl+Shift+R`). That one uses the `rhp` on your `PATH`, or the **Run/debug
+Porta opens `.rhp` files without it: comment toggling, statement completion and
+indentation, colours when the [Tempest](../../tempest/docs/README.md) plugin is
+on, and **Run current file** in the Run menu (`Ctrl+Shift+R`). That one uses the `rhp` on your `PATH`, or the **Run/debug
 command** under **Settings → Languages → RHP**.
 
 - **RHP: Lint Current File** runs `rhp lint --check`. Type errors, syntax
@@ -34,7 +34,7 @@ parse with one and not with another.
 ## Language server
 
 With **Language server** on, Porta starts `rhp lsp` for `.rhp` files: errors as
-you type, **Format Document**, and the file's symbols. It needs an `rhp` that has
+you type, **Reformat File**, and the file's symbols. It needs an `rhp` that has
 that command, which no release does yet. Lint on save then stays quiet, as the
 server reports the same errors.
 
