@@ -59,6 +59,17 @@ micro patches, on a static-php-cli release with an 8.6 set.
 would drop the PSR-4 fallback and break new-file autoload in development until a
 manual re-dump. Authoritative mode stays a CI-install concern.
 
+**Running Porta on [RHP](https://github.com/vuenice/rhp) — not feasible today.**
+Measured on 0.2.4-alpha.1 (f3149bd): `rhp migrate` leaves 339 of the 1166 `src/`
+files without an error, 5.5% of the lines. What rules it out is not the syntax:
+RHP loads no code at run time by design (plugins, the compiled container), has
+no subprocesses, `stream_select()` or suspendable fibers, and loses a write to
+an array property (`$this.t["x"] = 1`). Porta edits RHP files instead, through
+core's language map and the `rhp` plugin. The history entry has the numbers.
+
+*Re-opens on:* RHP gaining a run-time way to load source files **and**
+subprocesses with pipes; either one alone changes nothing.
+
 ## Structure
 
 **Hosting a view's region off-tree, or inside a widget's own render — rejected.**

@@ -801,3 +801,40 @@ diffs before it writes: one more request per new thread.
 
 *Re-opens on:* a changeset whose heights take longer to lay out than git takes
 to diff it, measured on a real repository.
+
+## Running Porta on RHP — studied, not feasible (2027-01-01)
+
+Asked whether Porta could run on [RHP](https://github.com/vuenice/rhp), a PHP-family
+language in alpha. Done on a throwaway copy with rhp 0.2.4-alpha.1 (f3149bd, debug
+build) against PHP 8.5.13; `plugins/` and `config/` were not migrated, and speed was
+not measured.
+
+**Migrating `src/`.** `rhp migrate` aborts on the tree as it is: it takes an unspaced
+concatenation (`$line.Sgr::RESET`, 47 files) for code already migrated. With those 47
+converted by hand, all 1166 files change and 339 (29%) then check clean, but they are
+the small ones: 5.5% of the lines, 19 lines at the median. 3062 errors in the other
+827, a floor, since a syntax error hides the ones after it: 2420 RHP0102 (syntax it does
+not have, such as `f(...)` and typed constants), 549 RHP0106 (positional with named
+arguments). 125 of the 256 PHP functions `src/` calls do not exist at run time, and
+`rhp check` does not say so.
+
+**What blocks it**, each run and seen to fail:
+
+| Missing in RHP | Porta needs it for |
+| --- | --- |
+| loading source at run time (`require $file`, refused by design) | plugins, their autoloader, the compiled container |
+| `proc_open`, signals, pty | every tool, language server, debugger and terminal |
+| `stream_select`, non-blocking streams, suspendable fibers | Revolt, so the whole loop |
+| a project's own PSR-4 classes at run time | everything |
+| reflection on attributes | the container's autoconfiguration |
+| `$this.prop[$k] = $v`, which is lost silently | 446 such writes in `src/` and `plugins/` |
+
+Also seen: `$m["a.b"] ?? null` misses a key that is there, `file_get_contents()` turns byte `ff`
+into `efbfbd`, and `"\e[1m"` is printed as written. `revolt/event-loop` has errors in 23
+of its 26 files.
+
+**What does work**, against the first guess: reading a terminal byte by byte, blocking
+reads in the background (`Future::run`) and polled timers. `Argv` and a small readonly
+class gave PHP's output after one or two repairs.
+
+**Verdict.** Not a port to start. Porta opens, colours, lints and runs RHP files instead.
